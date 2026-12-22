@@ -86,6 +86,7 @@ def _fact(part: dict[str, Any], label: str) -> dict[str, Any]:
     return next(f for f in part["facts"] if f["label"] == label)
 
 
+# covers: LLR-BRF-007
 def test_brief_sections_provenance_and_watermark(
     api_client: TestClient, survey_runs: SimpleNamespace, sample_bytes: Callable[[str], bytes]
 ) -> None:
@@ -106,7 +107,8 @@ def test_brief_sections_provenance_and_watermark(
     assert status["operation"] == "info"
     assert status["airspace"] in ("assessed", "partial") and status["ground_risk"] == "assessed"
     assert status["heights"] == "assessed" and status["obstacles"] == "assessed"
-    for key in ("environment", "line_of_sight", "survey", "flight_audit", "show", "evtol"):
+    # The ground-risk run used the earlier footprint method: no contingency volume to contain.
+    for key in ("environment", "line_of_sight", "containment", "survey", "flight_audit", "show", "evtol"):
         section = _section(brief, key)
         assert section["status"] == "not_assessed" and section["parts"] == []
         assert section["reason"].startswith("No ")
@@ -161,6 +163,7 @@ def test_identical_inputs_give_identical_hashes(api_client: TestClient, helpers:
     assert a["analysis_id"] != b["analysis_id"]
 
 
+# covers: LLR-BRF-009
 def test_missing_modules_are_not_assessed_and_real_data_has_no_watermark(api_client: TestClient, helpers: SimpleNamespace) -> None:
     # An environment check of an area outside every data pack: no pack, so no synthetic data.
     area = {"type": "Polygon", "coordinates": [[[10.0, 50.0], [10.01, 50.0], [10.01, 50.01], [10.0, 50.01], [10.0, 50.0]]]}
@@ -172,8 +175,9 @@ def test_missing_modules_are_not_assessed_and_real_data_has_no_watermark(api_cli
     assert status == {
         "operation": "info", "airspace": "not_assessed", "heights": "not_assessed", "obstacles": "not_assessed",
         # No pack: power lines and masts were not checked, a data gap inside the environment check.
-        "ground_risk": "not_assessed", "environment": "partial", "line_of_sight": "not_assessed", "survey": "not_assessed",
-        "flight_audit": "not_assessed", "show": "not_assessed", "evtol": "not_assessed",
+        "ground_risk": "not_assessed", "environment": "partial", "line_of_sight": "not_assessed",
+        "containment": "not_assessed", "survey": "not_assessed", "flight_audit": "not_assessed", "show": "not_assessed",
+        "evtol": "not_assessed",
     }
     env = _section(brief, "environment")["parts"][0]
     assert env["banners"] and env["banners"][0].startswith("Interference not assessed: No data pack covers this area")
@@ -187,6 +191,7 @@ def test_missing_modules_are_not_assessed_and_real_data_has_no_watermark(api_cli
     assert _fact(operation, "Operator")["text"] == "Not given"
 
 
+# covers: LLR-API-023
 def test_brief_request_errors(api_client: TestClient, survey_runs: SimpleNamespace) -> None:
     ok_id = survey_runs.airspace["id"]
     missing = api_client.post("/api/briefs/", json={"analysis_ids": [ok_id, "no-such-analysis"]})
@@ -302,6 +307,7 @@ def test_bundle_entries_are_fixed_safe_names_with_reproducible_hashes(
     assert all(r["notice"].startswith(SYNTHETIC_WATERMARK) for r in terms)
 
 
+# covers: LLR-API-023
 def test_bundle_caps(api_client: TestClient, survey_runs: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     ids = [survey_runs.airspace["id"]]
     monkeypatch.setattr(brief_service, "MAX_TABLE_ROWS", 3)
@@ -316,6 +322,7 @@ def test_bundle_caps(api_client: TestClient, survey_runs: SimpleNamespace, monke
     assert too_big.status_code == 413 and too_big.json()["error"]["code"] == "bundle_too_large"
 
 
+# covers: LLR-API-022
 def test_csv_neutralises_formula_text_in_every_table() -> None:
     formula = ["=HYPERLINK(\"http://x\")", "+1+1", "-2+3", "@SUM(A1)", "\t=1", "\r=1"]
     rows = [{"name": text, "value": 1.5} for text in formula] + [{"name": "Plain", "value": -4.0}]
@@ -348,6 +355,7 @@ def test_geojson_h3_cells_are_the_true_hexagons(api_client: TestClient, survey_r
         assert "status" in feature["properties"] and "lon" not in feature["properties"]
 
 
+# covers: LLR-API-021
 def test_geojson_and_kml_are_capped_with_the_cut_recorded(
     api_client: TestClient, survey_runs: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -363,6 +371,7 @@ def test_geojson_and_kml_are_capped_with_the_cut_recorded(
     assert sum(len(layer.features) for layer in kml) == 5
 
 
+# covers: LLR-API-021
 def test_csv_of_a_kind_without_tables_is_a_clear_error(
     api_client: TestClient, survey_runs: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -468,6 +477,7 @@ def test_every_kind_exports_kml_geojson_csv_and_appears_in_the_brief(api_client:
     assert len(_section(brief, "evtol")["parts"]) == 2
 
 
+# covers: LLR-API-021
 def test_survey_coverage_lines_are_never_exported() -> None:
     from api.services.exports import geojson_document, layer_collections
 

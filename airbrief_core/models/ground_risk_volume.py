@@ -7,7 +7,8 @@ Inputs: :class:`VolumeDefaults` (per-aircraft contingency terms, also carried by
 Outputs: :class:`OperationalVolumeResult` (the contingency volume, ground risk buffer and
 adjacent-area sizes with every term and its formula), :class:`DensityGrid` (the square
 population-density grid of SORA 2.5 Main Body Table 4), :class:`AssemblyHit` (assemblies within
-1 km of the operational volume) and :class:`IgrcTable` (Table 2 with the cell that applies).
+1 km of the operational volume), :class:`IgrcTable` (Table 2 with the cell that applies) and
+:class:`LandingSearch` (emergency landing candidates in the contingency volume).
 
 Everything here is *evidence* for SORA Step #2 and Step #8; none of it is a GRC, ARC or SAIL.
 Formulas and sources are in :mod:`airbrief_core.analyses.groundrisk`.
@@ -22,6 +23,7 @@ from typing import Any, Literal
 from pydantic import Field, field_validator, model_validator
 
 from .common import GeoJSON, InputModel, OutputModel
+from .heights import DemInfo
 
 AircraftType = Literal["multirotor", "fixed_wing"]
 """Contingency manoeuvre family: multirotors stop by pitching, fixed-wings turn by banking."""
@@ -34,6 +36,18 @@ ASSEMBLY_BAND_LABELS: dict[str, str] = {
     "40k_400k": "40,000–400,000 people",
     "gt_400k": "> 400,000 people",
     "unknown": "Capacity unknown",
+}
+
+LandCoverClass = Literal["built_up", "farmland", "forest", "grass_open", "water", "other"]
+"""Land-cover classes of the ``landcover`` pack layer (OpenStreetMap areas, ``data.landcover``)."""
+
+LAND_COVER_LABELS: dict[str, str] = {
+    "built_up": "Built-up",
+    "farmland": "Farmland",
+    "forest": "Forest or scrub",
+    "grass_open": "Grass or open ground",
+    "water": "Water or wetland",
+    "other": "Other",
 }
 
 
@@ -220,8 +234,44 @@ class IgrcTable(OutputModel):
     column_index: int | None = None
 
 
+class LandingCandidate(OutputModel):
+    """A place in the contingency volume to consider for an emergency landing.
+
+    A candidate for the pilot to judge on site, never a cleared landing site: the data know
+    nothing of fences, wires, vehicles or people there at the time.
+    """
+
+    rank: int
+    id: str  # "ix_iy" of the scoring grid
+    lon: float
+    lat: float
+    score: float  # 0..100
+    breakdown: dict[str, float]  # slope, land_cover, population -> 0..1
+    slope_deg: float | None = None  # None: no terrain data here
+    land_cover: LandCoverClass | None = None  # None: the pack has no land-cover layer
+    land_cover_tag: str | None = None  # the OSM tag, e.g. "landuse=meadow"; None where nothing is mapped
+    density_per_km2: float | None = None
+    density_band: str | None = None
+    reasons: list[str] = Field(default_factory=list)
+
+
+class LandingSearch(OutputModel):
+    """How the landing candidates were found: the scoring grid over the contingency volume,
+    the weights, the layers it read and the candidates, best first."""
+
+    grid_m: float
+    cells_scored: int
+    cells_excluded: int  # water and assembly venues
+    min_separation_m: float
+    weights: dict[str, float]
+    land_cover_layer: bool
+    dem: DemInfo | None = None  # None: no terrain model, so every slope is unknown
+    candidates: list[LandingCandidate] = Field(default_factory=list)
+
+
 __all__ = [
     "ASSEMBLY_BAND_LABELS",
+    "LAND_COVER_LABELS",
     "AircraftType",
     "AssemblyBand",
     "AssemblyHit",
@@ -231,6 +281,9 @@ __all__ = [
     "IgrcColumn",
     "IgrcRow",
     "IgrcTable",
+    "LandCoverClass",
+    "LandingCandidate",
+    "LandingSearch",
     "OperationalVolumeParams",
     "OperationalVolumeResult",
     "VolumeDefaults",

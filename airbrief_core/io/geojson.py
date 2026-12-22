@@ -121,6 +121,7 @@ def _feature(obj: dict[str, Any], position: int) -> RawFeature:
     return feature
 
 
+# @relation(LLR-IO-008, LLR-IO-017, scope=function)
 def read_geojson(data: bytes, layer_name: str) -> RawLayer:
     """One layer from GeoJSON bytes.
 

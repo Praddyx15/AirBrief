@@ -2,6 +2,9 @@
 
 The documents are small synthetic files shaped like the published national ones (field names of
 the FOCA ED-269 model and ENAIRE's ED-318 specification); no real zone data is bundled.
+
+covers: REQ-ING-006
+covers: LLR-IO-009, LLR-IO-010, LLR-IO-011
 """
 
 from __future__ import annotations
@@ -471,6 +474,27 @@ def test_irish_and_luxembourg_details() -> None:
     bom = codecs.BOM_UTF8 + json.dumps(_ed269(_ed269_zone())).encode()
     assert len(read_geojson(bom, "uav_202610310645.json").features) == 1
 
+def test_what_a_zone_file_says_about_itself() -> None:
+    iaa = {"type": "FeatureCollection", "name": "20261021_UAS_Zones_Ireland_V1",
+           "datasetMetadata": {"provider": "Irish Aviation Authority"}, "features": []}
+    assert geozones.geozone_metadata(iaa) == {"published": "2026-10-21", "published_from": "name",
+                                              "provider": "Irish Aviation Authority"}
+    dfs = {"uasZones": {"type": "FeatureCollection", "features": []},
+           "genericReply": {"requestProcessedTimeStamp": "2025-05-27T09:12:06.257014564Z"}}
+    assert geozones.geozone_metadata(dfs)["published"] == "2025-05-27"
+    # ENAIRE: per feature, often empty; a date in the metadata wins over the file name
+    enaire = {"type": "FeatureCollection", "features": [_enaire_feature()]}
+    assert geozones.geozone_metadata(enaire, "ZGUAS_Aero.json") == {}
+    enaire["features"][0]["properties"]["datasetMetadata"]["issued"] = "2026-09-04T00:00:00"
+    assert geozones.geozone_metadata(enaire, "uav_20260101.json")["published_from"] == "datasetMetadata.issued"
+    # Luxembourg: only the file name has it; not a date -> nothing
+    assert geozones.geozone_metadata([_ed269_zone()], "uav_202610310645.json")["published"] == "2026-10-31"
+    assert geozones.geozone_metadata({"title": "v20261399"}, "zones.json") == {}
+    # Traficom (Finland): the issue date in the title
+    assert geozones.geozone_metadata({"title": "Finnish UASZoneVersion 2026-11-13", "features": []}) == {
+        "published": "2026-11-13", "published_from": "title"}
+
+
 # FOCA publishes every Swiss UAS zone in one ED-269 file (open use, source to be given);
 # about 17 MB, 1,256 zones and a zone of 63 volumes on 2026-10-30
 FOCA_ED269_URL = (
@@ -503,6 +527,8 @@ NATIONAL_ZONE_FILES = {
     "dfs_ed318_sample": "https://dipul.bund.de/drohnenhersteller/de/beispieldatened318.zip",
     # the file's name changes with every issue, so it is found on the page
     "iaa": "https://www.iaa.ie/general-aviation/drones/uas-geographic-zones",
+    # Finland: every zone in one ED-269 file, the issue date in its title (739 zones on 2026-11-13)
+    "traficom": "https://eservices.traficom.fi/Ilmatilasovellus/api/uas-reservations/json?lang=fi",
 }
 
 

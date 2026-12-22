@@ -14,6 +14,7 @@ from pydantic import Field, field_validator, model_validator
 
 from .batch import BatchParams
 from .common import GeoJSON, InputModel, Issue, OutputModel
+from .heights import DemInfo
 
 __all__ = [
     "DAYLIGHT_PROFILES",
@@ -341,6 +342,8 @@ class EnvironmentResult(OutputModel):
     emi_radius_m: float | None = None
     emi_truncated: bool = False
     sun_window: SunWindow
+    dem: DemInfo | None = None
+    """The terrain model under the point, when the magnetic field was taken at DEM ground + height."""
     facts: list[str] = Field(default_factory=list)
     issues: list[Issue] = Field(default_factory=list)
     method: str

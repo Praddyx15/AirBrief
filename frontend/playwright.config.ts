@@ -12,8 +12,19 @@ import { defineConfig, devices } from "@playwright/test";
  * PLAYWRIGHT_BASE_URL (default http://localhost:3000) points at the web app and
  * E2E_API_URL (default http://localhost:8000) at the API.
  */
+
+// CI runs the suite as two jobs side by side: E2E_HALF=1 runs these files, E2E_HALF=2 every other
+// one, so a new spec file always lands in the second. Picked by their run time on GitHub's runner,
+// about 18 minutes each (2026-11-22); move a file across if the two drift apart.
+const FIRST_HALF = [
+  "batch", "choices", "evidence", "evtol-shows-audit", "fetch", "map-input", "module-forms",
+  "offline-basemap", "pack-build", "pages", "shell", "smoke", "tracks", "workflows",
+].map((name) => `**/${name}.spec.ts`);
+const half = process.env.E2E_HALF;
+
 export default defineConfig({
   testDir: "./e2e",
+  ...(half === "1" ? { testMatch: FIRST_HALF } : half === "2" ? { testIgnore: FIRST_HALF } : {}),
   outputDir: "./test-results",
   timeout: 120_000,
   expect: { timeout: 30_000 },

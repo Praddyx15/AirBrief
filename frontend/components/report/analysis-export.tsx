@@ -12,6 +12,7 @@
 
 import * as React from "react";
 import { ChevronDown, Download, FileJson, Loader2, Map as MapIcon, Table2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { h3Collection } from "@/components/modules/h3-layers";
@@ -163,37 +164,43 @@ export function analysisEnvelope(
  * the menu's, so these and its other entries wait for each other.
  */
 export function AnalysisCsvItems({ analysis, base, saver }: { analysis: AnalysisInfo; base: string; saver: ExportSaver }) {
+  const t = useTranslations("report.export");
   const tables = useAnalysisTables(analysis.id);
   if (tables.isPending) {
     return (
       <li className="flex items-center gap-2 px-2 py-1.5 text-xs text-fg-muted" role="status">
         <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
-        Loading the CSV tables…
+        {t("loadingTables")}
       </li>
     );
   }
   if (tables.isError) {
     return (
       <li className="px-2 py-1.5 text-xs text-danger" role="alert">
-        Could not list the CSV tables: {describeError(tables.error).message}
+        {t("tablesFailed", { message: describeError(tables.error).message })}
       </li>
     );
   }
   return (
     <>
-      {tables.data.map((t) => {
-        const href = analysisExportUrl(analysis.id, "csv", { table: t.default ? null : t.key });
+      {tables.data.map((table) => {
+        const href = analysisExportUrl(analysis.id, "csv", { table: table.default ? null : table.key });
         if (!href) return null;
         return (
-          <li key={t.key}>
+          <li key={table.key}>
             <ExportItem
               saver={saver}
-              id={`csv-${t.key}`}
+              id={`csv-${table.key}`}
               href={href}
-              name={`${base}${t.default ? "" : `_${t.key}`}.csv`}
+              name={`${base}${table.default ? "" : `_${table.key}`}.csv`}
               icon={<Table2 aria-hidden className="size-4 text-fg-muted" />}
-              label={`CSV: ${t.label}`}
-              description={`${formatNumber(t.rows)} row${t.rows === 1 ? "" : "s"}${t.multi ? ", a leading “table” column names each row’s table" : ""}${t.default ? " · the default table" : ""}`}
+              label={t("csvLabel", { label: table.label })}
+              description={t("csvRows", {
+                rows: table.rows,
+                count: formatNumber(table.rows),
+                multi: table.multi ? "yes" : "no",
+                isDefault: table.default ? "yes" : "no",
+              })}
             />
           </li>
         );
@@ -218,30 +225,31 @@ export interface AnalysisExportMenuProps {
 export function AnalysisExportMenu({
   analysis,
   baseName,
-  label = "Export",
+  label,
   size = "sm",
   variant = "secondary",
   className,
   align = "end",
 }: AnalysisExportMenuProps) {
+  const t = useTranslations("report.export");
   const [open, setOpen] = React.useState(false);
   const meta = useMeta().data;
   const ed318Limits = useSettings((s) => s.ed318Limits);
   const saver = useExportSaver();
   if (analysis.status !== "COMPLETED") return null;
   const base = `${baseName}-${analysis.kind}`;
-  const demoNote = "Needs the AirBrief API: not available in the read-only demo";
+  const demoNote = t("needsApi");
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button size={size} variant={variant} className={className}>
           <Download aria-hidden />
-          {label}
+          {label ?? t("button")}
           <ChevronDown aria-hidden />
         </Button>
       </PopoverTrigger>
       <PopoverContent align={align} className="max-h-[min(70vh,32rem)] w-80 overflow-y-auto p-1">
-        <ul aria-label="Analysis export formats" className="flex flex-col">
+        <ul aria-label={t("formats")} className="flex flex-col">
           {DEMO_MODE ? (
             <>
               <li>
@@ -297,13 +305,13 @@ export function AnalysisExportMenu({
                   </li>
                 ) : null;
               })}
-              <li className="mt-1 border-t border-border px-2 pb-0.5 pt-1.5 text-xs font-medium text-fg-muted">CSV tables</li>
+              <li className="mt-1 border-t border-border px-2 pb-0.5 pt-1.5 text-xs font-medium text-fg-muted">{t("csvTables")}</li>
               {open ? <AnalysisCsvItems analysis={analysis} base={base} saver={saver} /> : null}
             </>
           )}
         </ul>
         <p className={cn("border-t border-border px-2 pb-1 pt-1.5 text-xs text-fg-muted")}>
-          Every file carries “Evidence, not authorisation”{analysisWatermark(analysis) ? " and the synthetic-data watermark" : ""}.
+          {t("carries", { watermark: analysisWatermark(analysis) ? "yes" : "no" })}
         </p>
       </PopoverContent>
     </Popover>

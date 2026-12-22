@@ -7,6 +7,7 @@
 
 import * as React from "react";
 import { Loader2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { toast } from "@/components/ui/toaster";
 import { describeError, downloadExport } from "@/lib/api";
 import { EXPORT_BUSY_NOTE } from "@/lib/labels";
@@ -32,6 +33,7 @@ export function ExportItemContent({ icon, label, description }: { icon: React.Re
  * guard, since two clicks before a re-render would both still see `saving` as null.
  */
 export function useExportSaver() {
+  const t = useTranslations("report.export");
   const [saving, setSaving] = React.useState<string | null>(null);
   const running = React.useRef(false);
   const run = async (key: string, job: () => void | Promise<void>) => {
@@ -41,7 +43,7 @@ export function useExportSaver() {
     try {
       await job();
     } catch (error) {
-      toast.error("Export failed", { description: describeError(error).message });
+      toast.error(t("failed"), { description: describeError(error).message });
     } finally {
       running.current = false;
       setSaving(null);

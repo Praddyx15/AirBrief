@@ -8,6 +8,8 @@
   Equal-Area for area and Transverse Mercator with ``k=1`` for lengths, both on the WGS84
   ellipsoid and centred on the feature.
 * UTM helpers are used only for human-readable context in measurements.
+
+@relation(LLR-GEO-002, scope=file)
 """
 
 from __future__ import annotations
@@ -84,6 +86,8 @@ def check_crs_text(text: str) -> None:
     ``+init=``, ``+file=``…), grid-shift operations (``+proj=hgridshift``…), ``@`` grid names and
     the WKT ``GRIDS``/``PARAMETERFILE`` keywords. ``+nadgrids=@null`` is allowed.
 
+    @relation(LLR-GEO-002, scope=function)
+
     Raises:
         IngestError: ``invalid_crs`` (``details.rule == "file_reference"``).
     """
@@ -100,6 +104,8 @@ def resolve_crs(text: str | int | CRS | None) -> CRS | None:
     strings and PROJJSON. Text that refers to grid or init files is refused before PROJ sees
     it (:func:`check_crs_text`), and so is a parsed CRS that still carries a grid file (a
     PROJJSON bound CRS, say). PROJ's own error text is not passed on.
+
+    @relation(LLR-GEO-001, LLR-GEO-002, scope=function)
 
     Raises:
         IngestError: ``invalid_crs`` when non-empty input cannot be parsed or is refused.
@@ -156,14 +162,20 @@ def _label_for_wkt(wkt: str) -> str:
 
 
 def crs_label(crs: CRS | None) -> str | None:
-    """Short human label: ``EPSG:xxxx`` when identifiable, else ``AUTH:code`` or the CRS name."""
+    """Short human label: ``EPSG:xxxx`` when identifiable, else ``AUTH:code`` or the CRS name.
+
+    @relation(LLR-GEO-003, scope=function)
+    """
     if crs is None:
         return None
     return _label_for_wkt(crs.to_wkt())
 
 
 def horizontal_crs(crs: CRS) -> CRS:
-    """Return the horizontal component of a compound CRS (the CRS itself otherwise)."""
+    """Return the horizontal component of a compound CRS (the CRS itself otherwise).
+
+    @relation(LLR-GEO-004, scope=function)
+    """
     if crs.is_compound:
         for sub in crs.sub_crs_list:
             if sub.is_geographic or sub.is_projected:
@@ -173,12 +185,18 @@ def horizontal_crs(crs: CRS) -> CRS:
 
 
 def is_geographic(crs: CRS) -> bool:
-    """True when the (horizontal part of the) CRS uses angular lon/lat coordinates."""
+    """True when the (horizontal part of the) CRS uses angular lon/lat coordinates.
+
+    @relation(LLR-GEO-004, scope=function)
+    """
     return bool(horizontal_crs(crs).is_geographic)
 
 
 def unit_factor(crs: CRS) -> float:
-    """Metres per unit of the first horizontal axis of a projected CRS (1.0 when unknown)."""
+    """Metres per unit of the first horizontal axis of a projected CRS (1.0 when unknown).
+
+    @relation(LLR-GEO-004, scope=function)
+    """
     axes = horizontal_crs(crs).axis_info
     if not axes:
         return 1.0
@@ -189,7 +207,10 @@ def unit_factor(crs: CRS) -> float:
 
 
 def utm_epsg_for(lon: float, lat: float) -> int:
-    """EPSG code of the WGS84 UTM zone containing (lon, lat), with the Norway/Svalbard exceptions."""
+    """EPSG code of the WGS84 UTM zone containing (lon, lat), with the Norway/Svalbard exceptions.
+
+    @relation(LLR-GEO-005, scope=function)
+    """
     if not (math.isfinite(lon) and math.isfinite(lat)):
         raise AnalysisError("invalid_geometry", "Coordinates must be finite", details={"lon": lon, "lat": lat})
     lon_n = ((float(lon) + 180.0) % 360.0) - 180.0
@@ -217,6 +238,8 @@ def utm_zone_label(epsg: int) -> str:
 
     Raises:
         AnalysisError: ``invalid_params`` if the code is not a WGS84 UTM zone.
+
+    @relation(LLR-GEO-005, scope=function)
     """
     code = int(epsg)
     if 32601 <= code <= 32660:
@@ -235,13 +258,19 @@ def _check_centre(lon0: float, lat0: float) -> tuple[float, float]:
 
 
 def local_area_proj4(lon0: float, lat0: float) -> str:
-    """PROJ string of the Lambert Azimuthal Equal-Area projection centred on (lon0, lat0)."""
+    """PROJ string of the Lambert Azimuthal Equal-Area projection centred on (lon0, lat0).
+
+    @relation(LLR-GEO-006, scope=function)
+    """
     lon, lat = _check_centre(lon0, lat0)
     return f"+proj=laea +lat_0={_fmt(lat)} +lon_0={_fmt(lon)} +x_0=0 +y_0=0 +ellps=WGS84 +units=m +no_defs"
 
 
 def local_length_proj4(lon0: float, lat0: float) -> str:
-    """PROJ string of the Transverse Mercator (k=1) projection centred on (lon0, lat0)."""
+    """PROJ string of the Transverse Mercator (k=1) projection centred on (lon0, lat0).
+
+    @relation(LLR-GEO-006, scope=function)
+    """
     lon, lat = _check_centre(lon0, lat0)
     return f"+proj=tmerc +lat_0={_fmt(lat)} +lon_0={_fmt(lon)} +k=1 +x_0=0 +y_0=0 +ellps=WGS84 +units=m +no_defs"
 

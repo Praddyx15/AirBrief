@@ -1,0 +1,9 @@
+[
+  {
+    "id": "GHSA-fc5q-39xc-vjpf",
+    "package": "picomatch",
+    "through": "@parcel/watcher, which next-intl's build plugin uses to watch source files for its message extractor",
+    "reason": "ReDoS in glob patterns: the watcher only reads the globs of its own configuration, never input from a user, and no picomatch release fixes it yet (4.0.7 and earlier are affected)",
+    "review_by": "2027-01-31"
+  }
+]

@@ -40,6 +40,7 @@ async function joinPicture({ clips, starts, fade, total, config, file }) {
     "-map", `[${last}]`,
     "-t", num(total),
     "-c:v", "libx264",
+    "-threads", "4", // its memory grows with the threads; short of memory, it fails mid-clip
     "-preset", "slow",
     "-crf", "18",
     "-profile:v", "high",

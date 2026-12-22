@@ -85,7 +85,7 @@ start time (GPX). The FlightMD sources (Link, Upload JSON, Sample) are unchanged
 | Parameter (API `flight_audit`) | Form | Default | Notes |
 |---|---|---|---|
 | `track` | Dataset track | — | Filled by the API from the selected feature (`feature_indices`), else the first timed track of the dataset. `{name, coordinates, times, time_origin_utc, altitude_mode, source_format, feature_index}`; exactly one of `report` / `track` |
-| `track_heights` | Advanced → Track heights | `auto` | `auto` follows the file's altitude mode: `absolute` → above sea level (`amsl`), `relativeToGround` → above ground, anything else (or no heights) → above take-off |
+| `track_heights` | Advanced → Track heights | `auto` | `auto` follows the file's altitude mode: `absolute` → above sea level (`amsl`), `relativeToGround` → above ground, anything else (or no heights) → above take-off; `ellipsoid` (chosen only) reads raw GNSS heights above the WGS84 ellipsoid |
 | `training_box`, `training_box_name` | Additional checks → Training area | dataset source: the first polygon or closed line named like `training`, `area`, `boundary`, `geofence` — but never one named like an area to stay out of (`no-fly`, `NFZ`, `restricted`, `prohibited`, `danger`, `exclusion`, `keep out`, `audience`, `red zone`); FlightMD sources: off | Polygon (a closed line such as a GPX route is accepted). Send `null` to switch it off; when left out with a dataset, the API picks the named area |
 | `max_distance_from_home_m` | Maximum distance from take-off | empty (off) | 1–100,000 m, presets 500 m and 1 km (VLOS guidance, e.g. about 500 m is often cited; not a rule) |
 | `ceiling_agl_m`, `calibration`, `use_terrain`, `footprint_buffer_m`, zone rules | as before | | |
@@ -100,7 +100,11 @@ Without a timed track the request fails with `422 no_tracks`.
    are cumulative WGS84 geodesic distances.
 2. **Heights.** `amsl`: as FlightMD (terrain-calibrated at take-off when a DEM covers it:
    `offset = terrain(home) − alt(home)`, `AGL = alt + offset − terrain`); `above_ground`:
-   `AGL = alt` (`recorded_agl`); `above_takeoff`: heights above the first fix. A **2D track**
+   `AGL = alt` (`recorded_agl`); `above_takeoff`: heights above the first fix; `ellipsoid`:
+   `alt − N` at every fix with the pack's geoid grid ([`offline.md`](offline.md); note
+   `geoid_applied` with the range of `N`), then as `amsl` (without a grid `N = 0`, warning
+   `vertical_reference_approximated`; the take-off calibration still removes the constant
+   offset from the heights above ground). A **2D track**
    (GPX without `<ele>`, CSV without a height column) has no heights to audit:
    `heights_assessed = false`, warning `heights_not_assessed`, the profile reads 0 m (terrain is
    never turned into heights), the height KPI says "Not recorded" and the verdict is at best

@@ -3,6 +3,8 @@
 Show parameters are built from the sample KML through ``process_file`` (features with ``times``
 become tracks; the polygons named "Show box" and "Audience" become the site geometry), the same
 way the API resolves show inputs.
+
+covers: REQ-PLN-002
 """
 
 from __future__ import annotations
@@ -73,6 +75,7 @@ def force_python(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_native, "BACKEND", "python")
 
 
+# covers: LLR-SHW-004, LLR-SHW-011
 def test_conflict_sample_has_exactly_one_conflict(tmp_path: Path, force_python: None) -> None:
     params = _show_params(tmp_path, "show_50_drones")
     assert len(params.tracks) == SHOW_DRONE_COUNT
@@ -101,6 +104,7 @@ def test_conflict_sample_has_exactly_one_conflict(tmp_path: Path, force_python: 
     assert not result.events_truncated
 
 
+# covers: LLR-SHW-004
 def test_conflict_sample_on_default_backend(tmp_path: Path) -> None:
     result = shows.run(_show_params(tmp_path, "show_50_drones"), AnalysisContext())
     assert result.backend == _native.BACKEND
@@ -109,6 +113,7 @@ def test_conflict_sample_on_default_backend(tmp_path: Path) -> None:
     ]
 
 
+# covers: LLR-SHW-009, LLR-SHW-011, LLR-SHW-012
 def test_clean_sample_passes(tmp_path: Path, force_python: None) -> None:
     params = _show_params(tmp_path, "show_50_drones_clean", origin=SHOW_ORIGIN)
     result = shows.run(params, AnalysisContext())
@@ -147,6 +152,7 @@ def test_clean_sample_passes(tmp_path: Path, force_python: None) -> None:
     assert roles == {"audience", "audience_buffer"}
 
 
+# covers: LLR-SHW-005, LLR-SHW-007, LLR-SHW-011
 def test_tight_limits_produce_grouped_violations(tmp_path: Path, force_python: None) -> None:
     params = _show_params(
         tmp_path,
@@ -169,6 +175,7 @@ def test_tight_limits_produce_grouped_violations(tmp_path: Path, force_python: N
         assert v.end_s > v.start_s
 
 
+# covers: LLR-SHW-007
 def test_show_box_outside_and_audience_overlap(tmp_path: Path, force_python: None) -> None:
     params = _show_params(tmp_path, "show_50_drones_clean", origin=SHOW_ORIGIN, audience_buffer_m=100.0)
     # Shrink the show box to 30 m around the origin: the 40 m ring is outside it.
@@ -192,6 +199,7 @@ def test_show_box_outside_and_audience_overlap(tmp_path: Path, force_python: Non
     assert result.site.box_overlaps_audience_buffer is False
 
 
+# covers: LLR-SHW-001
 def test_invalid_tracks_are_rejected() -> None:
     from airbrief_core.errors import AnalysisError
 
@@ -231,6 +239,7 @@ def _pair_params(**overrides: Any) -> ShowParams:
     return ShowParams(**params)
 
 
+# covers: LLR-SHW-008
 def test_audience_buffer_rules_known_answers() -> None:
     base = _pair_params()
     fixed = shows.audience_buffer(base.model_copy(update={"audience_buffer_m": 80.0}), 100.0, 10.0)
@@ -247,6 +256,7 @@ def test_audience_buffer_rules_known_answers() -> None:
     assert "v·√(2h/g)" in ballistic.formula and "safety factor" in ballistic.formula
 
 
+# covers: LLR-SHW-007, LLR-SHW-010, LLR-SHW-011
 def test_derived_show_box_pads_and_echoed_inputs(force_python: None) -> None:
     result = shows.run(_pair_params(), AnalysisContext())
     # No show box: the tracks' extent (31.2 m × 0 m) plus 5 m on every side.
@@ -278,6 +288,7 @@ def test_derived_show_box_pads_and_echoed_inputs(force_python: None) -> None:
     assert spaced.verdict == Verdict.PASS
 
 
+# covers: LLR-SHW-006, LLR-SHW-012
 def test_low_altitude_motion_and_endurance(force_python: None) -> None:
     result = shows.run(
         _pair_params(min_pad_spacing_m=1.0, min_navigation_altitude_m=10.0, endurance_s=20.0), AnalysisContext()
@@ -304,6 +315,7 @@ def test_low_altitude_motion_and_endurance(force_python: None) -> None:
     assert not {v.kind for v in off.violations} & {"low_altitude_motion", "endurance"}
 
 
+# covers: LLR-SHW-008, LLR-SHW-009
 def test_ballistic_audience_line_without_audience(force_python: None) -> None:
     result = shows.run(_pair_params(min_pad_spacing_m=1.0, audience_buffer_rule="ballistic"), AnalysisContext())
     rule = result.site.audience_buffer
@@ -317,6 +329,7 @@ def test_ballistic_audience_line_without_audience(force_python: None) -> None:
     assert "no_audience" in {i.code for i in result.issues}
 
 
+# covers: LLR-SHW-002, LLR-SHW-009, LLR-SHW-010, LLR-SHW-011
 def test_clean_sample_site_rules_and_pads(tmp_path: Path, force_python: None) -> None:
     base = _show_params(tmp_path, "show_50_drones_clean", origin=SHOW_ORIGIN)
     clean = shows.run(base, AnalysisContext())
@@ -351,6 +364,7 @@ def test_clean_sample_site_rules_and_pads(tmp_path: Path, force_python: None) ->
     assert inferred.origin_source == "inferred"
 
 
+# covers: LLR-SHW-010
 def test_airborne_start_skips_the_pad_check(force_python: None) -> None:
     rows = {
         "A": [(0.0, 0.0, 0.0, 10.0), (10.0, 10.0, 0.0, 10.0)],
@@ -367,6 +381,7 @@ def _absolute(rows: dict[str, list[tuple[float, float, float, float]]], ground: 
     return _synthetic({d: [(t, e, n, u + ground) for t, e, n, u in samples] for d, samples in rows.items()})
 
 
+# covers: LLR-SHW-002
 def test_absolute_altitudes_without_an_origin_are_measured_from_the_pads(force_python: None) -> None:
     tracks = _absolute(_PAIR, 900.0)
     result = shows.run(
@@ -383,6 +398,7 @@ def test_absolute_altitudes_without_an_origin_are_measured_from_the_pads(force_p
     assert result.verdict == Verdict.PASS
 
 
+# covers: LLR-SHW-002
 def test_origin_without_ground_altitude(force_python: None) -> None:
     tracks = _absolute(_PAIR, 900.0)
     lon, lat = SHOW_ORIGIN[0], SHOW_ORIGIN[1]
@@ -401,3 +417,23 @@ def test_origin_without_ground_altitude(force_python: None) -> None:
     relative = shows.run(ShowParams(origin=(lon, lat), tracks=_synthetic(_PAIR), min_separation_m=1.0, min_pad_spacing_m=1.0), AnalysisContext())
     assert relative.frames.origin == pytest.approx([lon, lat, 0.0])
     assert "origin_ground_inferred" not in {i.code for i in relative.issues}
+
+
+def test_out_of_range_tracks_and_oversized_shows_are_refused() -> None:
+    """covers: LLR-SHW-001, LLR-SHW-003"""
+    from airbrief_core.errors import AnalysisError
+
+    swapped = TrackInput(id="A", times=[0.0, 1.0], coordinates=[[13.0, 95.0, 10.0], [13.0, 95.0, 10.0]])
+    with pytest.raises(AnalysisError) as info:
+        shows.run(ShowParams(tracks=[swapped]), AnalysisContext())
+    assert info.value.code == "invalid_params"
+
+    # 5,000 drones over 7,000 s: (6,000,000 / 5,000 - 1) / 7,000 s = 0.17 Hz, below the 0.2 Hz floor.
+    tracks = [
+        {"id": f"D{i:04d}", "times": [0.0, 7000.0], "coordinates": [[77.59, 13.0, 10.0], [77.59, 13.0, 10.0]]}
+        for i in range(5000)
+    ]
+    with pytest.raises(AnalysisError) as info:
+        shows.run(ShowParams.model_validate({"tracks": tracks}), AnalysisContext())
+    assert info.value.code == "invalid_params"
+    assert info.value.details["max_drone_frames"] == shows.MAX_DRONE_FRAMES

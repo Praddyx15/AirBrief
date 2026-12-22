@@ -14,7 +14,9 @@
  */
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import { formatDate, localizeUnits } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import type { Units } from "@/lib/store";
 import type { Brief, BriefFact, BriefFactTone, BriefPart, BriefSection, BriefTable, Issue } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -37,35 +39,35 @@ const TONE_CLASS: Readonly<Record<BriefFactTone, string>> = {
 };
 
 const STATUS: Readonly<Record<BriefSection["status"], { label: string; className: string }>> = {
-  info: { label: "As given", className: styles.info },
-  assessed: { label: "Assessed", className: styles.ok },
-  partial: { label: "Partly assessed", className: styles.warn },
-  not_assessed: { label: "Not assessed", className: styles.muted },
+  info: { label: tr("report.sheet.status.info"), className: styles.info },
+  assessed: { label: tr("report.sheet.status.assessed"), className: styles.ok },
+  partial: { label: tr("report.sheet.status.partial"), className: styles.warn },
+  not_assessed: { label: tr("report.sheet.status.notAssessed"), className: styles.muted },
 };
 
 const VERDICT: Readonly<Record<string, { label: string; className: string }>> = {
-  pass: { label: "Check result: Pass", className: styles.ok },
-  caution: { label: "Check result: Caution", className: styles.warn },
-  fail: { label: "Check result: Fail", className: styles.danger },
+  pass: { label: tr("report.sheet.verdict.pass"), className: styles.ok },
+  caution: { label: tr("report.sheet.verdict.caution"), className: styles.warn },
+  fail: { label: tr("report.sheet.verdict.fail"), className: styles.danger },
 };
 
 const SEVERITY: Readonly<Record<Issue["severity"], { label: string; className: string }>> = {
-  critical: { label: "Critical", className: styles.danger },
-  warning: { label: "Warning", className: styles.warn },
-  info: { label: "Info", className: styles.info },
+  critical: { label: tr("report.sheet.severity.critical"), className: styles.danger },
+  warning: { label: tr("report.sheet.severity.warning"), className: styles.warn },
+  info: { label: tr("report.sheet.severity.info"), className: styles.info },
 };
 
 function utc(iso: string | null | undefined): string {
   if (!iso) return "—";
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? iso : `${new Date(t).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return Number.isNaN(t) ? iso : tr("report.sheet.utc", { time: new Date(t).toISOString().slice(0, 16).replace("T", " ") });
 }
 
 /** " via <host>" for a layer a mirror delivered, so a fallback shows in the provenance. */
 function via(url: string | null | undefined): string {
   if (!url) return "";
   try {
-    return ` via ${new URL(url).hostname}`;
+    return ` ${tr("report.sheet.via", { host: new URL(url).hostname })}`;
   } catch {
     return "";
   }
@@ -90,6 +92,7 @@ function Facts({ facts, units }: { facts: readonly BriefFact[]; units: Units }) 
 }
 
 function SheetTable({ table, units, fullListNote }: { table: BriefTable; units: Units; fullListNote: string }) {
+  const t = useTranslations("report.sheet");
   const rows = table.rows.slice(0, SHEET_TABLE_ROWS);
   return (
     <>
@@ -118,7 +121,7 @@ function SheetTable({ table, units, fullListNote }: { table: BriefTable; units: 
       </table>
       {table.total > rows.length ? (
         <p className={styles.more}>
-          Showing {rows.length} of {table.total} rows; {fullListNote}
+          {t("showingRows", { shown: String(rows.length), total: String(table.total), note: fullListNote })}
         </p>
       ) : null}
     </>
@@ -140,6 +143,7 @@ function Part({
   headingId: string;
   synthetic: boolean;
 }) {
+  const t = useTranslations("report.sheet");
   const verdict = part.verdict ? VERDICT[part.verdict] : null;
   const allNotes = synthetic ? part.notes.filter((n) => !SYNTHETIC_CODES.has(n.code)) : part.notes;
   const notes = allNotes.slice(0, SHEET_NOTES);
@@ -163,11 +167,11 @@ function Part({
         </p>
       ) : null}
       <Facts facts={part.facts} units={units} />
-      {part.tables.map((t) => (
-        <SheetTable key={t.caption} table={t} units={units} fullListNote={fullListNote} />
+      {part.tables.map((table) => (
+        <SheetTable key={table.caption} table={table} units={units} fullListNote={fullListNote} />
       ))}
       {notes.length > 0 ? (
-        <ul className={styles.notes} aria-label={`Notes of ${part.title}`}>
+        <ul className={styles.notes} aria-label={t("notesOf", { title: part.title })}>
           {notes.map((n, i) => (
             <li key={`${n.code}-${i}`}>
               <span className={cn(styles.badge, SEVERITY[n.severity].className)}>{SEVERITY[n.severity].label}</span>{" "}
@@ -175,9 +179,7 @@ function Part({
             </li>
           ))}
           {allNotes.length > notes.length ? (
-            <li className={styles.muted}>
-              +{allNotes.length - notes.length} more note{allNotes.length - notes.length === 1 ? "" : "s"} in the analysis
-            </li>
+            <li className={styles.muted}>{t("moreNotes", { count: allNotes.length - notes.length })}</li>
           ) : null}
         </ul>
       ) : null}
@@ -199,6 +201,7 @@ function SectionCard({
   idPrefix: string;
   synthetic: boolean;
 }) {
+  const t = useTranslations("report.sheet");
   const status = STATUS[section.status];
   const verdict = section.verdict ? VERDICT[section.verdict] : null;
   const headingId = `${idPrefix}-${section.key}`;
@@ -212,7 +215,7 @@ function SectionCard({
         </h3>
         <span className={cn(styles.badge, status.className)}>{status.label}</span>
         {verdict && section.parts.length > 1 ? <span className={cn(styles.badge, verdict.className)}>{verdict.label}</span> : null}
-        {single && single.title !== section.title ? <span className={styles.source}>from {single.title}</span> : null}
+        {single && single.title !== section.title ? <span className={styles.source}>{t("from", { title: single.title })}</span> : null}
       </div>
       {section.parts.map((part, i) => (
         <Part
@@ -230,27 +233,38 @@ function SectionCard({
 }
 
 function Provenance({ brief, idPrefix }: { brief: Brief; idPrefix: string }) {
+  const t = useTranslations("report.sheet");
   const p = brief.provenance;
+  const mono = (chunks: React.ReactNode) => <span className={styles.mono}>{chunks}</span>;
   return (
     <footer className={styles.provenance} aria-labelledby={`${idPrefix}-provenance`}>
       <h3 id={`${idPrefix}-provenance`} className={styles.cardTitle}>
-        Provenance
+        {t("provenance")}
       </h3>
       <p>
-        AirBrief {p.airbrief_version || "—"} · result schema {p.schema_version || "—"} · brief schema {p.brief_schema_version || "—"} ·
-        generated {utc(p.generated_utc)} · analyses {utc(p.started_utc)} to {utc(p.finished_utc)}
+        {t("versions", {
+          version: p.airbrief_version || "—",
+          schema: p.schema_version || "—",
+          briefSchema: p.brief_schema_version || "—",
+          generated: utc(p.generated_utc),
+          started: utc(p.started_utc),
+          finished: utc(p.finished_utc),
+        })}
       </p>
       <p>
-        Brief SHA-256 <span className={styles.mono}>{p.brief_sha256 || "computed by the AirBrief API (not in the demo)"}</span> ·
-        Operation SHA-256 <span className={styles.mono}>{p.operation_sha256 || "computed by the AirBrief API (not in the demo)"}</span>
+        {t.rich("hashes", {
+          brief: p.brief_sha256 || t("notComputed"),
+          operation: p.operation_sha256 || t("notComputed"),
+          mono,
+        })}
       </p>
       <table className={styles.table}>
-        <caption>Analyses: SHA-256 of the canonical parameters and of the input file</caption>
+        <caption>{t("analysesCaption")}</caption>
         <thead>
           <tr>
-            <th scope="col">Analysis</th>
-            <th scope="col">Data pack, finished</th>
-            <th scope="col">SHA-256</th>
+            <th scope="col">{t("analysis")}</th>
+            <th scope="col">{t("packFinished")}</th>
+            <th scope="col">{t("sha256")}</th>
           </tr>
         </thead>
         <tbody>
@@ -262,25 +276,19 @@ function Provenance({ brief, idPrefix }: { brief: Brief; idPrefix: string }) {
                 <span className={styles.mono}>{a.analysis_id}</span>
               </td>
               <td>
-                {a.datapack ?? "No data pack"}
-                {a.datapack_synthetic ? " (synthetic)" : ""}
+                {t("datapack", { name: a.datapack ?? t("noDataPack"), synthetic: a.datapack_synthetic ? "yes" : "no" })}
                 <br />
                 {utc(a.finished_utc)}
               </td>
               <td>
-                Parameters <span className={styles.mono}>{a.params_sha256}</span>
+                {t.rich("parameters", { hash: a.params_sha256, mono })}
                 <br />
-                Input file{" "}
-                {a.input_sha256 ? (
-                  <>
-                    <span className={styles.mono}>{a.input_sha256}</span>
-                    {a.dataset_filename ? ` (${a.dataset_filename})` : ""}
-                  </>
-                ) : a.dataset_id ? (
-                  "not recorded"
-                ) : (
-                  "none: the inputs are in the parameters"
-                )}
+                {t.rich("inputFile", {
+                  state: a.input_sha256 ? (a.dataset_filename ? "named" : "hashed") : a.dataset_id ? "unrecorded" : "none",
+                  hash: a.input_sha256 ?? "",
+                  filename: a.dataset_filename ?? "",
+                  mono,
+                })}
               </td>
             </tr>
           ))}
@@ -291,21 +299,32 @@ function Provenance({ brief, idPrefix }: { brief: Brief; idPrefix: string }) {
         const other = pack.layers.length - used.length;
         return (
           <p key={pack.name}>
-            <strong>
-              Data pack {pack.name} v{pack.version ?? "—"}
-            </strong>
-            , created {pack.created_utc ? utc(pack.created_utc) : "—"}
-            {pack.synthetic ? " — SYNTHETIC" : ""}
-            {pack.installed ? "" : " — no longer installed on this server"}.{" "}
+            {t.rich("packHead", {
+              name: pack.name,
+              version: pack.version ?? "—",
+              created: pack.created_utc ? utc(pack.created_utc) : "—",
+              synthetic: pack.synthetic ? "yes" : "no",
+              installed: pack.installed ? "yes" : "no",
+              b: (chunks) => <strong>{chunks}</strong>,
+            })}{" "}
             {pack.content_sha256 ? (
-              <>
-                Content SHA-256 <span className={styles.mono}>{pack.content_sha256}</span>.{" "}
-              </>
+              <>{t.rich("packContent", { hash: pack.content_sha256, mono })} </>
             ) : pack.content_sha256 === null ? (
-              "No content hashes (built before they were added). "
+              `${t("packNoHashes")} `
             ) : null}
-            {used.map((l) => `${l.key}: ${l.source || "—"}${via(l.source_url)} (${l.licence || "licence not stated"})`).join("; ")}
-            {other > 0 ? `; ${other} other layer${other === 1 ? "" : "s"} not read by these analyses` : ""}
+            {used
+              .map((l) =>
+                t("packLayer", {
+                  key: l.key,
+                  source: l.source || "—",
+                  via: via(l.source_url),
+                  licence: l.licence || t("licenceNotStated"),
+                  dated: l.published ? "yes" : "no",
+                  published: l.published ?? "",
+                }),
+              )
+              .join("; ")}
+            {other > 0 ? `; ${t("otherLayers", { count: other })}` : ""}
             {pack.attribution.length > 0 ? `. ${pack.attribution.join(" ")}` : ""}
           </p>
         );
@@ -315,9 +334,7 @@ function Provenance({ brief, idPrefix }: { brief: Brief; idPrefix: string }) {
           <strong>{p.signature_note}</strong>
         </p>
       ) : null}
-      <p className={styles.more}>
-        Hashes are SHA-256 of {p.canonical_json || "the canonical JSON (keys sorted, no whitespace)"}; input files of their uploaded bytes.
-      </p>
+      <p className={styles.more}>{t("hashesOf", { canonical: p.canonical_json || t("canonicalJson") })}</p>
     </footer>
   );
 }
@@ -340,6 +357,7 @@ export interface BriefSheetProps {
 
 /** One A4 sheet of the brief (see the module comment). */
 export function BriefSheet({ brief, layers, units, fullListNote, idPrefix, fit = 1, measuring = false, sheetRef }: BriefSheetProps) {
+  const t = useTranslations("report.sheet");
   const operation = brief.sections.find((s) => s.key === "operation") ?? null;
   const assessed = brief.sections.filter((s) => s.key !== "operation" && s.status !== "not_assessed");
   const missing = brief.sections.filter((s) => s.status === "not_assessed");
@@ -347,11 +365,11 @@ export function BriefSheet({ brief, layers, units, fullListNote, idPrefix, fit =
   const synthetic = brief.watermark !== null;
   const warnings = synthetic ? brief.warnings.filter((w) => !SYNTHETIC_CODES.has(w.code)) : brief.warnings;
   const meta = [
-    `Generated ${formatDate(brief.provenance.generated_utc, { withTime: true })}`,
-    op.operator ? `Operator ${op.operator}` : null,
-    op.aircraft?.name ? `Aircraft ${op.aircraft.name}` : null,
-    op.planned_start_utc ? `Window from ${utc(op.planned_start_utc)}` : null,
-    brief.provenance.brief_sha256 ? `Brief SHA-256 ${brief.provenance.brief_sha256.slice(0, 16)}…` : null,
+    t("generated", { date: formatDate(brief.provenance.generated_utc, { withTime: true }) }),
+    op.operator ? t("operator", { name: op.operator }) : null,
+    op.aircraft?.name ? t("aircraft", { name: op.aircraft.name }) : null,
+    op.planned_start_utc ? t("windowFrom", { time: utc(op.planned_start_utc) }) : null,
+    brief.provenance.brief_sha256 ? t("briefHash", { hash: brief.provenance.brief_sha256.slice(0, 16) }) : null,
   ].filter((m): m is string => m !== null);
   return (
     <div className={cn(styles.frame, measuring && styles.measure)}>
@@ -378,11 +396,11 @@ export function BriefSheet({ brief, layers, units, fullListNote, idPrefix, fit =
         </header>
         {brief.watermark ? (
           <p className={styles.synthetic} role="note">
-            {brief.watermark}: computed with a synthetic demo data pack; terrain, population and obstacles are invented.
+            {t("syntheticBanner", { watermark: brief.watermark })}
           </p>
         ) : null}
         {warnings.length > 0 ? (
-          <ul className={styles.checks} aria-label="Cross-checks">
+          <ul className={styles.checks} aria-label={t("crossChecks")}>
             {warnings.map((w, i) => (
               <li key={`${w.code}-${i}`}>
                 <span className={cn(styles.badge, SEVERITY[w.severity].className)}>{SEVERITY[w.severity].label}</span>
@@ -408,7 +426,7 @@ export function BriefSheet({ brief, layers, units, fullListNote, idPrefix, fit =
             <GeometrySvg
               layers={layers}
               units={units}
-              title={`Map of the operation evidence: ${layers.map((l) => l.label).join(", ") || "no geometry"}`}
+              title={t("mapTitle", { layers: layers.map((l) => l.label).join(", ") || t("noGeometry") })}
               maxHeight={460}
               minHeight={320}
             />
@@ -421,13 +439,13 @@ export function BriefSheet({ brief, layers, units, fullListNote, idPrefix, fit =
           <section className={cn(styles.card, styles.wide)} aria-labelledby={`${idPrefix}-not-assessed`}>
             <div className={styles.cardHead}>
               <h3 id={`${idPrefix}-not-assessed`} className={styles.cardTitle}>
-                Not assessed in this brief
+                {t("notAssessedHeading")}
               </h3>
             </div>
             <ul className={styles.naList}>
               {missing.map((s) => (
                 <li key={s.key}>
-                  <strong>{s.title}</strong> <span className={cn(styles.badge, styles.muted)}>Not assessed</span>{" "}
+                  <strong>{s.title}</strong> <span className={cn(styles.badge, styles.muted)}>{t("status.notAssessed")}</span>{" "}
                   <span className={styles.muted}>{s.reason}</span>
                 </li>
               ))}
@@ -436,10 +454,8 @@ export function BriefSheet({ brief, layers, units, fullListNote, idPrefix, fit =
         ) : null}
         <Provenance brief={brief} idPrefix={idPrefix} />
         <p className={styles.foot}>
-          <span>
-            <strong>Evidence, not authorisation.</strong> AirBrief operation evidence brief.
-          </span>
-          <span>No go/no-go, no flight plan, no waypoints.</span>
+          <span>{t.rich("footNotice", { b: (chunks) => <strong>{chunks}</strong> })}</span>
+          <span>{t("footScope")}</span>
         </p>
       </article>
     </div>

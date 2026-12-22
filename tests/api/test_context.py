@@ -2,6 +2,9 @@
 
 Runs against the synthetic ``demo`` pack (bbox 77.30–77.95 E, 12.70–13.30 N; VOBL at
 13.1986 N 77.7066 E with IATA code BLR, VOYK at 13.1355 N 77.6061 E, 150 obstacles).
+
+covers: REQ-API-004
+covers: LLR-API-027, LLR-API-028
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ def test_context_layers_are_selected_by_the_view(api_client: TestClient) -> None
     assert body["datapack"] == "demo"
     assert body["synthetic"] is True
     assert body["bbox"] == [77.6, 13.1, 77.8, 13.3]
-    assert set(body["layers"]) == {"aerodromes", "rings", "zones", "obstacles", "water", "coverage"}
+    assert set(body["layers"]) == {"aerodromes", "rings", "zones", "obstacles", "power", "water", "coverage"}
     view = box(77.6, 13.1, 77.8, 13.3)
 
     idents = [f["properties"]["ident"] for f in body["layers"]["aerodromes"]["features"]]
@@ -366,3 +369,12 @@ def test_pasted_wkt_polygon_becomes_a_survey_area(api_client: TestClient, helper
     # 240.1 ha (N, M: prime-vertical and meridian radii of curvature).
     assert done["result"]["area_ha"] == pytest.approx(240.1, rel=0.005)
     assert done["result"]["line_count"] > 0
+
+
+def test_power_lines_come_highest_voltage_first(api_client: TestClient) -> None:
+    body = _context(api_client, bbox="77.3,12.7,77.95,13.3", layers="power")
+    features = body["layers"]["power"]["features"]
+    assert body["counts"]["power"] == len(features) > 0
+    volts = [f["properties"]["voltage_kv"] or 0 for f in features]
+    assert volts == sorted(volts, reverse=True)
+    assert {f["properties"]["kind"] for f in features} <= {"line", "minor_line", "cable", "substation", "plant"}

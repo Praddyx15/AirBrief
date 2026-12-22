@@ -63,7 +63,10 @@ class _Budget:
 
 def _members(zf: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
     """File entries by name, checked like uploads before anything is read; a name given twice is
-    refused (a reader would see only one of the two)."""
+    refused (a reader would see only one of the two).
+
+    @relation(LLR-BRF-015, scope=function)
+    """
     out: dict[str, zipfile.ZipInfo] = {}
     declared = 0
     for info in zf.infolist():
@@ -124,7 +127,10 @@ def _listed(provenance: Any) -> list[dict[str, Any]]:
 
 def verify_bundle(path: Path | str, public_key: bytes | None = None) -> VerifyReport:
     """Check the bundle at ``path`` (see the module docstring); ``public_key`` is the raw 32-byte
-    Ed25519 key the signature must verify with, or None to check the hashes only."""
+    Ed25519 key the signature must verify with, or None to check the hashes only.
+
+    @relation(LLR-BRF-015, LLR-BRF-016, LLR-BRF-017, scope=function)
+    """
     report = VerifyReport()
     try:
         zf = zipfile.ZipFile(path)
@@ -142,6 +148,10 @@ def verify_bundle(path: Path | str, public_key: bytes | None = None) -> VerifyRe
 
 
 def _check(zf: zipfile.ZipFile, public_key: bytes | None, report: VerifyReport) -> None:
+    """The hash and signature checks of an opened bundle.
+
+    @relation(LLR-BRF-016, LLR-BRF-017, scope=function)
+    """
     members = _members(zf)
     budget = _Budget()
     if SIGNED_FILE not in members:
@@ -194,6 +204,10 @@ def _check(zf: zipfile.ZipFile, public_key: bytes | None, report: VerifyReport) 
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """The command line (see the module docstring).
+
+    @relation(LLR-BRF-019, scope=function)
+    """
     parser = argparse.ArgumentParser(
         prog="python -m airbrief_core.verify",
         description="Check the hashes and signature of an AirBrief brief bundle, or create a signing key.",

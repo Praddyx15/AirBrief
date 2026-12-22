@@ -14,6 +14,7 @@ def test_global_listing_allowed_by_default_in_development(api_client: Any, helpe
     assert api_client.get("/api/meta/").json()["global_listing"] is True
 
 
+# covers: LLR-API-014
 def test_listing_disabled_refuses_unscoped_requests(make_client: Any, helpers: Any) -> None:
     client = make_client(allow_global_listing=False)
     mine = helpers.load_sample(client, "square_1km_equator")
@@ -35,6 +36,7 @@ def test_listing_disabled_refuses_unscoped_requests(make_client: Any, helpers: A
     assert client.get("/api/meta/").json()["global_listing"] is False
 
 
+# covers: LLR-API-014
 def test_too_many_ids_is_rejected(api_client: Any) -> None:
     ids = ",".join(f"id-{i}" for i in range(101))
     response = api_client.get("/api/files/", params={"ids": ids})

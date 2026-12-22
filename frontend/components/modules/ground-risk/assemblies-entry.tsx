@@ -10,8 +10,10 @@
 
 import * as React from "react";
 import { Crosshair, Plus, Trash2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { formatCoord, formatDate, formatNumber, localizeUnits } from "@/lib/format";
 import { cancelMapPick, startMapPick, useMapPick } from "@/lib/map-pick";
+import { tr } from "@/lib/messages";
 import { usePlan } from "@/lib/plan-store";
 import { useUnits } from "@/lib/store";
 import { ASSEMBLY_BAND_LABEL } from "@/lib/labels";
@@ -44,8 +46,9 @@ function localToUtc(value: string): string | null {
 
 function describe(entry: AssemblyInput): string {
   const place = assemblyPlace(entry.geometry);
-  const where = place ? `${entry.geometry.type === "Point" ? "" : "Area around "}${formatCoord(place.lon, place.lat)}` : "";
-  const people = entry.expected_people == null ? null : `${formatNumber(entry.expected_people)} people`;
+  const point = place ? formatCoord(place.lon, place.lat) : "";
+  const where = place && entry.geometry.type !== "Point" ? tr("groundRisk.assembliesEntry.areaAround", { point }) : point;
+  const people = entry.expected_people == null ? null : tr("groundRisk.assembliesEntry.people", { count: formatNumber(entry.expected_people) });
   const when = entry.start_utc || entry.end_utc ? `${formatDate(entry.start_utc)} – ${formatDate(entry.end_utc)}` : null;
   return [people, ASSEMBLY_BAND_LABEL[bandOf(entry.expected_people)], where, when].filter(Boolean).join(" · ");
 }
@@ -65,6 +68,7 @@ export function AssembliesEntry({
   /** shown instead of the add form (e.g. the operational volume is off) */
   disabledReason?: string | null;
 }) {
+  const t = useTranslations("groundRisk");
   const ids = React.useId();
   const units = useUnits();
   const nameRef = React.useRef<HTMLInputElement>(null);
@@ -110,54 +114,54 @@ export function AssembliesEntry({
       e.preventDefault();
       e.stopPropagation();
       cancelMapPick();
-      announce("Placing on the map cancelled.");
+      announce(t("assembliesEntry.pickCancelled"));
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [picking]);
+  }, [picking, t]);
   const placeOnMap = () => {
     if (picking) {
       cancelMapPick();
-      announce("Placing on the map cancelled.");
+      announce(t("assembliesEntry.pickCancelled"));
       return;
     }
     usePlan.getState().cancelDrawing();
     startMapPick({
       id: pickId,
-      label: "Assembly",
+      label: t("assembliesEntry.pickLabel"),
       onPick: ([lon, lat]) => {
         setCoords(`${lat.toFixed(6)}, ${lon.toFixed(6)}`);
         setError(null);
-        announce(`Assembly placed at ${formatCoord(lon, lat)}.`);
+        announce(t("assembliesEntry.placedAt", { point: formatCoord(lon, lat) }));
       },
     });
-    announce("Click the map to place the assembly, or focus the map and press Space for its centre. Escape cancels.");
+    announce(t("assembliesEntry.pickPrompt"));
   };
 
   const add = () => {
     const label = name.trim();
-    if (!label) return setError("Enter a name for the assembly.");
-    if (label.length > 120) return setError("Use a name of at most 120 characters.");
-    if (entries.length >= MAX_ASSEMBLIES) return setError(`At most ${MAX_ASSEMBLIES} assemblies can be checked at once.`);
+    if (!label) return setError(t("assembliesEntry.nameMissing"));
+    if (label.length > 120) return setError(t("assembliesEntry.nameTooLong"));
+    if (entries.length >= MAX_ASSEMBLIES) return setError(t("assembliesEntry.tooMany", { max: MAX_ASSEMBLIES }));
     let geometry: AssemblyInput["geometry"] | null = null;
     if (placeMode === "coordinates") {
       const p = parseLatLon(coords);
-      if (!p) return setError("Enter the place as latitude, longitude in decimal degrees, for example 12.9010, 77.5055.");
-      if (radius !== null && !(radius > 0 && radius <= 5_000)) return setError(localizeUnits("The radius must be between 1 m and 5 km, or empty.", units));
+      if (!p) return setError(t("assembliesEntry.placeInvalid"));
+      if (radius !== null && !(radius > 0 && radius <= 5_000)) return setError(localizeUnits(t("assembliesEntry.radiusInvalid"), units));
       geometry = radius ? circlePolygon(p.lon, p.lat, radius) : { type: "Point", coordinates: [p.lon, p.lat] };
     } else {
       const feature = placeFeatures.find((f) => String(f.properties._index) === featureIndex);
-      if (!feature || !feature.geometry) return setError("Choose a point or polygon of the dataset.");
+      if (!feature || !feature.geometry) return setError(t("assembliesEntry.featureMissing"));
       geometry = feature.geometry;
     }
     if (people !== null && !(Number.isInteger(people) && people >= 0 && people <= 100_000_000)) {
-      return setError("Expected people must be a whole number from 0 to 100,000,000, or empty.");
+      return setError(t("assembliesEntry.peopleInvalid"));
     }
     const startUtc = localToUtc(start);
     const endUtc = localToUtc(end);
-    if (startUtc && endUtc && endUtc <= startUtc) return setError("The end of the time window must be after its start.");
+    if (startUtc && endUtc && endUtc <= startUtc) return setError(t("assembliesEntry.windowInvalid"));
     onChange([...entries, { name: label, geometry, expected_people: people, start_utc: startUtc, end_utc: endUtc }]);
-    announce(`Added ${label}. ${entries.length + 1} assemblies to check.`);
+    announce(t("assembliesEntry.addedAnnouncement", { name: label, count: entries.length + 1 }));
     if (useMapPick.getState().request?.id === pickId) cancelMapPick();
     setError(null);
     setName("");
@@ -187,25 +191,25 @@ export function AssembliesEntry({
   const remove = (index: number) => {
     const removed = entries[index];
     onChange(entries.filter((_, i) => i !== index));
-    if (removed) announce(`Removed ${removed.name}.`);
+    if (removed) announce(t("assembliesEntry.removed", { name: removed.name }));
     nameRef.current?.focus();
   };
 
   return (
-    <ModuleSection title="Assemblies and events" aside={entries.length > 0 ? <span className="text-xs text-fg-muted">{entries.length} added</span> : null}>
-      <p className="text-xs text-fg-muted">
-        Stadiums, sports centres, theme parks and markets in the data pack are checked automatically. Add events it cannot
-        know; all are checked within 1 km of the operational volume (SORA 2.5 Step 8).
-      </p>
+    <ModuleSection
+      title={t("assembliesEntry.title")}
+      aside={entries.length > 0 ? <span className="text-xs text-fg-muted">{t("assembliesEntry.added", { count: entries.length })}</span> : null}
+    >
+      <p className="text-xs text-fg-muted">{t("assembliesEntry.intro")}</p>
       {entries.length > 0 ? (
-        <ul className="space-y-1.5" aria-label="Assemblies to check">
+        <ul className="space-y-1.5" aria-label={t("assembliesEntry.list")}>
           {entries.map((entry, i) => (
             <li key={`${entry.name}-${i}`} className="flex items-start gap-2 rounded border border-border p-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{entry.name}</p>
                 <p className="text-xs text-fg-muted">{describe(entry)}</p>
               </div>
-              <IconButton label={`Remove ${entry.name}`} icon={<Trash2 />} size="icon-sm" onClick={() => remove(i)} />
+              <IconButton label={t("assembliesEntry.remove", { name: entry.name })} icon={<Trash2 />} size="icon-sm" onClick={() => remove(i)} />
             </li>
           ))}
         </ul>
@@ -216,14 +220,14 @@ export function AssembliesEntry({
       ) : (
         <div role="group" aria-labelledby={`${ids}-add`} onKeyDown={onKeyDown} className="space-y-3 rounded border border-dashed border-border p-2.5">
           <p id={`${ids}-add`} className="text-sm font-medium">
-            Add an assembly
+            {t("assembliesEntry.add")}
           </p>
-          <Field label="Name" hint="For example: Cup final, harvest fair, weekly market.">
+          <Field label={t("assembliesEntry.name")} hint={t("assembliesEntry.nameHint")}>
             {(p) => <Input {...p} ref={nameRef} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />}
           </Field>
           <div className="space-y-1.5">
             <p className="text-sm font-medium" id={`${ids}-place`}>
-              Place
+              {t("assembliesEntry.place")}
             </p>
             <ToggleGroup
               type="single"
@@ -231,48 +235,46 @@ export function AssembliesEntry({
               onValueChange={(v) => v && setPlaceMode(v as typeof placeMode)}
               aria-labelledby={`${ids}-place`}
             >
-              <ToggleGroupItem value="coordinates">Coordinates</ToggleGroupItem>
+              <ToggleGroupItem value="coordinates">{t("assembliesEntry.coordinates")}</ToggleGroupItem>
               <ToggleGroupItem value="feature" disabled={placeFeatures.length === 0}>
-                Dataset feature
+                {t("assembliesEntry.datasetFeature")}
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
           {placeMode === "coordinates" ? (
             <>
-              <Field label="Latitude, longitude" hint="Decimal degrees, for example 12.9010, 77.5055, or place it on the map.">
+              <Field label={t("assembliesEntry.latLon")} hint={t("assembliesEntry.latLonHint")}>
                 {(p) => (
                   <Input {...p} value={coords} inputMode="decimal" autoComplete="off" onChange={(e) => setCoords(e.target.value)} />
                 )}
               </Field>
               <Button type="button" variant={picking ? "secondary" : "outline"} size="sm" aria-pressed={picking} onClick={placeOnMap}>
                 <Crosshair aria-hidden />
-                {picking ? "Click the map… (Esc cancels)" : "Place on map"}
+                {picking ? t("assembliesEntry.picking") : t("assembliesEntry.placeOnMap")}
               </Button>
               {picking ? (
-                <p className="rounded border border-accent/60 bg-accent/10 px-2 py-1.5 text-xs">
-                  Click the map to place the assembly, or focus the map and press Space for its centre. Escape cancels.
-                </p>
+                <p className="rounded border border-accent/60 bg-accent/10 px-2 py-1.5 text-xs">{t("assembliesEntry.pickPrompt")}</p>
               ) : null}
               <NumField
                 key={`radius-${fieldsKey}`}
-                label="Radius"
+                label={t("assembliesEntry.radius")}
                 unit="m"
                 value={radius}
                 onChange={setRadius}
                 min={1}
                 max={5000}
                 optional
-                hint="Empty: a point. With a radius the assembly is a circle."
+                hint={t("assembliesEntry.radiusHint")}
               />
             </>
           ) : (
             <div className="space-y-1.5">
               <label htmlFor={`${ids}-feature`} className="text-sm font-medium">
-                Point or polygon of the dataset
+                {t("assembliesEntry.feature")}
               </label>
               <Select value={featureIndex} onValueChange={setFeatureIndex}>
                 <SelectTrigger id={`${ids}-feature`}>
-                  <SelectValue placeholder="Choose a feature" />
+                  <SelectValue placeholder={t("assembliesEntry.chooseFeature")} />
                 </SelectTrigger>
                 <SelectContent>
                   {placeFeatures.map((f) => (
@@ -284,30 +286,28 @@ export function AssembliesEntry({
               </Select>
               {featureInFlightGeography ? (
                 <p className="text-xs text-warn">
-                  {selectedFeatures.length === 0
-                    ? "With no feature selected, this one is also part of the flight geography. Select only the operation's features so the assembly is measured from the volume, not inside it."
-                    : "This feature is selected, so it is also part of the flight geography. Unselect it so the assembly is measured from the volume, not inside it."}
+                  {selectedFeatures.length === 0 ? t("assembliesEntry.inFlightGeographyAll") : t("assembliesEntry.inFlightGeographySelected")}
                 </p>
               ) : null}
             </div>
           )}
           <NumField
             key={`people-${fieldsKey}`}
-            label="Expected people"
+            label={t("assembliesEntry.expectedPeople")}
             value={people}
             onChange={setPeople}
             min={0}
             max={100_000_000}
             integer
             optional
-            hint="Empty: capacity unknown. Bands: < 40,000 · 40,000–400,000 · > 400,000."
+            hint={t("assembliesEntry.expectedPeopleHint")}
           />
           {/* One column: a date-and-time input needs the whole width of the side panel. */}
           <div className="space-y-3">
-            <Field label="Starts" hint="Your local time (optional).">
+            <Field label={t("assembliesEntry.starts")} hint={t("assembliesEntry.localTimeHint")}>
               {(p) => <Input {...p} type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />}
             </Field>
-            <Field label="Ends" hint="Your local time (optional).">
+            <Field label={t("assembliesEntry.ends")} hint={t("assembliesEntry.localTimeHint")}>
               {(p) => <Input {...p} type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />}
             </Field>
           </div>
@@ -318,7 +318,7 @@ export function AssembliesEntry({
           ) : null}
           <Button type="button" variant="secondary" size="sm" className="w-full" onClick={add}>
             <Plus aria-hidden />
-            Add assembly
+            {t("assembliesEntry.addButton")}
           </Button>
         </div>
       )}

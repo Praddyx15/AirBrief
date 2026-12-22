@@ -6,6 +6,7 @@
 
 import { batchVerdictColors, isBatchResult } from "@/lib/batch";
 import { CATEGORICAL } from "@/lib/colors";
+import { tr } from "@/lib/messages";
 import type { AnalysisInfo, AnalysisKind, BatchResult, DatasetFeatureCollection } from "@/lib/types";
 import type { FeatureStyle, GeometryLayer } from "./geometry-svg";
 
@@ -27,7 +28,7 @@ export function humanizeLayer(key: string): string {
 
 function obstacleStyle(conflictLabel: string) {
   return (p: Record<string, unknown>): FeatureStyle =>
-    p.conflict === true ? { label: conflictLabel, color: "var(--danger)" } : { label: "Obstacle, clear", color: "var(--text-muted)" };
+    p.conflict === true ? { label: conflictLabel, color: "var(--danger)" } : { label: tr("report.mapLayers.obstacleClear"), color: "var(--text-muted)" };
 }
 
 /** Survey battery block number (1-based, as in the blocks table and the workspace map). */
@@ -49,88 +50,94 @@ const INPUT_STYLE = { color: "var(--accent)", outline: true, strokeWidth: 2, ord
 
 export const RESULT_LAYER_STYLE: Readonly<Partial<Record<AnalysisKind, Readonly<Record<string, LayerStyle>>>>> = {
   airspace: {
-    input: { label: "Checked area", ...INPUT_STYLE },
-    zones: { label: "Zones", color: "var(--text-muted)", order: ORDER.fill },
+    input: { label: tr("report.mapLayers.checkedArea"), ...INPUT_STYLE },
+    zones: { label: tr("report.mapLayers.zones"), color: "var(--text-muted)", order: ORDER.fill },
     obstacles: {
-      label: "Obstacles",
+      label: tr("report.mapLayers.obstacles"),
       color: "var(--text-muted)",
       order: ORDER.point,
-      styleFeature: obstacleStyle("Obstacle in conflict with the planned height"),
+      styleFeature: obstacleStyle(tr("report.mapLayers.obstacleConflict")),
     },
   },
   ground_risk: {
-    footprint: { label: "Footprint (with buffer)", color: "var(--text)", outline: true, dashed: true, order: ORDER.fill },
-    contingency_volume: { label: "Contingency volume", color: "var(--warn)", outline: true, dashed: true, order: ORDER.fill },
-    flight_geography: { label: "Flight geography", color: "var(--accent)", order: ORDER.fill },
-    assemblies: { label: "Outdoor assemblies within 1 km", color: "var(--danger)", order: ORDER.fill, labelFeature: textProperty("name") },
-    input: { label: "Flight area", ...INPUT_STYLE },
+    footprint: { label: tr("report.mapLayers.footprint"), color: "var(--text)", outline: true, dashed: true, order: ORDER.fill },
+    contingency_volume: { label: tr("report.mapLayers.contingencyVolume"), color: "var(--warn)", outline: true, dashed: true, order: ORDER.fill },
+    flight_geography: { label: tr("report.mapLayers.flightGeography"), color: "var(--accent)", order: ORDER.fill },
+    assemblies: { label: tr("report.mapLayers.assemblies"), color: "var(--danger)", order: ORDER.fill, labelFeature: textProperty("name") },
+    landing_candidates: {
+      label: tr("report.mapLayers.landingCandidates"),
+      color: "var(--ok)",
+      order: ORDER.point,
+      labelFeature: (p) => (typeof p.rank === "number" ? tr("report.mapLayers.rank", { rank: String(p.rank) }) : null),
+    },
+    input: { label: tr("report.mapLayers.flightArea"), ...INPUT_STYLE },
   },
   evtol_siting: {
-    input: { label: "Study area", ...INPUT_STYLE, dashed: true },
+    input: { label: tr("report.mapLayers.studyArea"), ...INPUT_STYLE, dashed: true },
     candidates: {
-      label: "Candidate sites",
+      label: tr("report.mapLayers.candidateSites"),
       color: "var(--accent)",
       order: ORDER.point,
-      labelFeature: (p) => (typeof p.rank === "number" ? `#${p.rank}` : null),
+      labelFeature: (p) => (typeof p.rank === "number" ? tr("report.mapLayers.rank", { rank: String(p.rank) }) : null),
     },
   },
   evtol_corridor: {
-    corridor: { label: "Corridor edge", color: "var(--text)", outline: true, dashed: true, order: ORDER.fill },
-    route: { label: "Route", color: "var(--accent)", strokeWidth: 3, order: ORDER.line },
-    endpoints: { label: "Origin and destination", color: "var(--accent)", order: ORDER.point, labelFeature: textProperty("name") },
-    obstacles: { label: "Obstacles", color: "var(--text-muted)", order: ORDER.point, styleFeature: obstacleStyle("Obstacle in corridor") },
+    corridor: { label: tr("report.mapLayers.corridorEdge"), color: "var(--text)", outline: true, dashed: true, order: ORDER.fill },
+    route: { label: tr("report.mapLayers.route"), color: "var(--accent)", strokeWidth: 3, order: ORDER.line },
+    endpoints: { label: tr("report.mapLayers.endpoints"), color: "var(--accent)", order: ORDER.point, labelFeature: textProperty("name") },
+    obstacles: { label: tr("report.mapLayers.obstacles"), color: "var(--text-muted)", order: ORDER.point, styleFeature: obstacleStyle(tr("report.mapLayers.obstacleInCorridor")) },
   },
   show: {
-    show_box: { label: "Show box", color: "var(--accent)", strokeWidth: 2, order: ORDER.fill },
+    show_box: { label: tr("report.mapLayers.showBox"), color: "var(--accent)", strokeWidth: 2, order: ORDER.fill },
     audience_buffer: {
-      label: "Audience buffer",
+      label: tr("report.mapLayers.audienceBuffer"),
       color: "var(--danger)",
       order: ORDER.fill,
-      styleFeature: (p) => ({ label: p.role === "audience" ? "Audience area" : "Audience buffer", zone: "red" }),
+      styleFeature: (p) => ({ label: p.role === "audience" ? tr("report.mapLayers.audienceArea") : tr("report.mapLayers.audienceBuffer"), zone: "red" }),
     },
-    paths: { label: "Flight paths", color: "var(--text-muted)", strokeWidth: 1, order: ORDER.line },
+    paths: { label: tr("report.mapLayers.flightPaths"), color: "var(--text-muted)", strokeWidth: 1, order: ORDER.line },
   },
   survey: {
-    input: { label: "Survey area", ...INPUT_STYLE },
+    input: { label: tr("report.mapLayers.surveyArea"), ...INPUT_STYLE },
     blocks: {
-      label: "Battery blocks",
+      label: tr("report.mapLayers.batteryBlocks"),
       color: CATEGORICAL[0] as string,
       order: ORDER.fill,
       styleFeature: (p) => {
         const n = blockNumber(p);
-        return n === null ? null : { label: `Battery ${n}`, color: blockColor(n) };
+        return n === null ? null : { label: tr("report.mapLayers.battery", { n: String(n) }), color: blockColor(n) };
       },
       labelFeature: (p) => {
         const n = blockNumber(p);
-        return n === null ? null : `Battery ${n}`;
+        return n === null ? null : tr("report.mapLayers.battery", { n: String(n) });
       },
     },
-    lines: { label: "Coverage pattern (visual)", color: "var(--text-muted)", strokeWidth: 0.75, order: ORDER.line },
+    lines: { label: tr("report.mapLayers.coverage"), color: "var(--text-muted)", strokeWidth: 0.75, order: ORDER.line },
   },
   flight_audit: {
-    training_box: { label: "Training area", color: "var(--accent)", outline: true, dashed: true, order: ORDER.fill },
-    path: { label: "Flight path", color: "var(--ok)", strokeWidth: 2.5, order: ORDER.line },
-    exceedances: { label: "Exceedances", color: "var(--danger)", halo: true, order: ORDER.halo },
-    area_exits: { label: "Outside the training area", color: "var(--warn)", halo: true, order: ORDER.halo },
-    distance_exceedances: { label: "Beyond the distance limit", color: "var(--danger)", halo: true, order: ORDER.halo },
-    home: { label: "Take-off point", color: "var(--ok)", order: ORDER.point, labelFeature: () => "Take-off" },
+    training_box: { label: tr("report.mapLayers.trainingArea"), color: "var(--accent)", outline: true, dashed: true, order: ORDER.fill },
+    path: { label: tr("report.mapLayers.flightPath"), color: "var(--ok)", strokeWidth: 2.5, order: ORDER.line },
+    exceedances: { label: tr("report.mapLayers.exceedances"), color: "var(--danger)", halo: true, order: ORDER.halo },
+    area_exits: { label: tr("report.mapLayers.areaExits"), color: "var(--warn)", halo: true, order: ORDER.halo },
+    distance_exceedances: { label: tr("report.mapLayers.distanceExceedances"), color: "var(--danger)", halo: true, order: ORDER.halo },
+    home: { label: tr("report.mapLayers.takeoffPoint"), color: "var(--ok)", order: ORDER.point, labelFeature: () => tr("report.mapLayers.takeoff") },
   },
   environment: {
-    emi_search: { label: "Interference search distance", color: "var(--text-muted)", outline: true, dashed: true, order: ORDER.fill },
-    input: { label: "Analysed area", ...INPUT_STYLE },
+    emi_search: { label: tr("report.mapLayers.emiSearch"), color: "var(--text-muted)", outline: true, dashed: true, order: ORDER.fill },
+    input: { label: tr("report.mapLayers.analysedArea"), ...INPUT_STYLE },
     emi: {
-      label: "Power lines and masts (proximity evidence)",
+      label: tr("report.mapLayers.emi"),
       color: "var(--warn)",
       strokeWidth: 2.5,
       order: ORDER.line,
       labelFeature: textProperty("label"),
     },
-    point: { label: "Evaluation point (sun, magnetic field, wind)", color: "var(--accent)", order: ORDER.point },
+    point: { label: tr("report.mapLayers.evaluationPoint"), color: "var(--accent)", order: ORDER.point },
   },
   line_of_sight: {
-    input: { label: "Line-of-sight area", ...INPUT_STYLE, dashed: true },
-    radio_paths: { label: "Radio paths", color: "var(--text-muted)", dashed: true, order: ORDER.line },
-    observers: { label: "Pilot, observers and ground station", color: "var(--accent)", order: ORDER.point, labelFeature: textProperty("name") },
+    input: { label: tr("report.mapLayers.losArea"), ...INPUT_STYLE, dashed: true },
+    radio_paths: { label: tr("report.mapLayers.radioPaths"), color: "var(--text-muted)", dashed: true, order: ORDER.line },
+    observers: { label: tr("report.mapLayers.observers"), color: "var(--accent)", order: ORDER.point, labelFeature: textProperty("name") },
   },
 };
 
@@ -139,13 +146,13 @@ function batchLayerStyle(result: BatchResult): Readonly<Record<string, LayerStyl
   const colors = batchVerdictColors(result);
   return {
     features: {
-      label: "Result per feature",
+      label: tr("report.mapLayers.resultPerFeature"),
       color: "var(--text-muted)",
       order: ORDER.fill,
       styleFeature: (p) =>
         p.status === "ok" && typeof p.verdict === "string"
           ? { label: typeof p.label === "string" ? p.label : p.verdict, color: colors.get(p.verdict) ?? "var(--text-muted)" }
-          : { label: "Not assessed", color: "var(--text-muted)" },
+          : { label: tr("report.mapLayers.notAssessed"), color: "var(--text-muted)" },
     },
   };
 }
@@ -163,7 +170,7 @@ export function buildMapLayers(
       order: result ? ORDER.dataset : ORDER.fill,
       layer: {
         id: "dataset",
-        label: "Dataset features",
+        label: tr("report.mapLayers.datasetFeatures"),
         features: features.features,
         // Under an analysis the dataset is context: muted, with the analysis input drawn above it.
         color: result ? "var(--text-muted)" : "var(--accent)",
@@ -201,7 +208,7 @@ export function buildMapLayers(
  */
 const BRIEF_LAYERS: Readonly<Record<AnalysisKind, readonly string[]>> = {
   airspace: ["input", "obstacles"],
-  ground_risk: ["footprint", "contingency_volume", "flight_geography", "assemblies", "input"],
+  ground_risk: ["footprint", "contingency_volume", "flight_geography", "assemblies", "landing_candidates", "input"],
   survey: ["blocks", "input"],
   evtol_siting: ["input", "candidates"],
   evtol_corridor: ["corridor", "route", "endpoints"],
@@ -241,10 +248,10 @@ export function briefMapLayers(analyses: readonly AnalysisInfo[], pilot: readonl
       order: ORDER.point + 1,
       layer: {
         id: "operation-pilot",
-        label: "Pilot / take-off position",
+        label: tr("report.mapLayers.pilotPosition"),
         color: "var(--text)",
         features: [{ type: "Feature", geometry: { type: "Point", coordinates: [pilot[0] as number, pilot[1] as number] }, properties: {} }],
-        labelFeature: () => "Pilot",
+        labelFeature: () => tr("report.mapLayers.pilot"),
       },
     });
   }

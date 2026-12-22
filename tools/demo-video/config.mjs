@@ -20,6 +20,10 @@ function withFlightmd() {
   };
 }
 
+function featureTeaser() {
+  return { minSeconds: 28, maxSeconds: 50, voice: env.VOICE || "am_michael", voiceSpeed: number("VOICE_SPEED", 1.05), tailSeconds: 0.6 };
+}
+
 export const CONFIG = {
   // env: where the running app is (RUNBOOK §2)
   appUrl: env.APP_URL || "http://localhost:3000",
@@ -93,12 +97,51 @@ export const CONFIG = {
     tailSeconds: 0.6,
   },
 
+  // the four feature teasers (teaser-*.mjs): the teaser's voice, a little longer for the ending
+  rules: { ...featureTeaser() },
+  us: { ...featureTeaser(), units: "imperial", basemap: "pmtiles" },
+  landing: { ...featureTeaser() },
+  offline: { ...featureTeaser(), basemap: "pmtiles", offline: true },
+  places: { ...featureTeaser(), basemap: "pmtiles", offline: true },
+  // the build downloads on the server, so the browser stays online; the map is the packs' own
+  packs: { ...featureTeaser(), basemap: "pmtiles" },
+  nz: { ...featureTeaser(), basemap: "pmtiles" },
+  au: { ...featureTeaser(), basemap: "pmtiles" },
+  uk: { ...featureTeaser(), basemap: "pmtiles" },
+  br: { ...featureTeaser(), basemap: "pmtiles" },
+  // a terminal, not the app: mcp_session.py runs both MCP servers, FlightMD's from its own folder
+  mcp: {
+    ...featureTeaser(),
+    python: env.PYTHON || path.join(here, "..", "..", ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python"), // env
+    flightmdDir: env.FLIGHTMD_DIR || "", // env
+    flightmdPython: env.FLIGHTMD_PYTHON || "", // env; default: the .venv in FLIGHTMD_DIR
+  },
+
   // --story flightmd (flightmd.mjs): FlightMD and AirBrief on one flight; --story rollout
   // (rollout.mjs): the link between them, click by click, for a feature announcement
   flightmd: { minSeconds: 50, maxSeconds: 110, ...withFlightmd() },
   rollout: { minSeconds: 50, maxSeconds: 100, ...withFlightmd() },
   // --story tutorial (tutorial.mjs): the first two minutes, for a new user
   tutorial: { minSeconds: 60, maxSeconds: 150 },
+  // --story eyrie-airbrief-demo (eyrie-airbrief-demo.mjs): three real areas and the brief. The map
+  // is the packs' own and every outside host is blocked; the overlays take the suite's teal.
+  "eyrie-airbrief-demo": {
+    minSeconds: 60,
+    maxSeconds: 90,
+    basemap: "pmtiles",
+    offline: true,
+    colors: {
+      bg: "#0b0e11",
+      surface: "#12161b",
+      border: "#2a323c",
+      text: "#e6eaee",
+      textMuted: "#9aa5b1",
+      accent: "#2dd4bf",
+      accentSolid: "#0f766e",
+      accentText: "#5eead4",
+      warn: "#f5a524",
+    },
+  },
 
   // --format 4x5: portrait for the LinkedIn feed. 1080 CSS px at 1x keeps the desktop layout;
   // below 1024 px the app switches to its tablet layout, which hides the module panel.

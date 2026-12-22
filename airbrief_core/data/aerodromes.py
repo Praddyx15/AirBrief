@@ -100,6 +100,7 @@ class AerodromeIndex(list[Aerodrome]):
             raise DataPackError("layer_missing", f"Aerodrome file not found: {p.name}") from exc
         return cls.from_csv_text(text, types=types)
 
+    # @relation(LLR-RAS-010, scope=function)
     @classmethod
     def from_csv_text(cls, text: str, *, types: Iterable[str] | None = None) -> AerodromeIndex:
         """Parse OurAirports CSV text. Rows without valid coordinates are skipped."""
@@ -149,6 +150,7 @@ class AerodromeIndex(list[Aerodrome]):
         d = distance_m(np.full(lons.shape, float(lon)), np.full(lats.shape, float(lat)), lons, lats)
         return np.asarray(d, dtype=np.float64) / 1000.0
 
+    # @relation(LLR-RAS-011, scope=function)
     def nearest(self, lon: float, lat: float, k: int = 1, *, types: Iterable[str] | None = None) -> list[tuple[Aerodrome, float]]:
         """The ``k`` closest aerodromes as ``(aerodrome, distance_km)``, nearest first."""
         if k <= 0 or not self:
@@ -179,6 +181,7 @@ class AerodromeIndex(list[Aerodrome]):
             if dist[i] <= radius_km and (allowed is None or self[int(i)].type in allowed)
         ]
 
+    # @relation(LLR-RAS-011, scope=function)
     def by_ident(self, ident: str) -> Aerodrome | None:
         """Look up an aerodrome by its ICAO/OurAirports ident (case-insensitive)."""
         key = ident.strip().upper()
@@ -223,13 +226,17 @@ def write_aerodromes_csv(path: Path, aerodromes: Iterable[dict[str, Any]]) -> in
 
 @dataclass(frozen=True)
 class Runway:
-    """One runway: a line between its two ends (lon/lat) and its width in metres when known."""
+    """One runway: a line between its two ends (lon/lat) and its width in metres when known.
+    ``estimated``: laid through the reference point along the runway's heading, because the source
+    had no end coordinates; it says which way the runway points, not where it is."""
 
     airport_ident: str
     line: LineString
     width_m: float | None = None
+    estimated: bool = False
 
 
+# @relation(LLR-RAS-012, scope=function)
 def read_perimeters(path: Path) -> dict[str, BaseGeometry]:
     """Aerodrome boundary polygons keyed by the upper-case ``ident`` property (first one wins)."""
     out: dict[str, BaseGeometry] = {}
@@ -241,6 +248,7 @@ def read_perimeters(path: Path) -> dict[str, BaseGeometry]:
     return out
 
 
+# @relation(LLR-RAS-012, scope=function)
 def read_runways(path: Path) -> dict[str, list[Runway]]:
     """Runways keyed by the upper-case ``airport_ident`` property."""
     out: dict[str, list[Runway]] = {}
@@ -249,7 +257,8 @@ def read_runways(path: Path) -> dict[str, list[Runway]]:
         if not ident or not isinstance(geom, LineString) or geom.length == 0:
             continue
         width = _float_or_none(str(props.get("width_m")) if props.get("width_m") is not None else None)
-        out.setdefault(ident, []).append(Runway(ident, geom, width if width and width > 0 else None))
+        out.setdefault(ident, []).append(
+            Runway(ident, geom, width if width and width > 0 else None, estimated=props.get("estimated") is True))
     return out
 
 

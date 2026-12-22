@@ -12,6 +12,7 @@ green run on your machine and a green tick on the commit mean the same thing.
 | C++ kernel parity | `pip install ./native`, then `pytest -m native` | a C++17 compiler | 3 min | [cpp-native.md](cpp-native.md) |
 | Real data and the network | `pytest -m network --run-network`, a real data pack | internet | 15–45 min | [real-data.md](real-data.md) |
 | Web: lint, types, build | in `frontend/`: `npm run lint`, `npm run typecheck`, `npm run build` | Node 20 | 3–5 min | [web-and-e2e.md](web-and-e2e.md) |
+| Web unit tests (Vitest) | in `frontend/`: `npm test` | Node 20 | under a minute | below |
 | End to end (Playwright and axe-core) | in `frontend/`: `npm run e2e` | the API and the web app running, 4 GB free | 40–60 min | [web-and-e2e.md](web-and-e2e.md) |
 | Static demo (GitHub Pages build) | `make demo` | Node 20 | 5 min | [web-and-e2e.md](web-and-e2e.md) |
 | Protobuf contracts | `cd contracts/proto && buf lint && buf build -o /dev/null` | the `buf` CLI | 1 min | [ci.md](ci.md) |
@@ -56,16 +57,30 @@ Where the tests live:
 | `tests/api/` | The API through FastAPI's test client: routes, jobs, exports, limits, owner tokens, security headers, backup and restore. These use a database: a temporary SQLite file, or `TEST_DATABASE_URL` |
 | `tests/native/` | C++ ↔ Python parity, skipped unless the kernel is installed |
 | `tests/frontend/` | The design tokens: every text and background pair meets its contrast target in both themes |
-| `frontend/e2e/` | 25 Playwright spec files against the running app |
+| `tests/fixtures/coords.json` | Typed coordinates and how they must be read: the API's parser (`tests/core/test_geo_parse.py`) and the browser's (`frontend/lib/coords.test.ts`) both run every case |
+| `frontend/lib/*.test.ts` | Vitest known-answer tests of the web app's plain modules: coordinates, number and unit formatting, CSV, plan geometry, URL state and links |
+| `frontend/e2e/` | 28 Playwright spec files against the running app |
 | `tools/demo-video/verify.mjs` | Checks a rendered video: length, audio level, captions, every scene's page text |
 
 Markers: `native` (needs the kernel), `network` (needs the internet and `--run-network`), `slow`.
+
+## Web unit tests
+
+```bash
+cd frontend
+npm test                       # vitest run: every lib/*.test.ts, in Node, no browser
+npm test -- lib/coords         # one file
+node_modules/.bin/vitest       # watch mode: reruns the tests a change touches
+```
+
+They need nothing running. A change to the coordinate rules goes into `tests/fixtures/coords.json`,
+so that `pytest tests/core/test_geo_parse.py` and `npm test` check both parsers against it.
 
 ## Before a release
 
 1. Python lint, types and tests on SQLite, then on PostgreSQL ([postgres.md](postgres.md)).
 2. `pytest -m native` wherever a compiler is available; CI builds the kernel anyway.
-3. Web lint, types and build, then the full e2e run.
+3. Web lint, types, unit tests and build, then the full e2e run.
 4. `pytest -m network --run-network` and a fresh real pack ([real-data.md](real-data.md)).
 5. Security checks ([security.md](security.md)).
 6. Push and wait for CI ([ci.md](ci.md)), then run the Pages workflow and check the demo.

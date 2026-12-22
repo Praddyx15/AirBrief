@@ -1,5 +1,8 @@
 """Abuse limits: storage quota, job time limit, request origin, development-mode exposure,
-always-queued uploads in production, worker memory limit, security log, SQLite secure_delete."""
+always-queued uploads in production, worker memory limit, security log, SQLite secure_delete.
+
+covers: REQ-SEC-001, REQ-SEC-004
+"""
 
 from __future__ import annotations
 
@@ -39,6 +42,7 @@ def _security_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == "airbrief.security"]
 
 
+# covers: LLR-API-015
 def test_defaults_are_open_in_development_and_limited_in_production() -> None:
     dev = _settings()
     assert dev.storage_quota_bytes == 0
@@ -73,6 +77,7 @@ def test_explicit_values_win_and_empty_means_default() -> None:
     assert _settings(storage_quota_mb=12).storage_quota_bytes == 12 * MB
 
 
+# covers: LLR-API-011
 def test_upload_is_refused_when_the_quota_is_used_up(
     make_client: Callable[..., TestClient], helpers: SimpleNamespace, sample_bytes: Callable[[str], bytes]
 ) -> None:
@@ -101,6 +106,7 @@ def test_samples_go_through_the_same_check(make_client: Callable[..., TestClient
     assert response.json()["error"]["code"] == "storage_full"
 
 
+# covers: LLR-API-011
 def test_upload_is_refused_when_the_disk_is_nearly_full(
     make_client: Callable[..., TestClient], helpers: SimpleNamespace, sample_bytes: Callable[[str], bytes]
 ) -> None:
@@ -113,6 +119,7 @@ def test_upload_is_refused_when_the_disk_is_nearly_full(
     assert sample.json()["error"]["details"] == {"reason": "disk"}
 
 
+# covers: LLR-API-011
 def test_received_bytes_are_checked_while_streaming(tmp_path: Path) -> None:
     storage = Storage(tmp_path, quota_bytes=1500)
     upload = UploadFile(io.BytesIO(b"x" * 4000), filename="big.kml")
@@ -160,6 +167,7 @@ def test_ttl_sweeper_re_measures_the_usage(make_client: Callable[..., TestClient
     assert ctx.storage.used_bytes() == before + 4000
 
 
+# covers: LLR-API-018
 def test_slow_analysis_is_stopped_with_job_timeout(
     make_client: Callable[..., TestClient], helpers: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -194,6 +202,7 @@ def test_analyses_run_without_a_time_limit_in_development(
     assert info["status"] == "COMPLETED"
 
 
+# covers: LLR-API-007
 def test_foreign_origin_cannot_change_state(api_client: TestClient) -> None:
     foreign = {"Origin": "https://evil.example"}
     response = api_client.post("/api/geometry/parse/", json=PARSE, headers=foreign)
@@ -206,6 +215,7 @@ def test_foreign_origin_cannot_change_state(api_client: TestClient) -> None:
     assert api_client.get("/api/samples/", headers=foreign).status_code == 200
 
 
+# covers: LLR-API-007
 def test_allowed_origin_and_no_origin_pass(api_client: TestClient) -> None:
     assert api_client.post("/api/geometry/parse/", json=PARSE, headers={"Origin": "http://localhost:3000"}).status_code == 200
     assert api_client.post("/api/geometry/parse/", json=PARSE, headers={"Origin": "http://localhost:3000/"}).status_code == 200
@@ -218,6 +228,7 @@ def test_development_default_origins_cover_the_web_app() -> None:
     assert "http://127.0.0.1:3000" in origins
 
 
+# covers: LLR-API-006
 def test_public_client_is_refused_in_development(make_client: Callable[..., TestClient]) -> None:
     client = make_client(trusted_proxy_hops=1)
     response = client.get("/health", headers={"X-Forwarded-For": "8.8.8.8"})
@@ -236,6 +247,7 @@ def test_public_peer_is_refused_in_development(make_client: Callable[..., TestCl
     assert TestClient(app, client=("192.168.0.7", 50000)).get("/health").status_code == 200
 
 
+# covers: LLR-API-006
 def test_forwarded_public_address_counts_without_trusted_hops(make_client: Callable[..., TestClient]) -> None:
     # A hosted proxy has a private address; the address it forwarded for is the real client.
     client = make_client(trusted_proxy_hops=0)
@@ -243,6 +255,7 @@ def test_forwarded_public_address_counts_without_trusted_hops(make_client: Calla
     assert client.get("/health", headers={"X-Forwarded-For": "10.0.0.4"}).status_code == 200
 
 
+# covers: LLR-API-006
 def test_public_client_passes_in_production(make_client: Callable[..., TestClient]) -> None:
     client = make_client(trusted_proxy_hops=1, **PRODUCTION)
     assert client.get("/health", headers={"X-Forwarded-For": "8.8.8.8"}).status_code == 200
@@ -288,6 +301,7 @@ def test_meta_reports_production(make_client: Callable[..., TestClient]) -> None
     assert meta["limits"]["inline_process_max_mb"] == 0
 
 
+# covers: LLR-API-025
 def test_production_queues_every_upload(
     make_client: Callable[..., TestClient], helpers: SimpleNamespace, sample_bytes: Callable[[str], bytes]
 ) -> None:
@@ -297,6 +311,7 @@ def test_production_queues_every_upload(
     assert helpers.wait_for_file(client, response.json()["id"])["status"] == "COMPLETED"
 
 
+# covers: LLR-API-025
 def test_development_still_processes_small_uploads_inline(
     make_client: Callable[..., TestClient], helpers: SimpleNamespace, sample_bytes: Callable[[str], bytes]
 ) -> None:
@@ -353,6 +368,7 @@ def test_worker_memory_limit_off_or_unsupported(monkeypatch: pytest.MonkeyPatch,
     assert any("not supported on Windows" in r.getMessage() for r in caplog.records)
 
 
+# covers: LLR-API-012
 def test_rate_limit_refusal_is_logged_without_address_or_query(
     make_client: Callable[..., TestClient], caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -391,6 +407,7 @@ def test_origin_and_local_only_refusals_are_logged(
     assert lines[1] == f"development_mode_local_only 403 client={client_key('8.8.8.8')} path=/health"
 
 
+# covers: LLR-API-012, LLR-API-016
 def test_size_and_storage_refusals_are_logged(
     make_client: Callable[..., TestClient],
     helpers: SimpleNamespace,
@@ -424,6 +441,7 @@ def test_url_not_allowed_is_logged(api_client: TestClient, caplog: pytest.LogCap
     assert "127.0.0.1" not in lines[0]
 
 
+# covers: LLR-API-012
 def test_logged_path_stays_on_one_line(api_client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING, logger="airbrief.security")
     api_client.post("/api/x%0Afake%20line/", json=PARSE, headers={"Origin": "https://evil.example"})
@@ -450,6 +468,7 @@ def test_sqlite_connections_use_secure_delete(tmp_path: Path) -> None:
         db.dispose()
 
 
+# covers: LLR-API-010
 def test_upload_budget_counts_bytes_per_day_in_hourly_buckets() -> None:
     from api.ratelimit import ByteBudget
 
@@ -466,6 +485,7 @@ def test_upload_budget_counts_bytes_per_day_in_hourly_buckets() -> None:
     assert ByteBudget(0).take("a", 10**12) == (True, 0)
 
 
+# covers: LLR-API-010
 def test_uploads_past_the_daily_budget_are_refused(make_client: Callable[..., TestClient]) -> None:
     client = make_client(upload_mb_per_day=0.01)  # 10,485 bytes
     half = json.dumps({"type": "FeatureCollection", "features": []}).encode() + b" " * 6_000
@@ -478,6 +498,7 @@ def test_uploads_past_the_daily_budget_are_refused(make_client: Callable[..., Te
     assert int(refused.headers["retry-after"]) > 0
 
 
+# covers: LLR-API-010
 def test_a_refused_upload_does_not_count_against_the_day(make_client: Callable[..., TestClient]) -> None:
     client = make_client(upload_mb_per_day=0.01)  # 10,485 bytes
     junk = b"not a geodata file " * 300  # about 5.7 kB, refused after it was counted

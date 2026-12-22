@@ -4,6 +4,8 @@ Envelopes are written by hand with the fields each section reads, so every B1 ad
 in isolation: flight-audit training-area exits, distance from take-off and the "not assessed"
 banners; show derived box, audience rule and formula, pads, endurance and origin; the ground-risk
 operational volume; environment and line of sight.
+
+covers: REQ-BRF-001, REQ-BRF-003, REQ-BRF-004, REQ-BRF-005
 """
 
 from __future__ import annotations
@@ -155,6 +157,7 @@ def _labels(part: Any) -> set[str]:
     return {f.label for f in part.facts}
 
 
+# covers: LLR-BRF-001
 def test_canonical_json_sorts_keys_and_drops_whitespace() -> None:
     assert canonical_json({"b": 1, "a": [1.5, "é", None]}) == '{"a":[1.5,"é",null],"b":1}'.encode()
     assert canonical_sha256({"b": 1, "a": 2}) == canonical_sha256({"a": 2, "b": 1})
@@ -188,23 +191,26 @@ def test_metric_formatting_matches_the_web_app(text: str, expected: str) -> None
     assert text == expected
 
 
+# covers: LLR-BRF-007
 def test_synthetic_data_counts_only_for_kinds_that_read_the_pack() -> None:
     assert reads_synthetic_data("airspace", True) is True
     assert reads_synthetic_data("airspace", False) is False
     assert reads_synthetic_data("show", True) is False  # a show check reads no pack layer
 
 
+# covers: LLR-BRF-003
 def test_every_section_is_present_and_missing_ones_are_not_assessed() -> None:
     brief = build_brief([_airspace()])
     assert [s.key for s in brief.sections] == list(SECTION_ORDER)
     status = {s.key: s.status for s in brief.sections}
     assert status["operation"] == "info" and status["airspace"] == "assessed"
     assert status["heights"] == "assessed" and status["obstacles"] == "assessed"
-    for key in ("ground_risk", "environment", "line_of_sight", "survey", "flight_audit", "show", "evtol"):
+    for key in ("ground_risk", "environment", "line_of_sight", "containment", "survey", "flight_audit", "show", "evtol"):
         section = _section(brief, key)
         assert section.status == "not_assessed" and section.reason and not section.parts
 
 
+# covers: LLR-BRF-002
 def test_brief_needs_one_to_twelve_analyses() -> None:
     with pytest.raises(ValueError):
         build_brief([])
@@ -212,6 +218,7 @@ def test_brief_needs_one_to_twelve_analyses() -> None:
         build_brief([_airspace(analysis_id=f"a{i}") for i in range(MAX_BRIEF_ANALYSES + 1)])
 
 
+# covers: LLR-BRF-003
 def test_airspace_not_assessed_is_a_partial_section_with_a_banner() -> None:
     gap = {"assessment_complete": False, "terrain": None, "issues": [
         {"code": "not_assessed", "message": "No data pack covers this area.", "severity": "warning"}]}
@@ -285,6 +292,69 @@ def test_ground_risk_operational_volume() -> None:
     assert terms.rows[0][2] == "S_CM = v²/(2·g·tan θ)"
 
 
+LANDING = {
+    "grid_m": 30.0, "cells_scored": 1563, "cells_excluded": 4, "min_separation_m": 374.2,
+    "weights": {"slope": 0.4, "land_cover": 0.4, "population": 0.2}, "land_cover_layer": True, "dem": None,
+    "candidates": [
+        {"rank": 1, "id": "17_-16", "lon": 77.4949215, "lat": 12.9000248, "score": 84.5,
+         "breakdown": {"slope": 0.994, "land_cover": 1.0, "population": 0.238}, "slope_deg": 0.1, "land_cover": "grass_open",
+         "land_cover_tag": "landuse=grass", "density_per_km2": 3807.4, "density_band": "< 5,000 people/km²",
+         "reasons": ["Nearly level (0.1°).", "Grass or open ground (landuse=grass).", "About 3,807 people/km² (< 5,000 people/km²)."]},
+        {"rank": 2, "id": "30_10", "lon": 77.4986, "lat": 12.9094, "score": 49.1,
+         "breakdown": {"slope": 1.0, "land_cover": 0.4, "population": 0.21}, "slope_deg": None, "land_cover": "other",
+         "land_cover_tag": None, "density_per_km2": 5100.0, "density_band": "≥ 5,000 people/km²",
+         "reasons": ["Slope unknown: no terrain data here.", "No land cover mapped here.", "About 5,100 people/km²."]},
+    ],
+}
+
+
+def _line_of_sight() -> BriefSource:
+    return _source("a-los", "line_of_sight", {"geometry": SQUARE}, {
+        "geometry_type": "Polygon", "target_height_agl_m": 120.0, "combined_visible_pct": 87.5,
+        "observers": [], "vlos_guidance": {"guidance_m": 500.0}, "largest_hidden_patch": {"area_m2": 12_000.0},
+        "method": "", "disclaimer": "Geometric evidence.", "issues": [],
+    })
+
+
+def test_containment_pulls_together_the_buffer_landing_candidates_and_line_of_sight() -> None:
+    ground = _ground_risk_volume()
+    ground.envelope["result"]["landing"] = LANDING
+    brief = build_brief([ground, _line_of_sight()])
+    section = _section(brief, "containment")
+    assert section.title == "Containment and contingency" and section.status == "assessed"
+    assert [p.kind for p in section.parts] == ["ground_risk", "line_of_sight"]
+    volume, sight = section.parts
+    facts = {f.label: f for f in volume.facts}
+    assert facts["Contingency volume"].text == f"30.5{NNBSP}m" and facts["Ground risk buffer"].text == f"120{NNBSP}m"
+    assert facts["Landing candidates"].value == 2
+    assert facts["Landing candidates"].note == "Highest score 84.5 of 100: grass or open ground, 0.1°"
+    assert "never cleared landing sites" in (volume.summary or "")
+    table = volume.tables[0]
+    assert table.columns == ["#", "Location", "Score", "Slope", "Land cover", "Density"]
+    assert table.rows[0][2:] == ["84.5", "0.1°", "Grass or open ground", f"3,807{NNBSP}people/km²"]
+    assert table.rows[1][3:5] == ["—", "Other (not mapped)"]
+    assert {f.label for f in sight.facts} == {"Area in visual line of sight", "Largest hidden patch"}
+    # Nothing here says go or no-go: the words are facts and candidates.
+    words = " ".join([volume.summary or "", sight.summary or "", *(f.note or "" for f in volume.facts)]).lower()
+    assert not re.search(r"\b(safe|go|no-go|approved|cleared to)\b", words)
+    html = render_brief_html(brief, brief_map_layers([ground]))
+    assert "<h2>Containment and contingency <span" in html and "Landing candidates in the contingency volume" in html
+
+
+def test_containment_without_landing_candidates_is_partial() -> None:
+    ground = _ground_risk_volume()
+    ground.envelope["result"]["issues"] = [{"code": "landing_not_assessed", "severity": "info", "message": (
+        "Data pack 'x' has neither a terrain model nor a land-cover layer: no landing candidates were scored.")}]
+    part = _section(build_brief([ground]), "containment").parts[0]
+    assert part.status == "partial" and not part.tables
+    assert part.banners == ["Landing candidates not assessed: Data pack 'x' has neither a terrain model nor a land-cover "
+                            "layer: no landing candidates were scored."]
+    # The earlier footprint method has no contingency volume: nothing to contain.
+    footprint = _ground_risk_volume()
+    footprint.envelope["result"].pop("volume")
+    assert _section(build_brief([footprint]), "containment").status == "not_assessed"
+
+
 def test_environment_and_line_of_sight_sections() -> None:
     env = _source("a-env", "environment", {"geometry": SQUARE, "date": "2026-06-21"}, {
         "point": [77.6, 12.95], "geometry_type": "Polygon", "date": "2026-06-21", "utc_offset_min": 330, "utc_offset_label": "UTC+05:30",
@@ -329,6 +399,7 @@ def test_environment_and_line_of_sight_sections() -> None:
     assert facts["Worst Fresnel clearance"].note == f"First Fresnel zone at 2.4{NNBSP}GHz"
 
 
+# covers: LLR-BRF-009
 def test_operation_aircraft_from_a_preset_with_overrides_and_cross_checks() -> None:
     ground = _ground_risk_volume()
     ground.envelope["params"].update({"max_dimension_m": 0.5, "max_speed_ms": 12.0})
@@ -350,6 +421,7 @@ def test_operation_aircraft_from_a_preset_with_overrides_and_cross_checks() -> N
     assert {d.id for d in brief.provenance.inputs} == {"d1", "d2"}
 
 
+# covers: LLR-BRF-009
 def test_separate_areas_give_one_grouped_warning_and_duplicates_are_said_once() -> None:
     near_a = _airspace(analysis_id="a1")
     near_b = _airspace(analysis_id="a2", bbox=[77.605, 12.955, 77.62, 12.97])  # overlaps a1
@@ -362,6 +434,7 @@ def test_separate_areas_give_one_grouped_warning_and_duplicates_are_said_once() 
     assert len(aircraft) == 1  # two ground-risk runs with the same assumptions: one warning
 
 
+# covers: LLR-BRF-002, LLR-BRF-004, LLR-BRF-005
 def test_brief_hash_ignores_order_and_generation_time_but_not_content() -> None:
     sources = [_airspace(), _ground_risk_volume(), _flight_audit()]
     a = build_brief(sources, generated_utc=datetime(2026, 1, 1, tzinfo=UTC))
@@ -375,6 +448,7 @@ def test_brief_hash_ignores_order_and_generation_time_but_not_content() -> None:
     assert c.provenance.brief_sha256 != a.provenance.brief_sha256
 
 
+# covers: LLR-BRF-007
 def test_synthetic_packs_watermark_and_mixed_briefs_mark_each_part() -> None:
     synthetic = _airspace(synthetic=True)
     assert build_brief([synthetic]).watermark == SYNTHETIC_WATERMARK
@@ -386,6 +460,7 @@ def test_synthetic_packs_watermark_and_mixed_briefs_mark_each_part() -> None:
     assert not _section(mixed, "ground_risk").parts[0].banners
 
 
+# covers: LLR-BRF-012, LLR-BRF-013, LLR-BRF-014
 def test_html_is_self_contained_escaped_and_marked_as_evidence() -> None:
     source = _airspace(synthetic=True, result={"layers": {
         "input": {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": SQUARE, "properties": {}}]},
@@ -404,12 +479,13 @@ def test_html_is_self_contained_escaped_and_marked_as_evidence() -> None:
     for section in brief.sections:
         card, listed = f"<h2>{section.title} <span class=\"badge", f"<b>{section.title}</b> <span class=\"badge muted\">"
         assert (listed if section in missing else card) in html, section.key
-    assert html.count('<span class="badge muted">Not assessed</span>') == len(missing) == 7
+    assert html.count('<span class="badge muted">Not assessed</span>') == len(missing) == 8
     assert '<svg viewBox="0 0 ' in html and "role=\"img\"" in html
     # The synthetic cross-check is said by the banner and watermark, not repeated as a card.
     assert 'aria-label="Cross-checks"' not in html and html.count("SYNTHETIC DEMO DATA") == 2
 
 
+# covers: LLR-BRF-012
 def test_html_escapes_every_user_text() -> None:
     """Operator, reference (in the title), notes and feature names from the data all reach the
     page as text: no element, attribute or entity of theirs survives."""
@@ -438,6 +514,7 @@ def _airspace_with(**params: Any) -> BriefSource:
     return source
 
 
+# covers: LLR-BRF-008, LLR-BRF-009
 def test_non_default_airspace_parameters_are_named_in_a_banner_and_a_cross_check() -> None:
     no_rings = DEFAULT_ZONE_RULES.model_copy(update={"rules": []}).model_dump(mode="json")
     stadium = {"name": "Stadium", "zone": "green", "geometry": SQUARE}
@@ -463,6 +540,7 @@ def test_non_default_airspace_parameters_are_named_in_a_banner_and_a_cross_check
     assert 'aria-label="Cross-checks"' in html and html.count("data-pack zones left out (include_datapack_zones: false)") == 2
 
 
+# covers: LLR-BRF-008
 def test_default_or_stricter_parameters_are_not_flagged() -> None:
     stricter = _airspace_with(zone_rules=DEFAULT_ZONE_RULES.model_dump(mode="json"), include_datapack_zones=True,
                               obstacle_search_m=1000, vertical_clearance_m=60, min_agl_m=50, profile_spacing_m=10)
@@ -474,6 +552,7 @@ def test_default_or_stricter_parameters_are_not_flagged() -> None:
     assert f"minimum height above ground 10{NNBSP}m instead of 30{NNBSP}m (min_agl_m)" in warning.message
 
 
+# covers: LLR-BRF-008
 def test_flight_audit_without_data_pack_zones_is_flagged_too() -> None:
     audit = _flight_audit()
     audit.envelope["params"]["include_datapack_zones"] = False
@@ -483,6 +562,7 @@ def test_flight_audit_without_data_pack_zones_is_flagged_too() -> None:
     assert any("include_datapack_zones: false" in b for b in _section(brief, "flight_audit").parts[0].banners)
 
 
+# covers: LLR-BRF-011
 def test_provenance_says_whether_the_bundle_is_signed() -> None:
     unsigned = build_brief([_airspace()])
     assert unsigned.provenance.signing_key_id is None and unsigned.provenance.signature_note == UNSIGNED_NOTE
@@ -495,6 +575,7 @@ def test_provenance_says_whether_the_bundle_is_signed() -> None:
     assert "Bundles from this instance are signed (key ab12cd34ef567890)" in render_brief_html(signed, [])
 
 
+# covers: LLR-BRF-006, LLR-BRF-010
 def test_pack_content_hash_is_in_the_provenance_and_a_changed_pack_is_flagged() -> None:
     mirror = "https://overpass.private.coffee/api/interpreter"
     manifest = DataPackManifest(

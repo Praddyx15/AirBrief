@@ -40,6 +40,17 @@ final GRC, ARC, SAIL or containment level: the output is *evidence* for SORA Ste
 7. **Assemblies** (§4.8.3 (b)(iii)): outdoor assembly venues from the pack (``assemblies`` layer)
    and user entries within 1 km of the operational volume, banded < 40k / 40k–400k / > 400k
    people (Tables 8–13) or "capacity unknown".
+8. **Landing candidates** (contingency evidence, not part of SORA): square cells of 30 m (doubled
+   until at most 5,000) centred inside the CV are scored 0–100 =
+   40 % slope ``1 − min(slope / 15°, 1)`` (DEM, finite differences 30 m around the centre) +
+   40 % land cover (``landcover`` layer, the smallest OSM area at the centre: grass or open 1,
+   farmland 0.8, other or unmapped 0.4, forest 0.1, built-up 0) +
+   20 % population ``1 − min(log10(1 + d) / log10(1 + 50,000), 1)`` (d in people/km²); an
+   unknown slope or density scores 0. Cells in water (``water`` layer or the water class) or
+   touching an assembly found in step 7 are left out. The best 10 (equal scores: nearest the FG
+   first), each at least ``max(2 cells, √(CV area / 10))`` from the others, are listed with their
+   reasons in words: candidates for the pilot to judge, never cleared landing sites. A pack with
+   neither a DEM nor a land-cover layer gives none (``landing_not_assessed``).
 
 **Footprint method (``params.volume`` is None; earlier results).** Buffer = altitude (1:1) or
 ``v·√(2h/g)`` (ballistic) around the geometry; density sampled at the centroids of the H3 cells
@@ -79,6 +90,7 @@ from ..models.analyses import DensityCell, GroundRiskParams, GroundRiskResult
 from ..models.common import Issue, Severity
 from ..models.ground_risk_volume import (
     ASSEMBLY_BAND_LABELS,
+    LAND_COVER_LABELS,
     AssemblyBand,
     AssemblyHit,
     AssemblyInput,
@@ -87,6 +99,8 @@ from ..models.ground_risk_volume import (
     IgrcColumn,
     IgrcRow,
     IgrcTable,
+    LandingCandidate,
+    LandingSearch,
     OperationalVolumeParams,
     OperationalVolumeResult,
     VolumeTerm,
@@ -108,10 +122,13 @@ from ..models.presets import (
     SORA_TABLE_REFERENCE,
 )
 from .base import AnalysisContext
+from .heights import dem_info
 
 __all__ = [
     "ADJACENT_STEP_M",
     "GRAVITY_MS2",
+    "LANDING_WEIGHTS",
+    "LAND_COVER_SCORES",
     "OperationalVolume",
     "adjacent_distance_m",
     "assembly_band",
@@ -124,6 +141,8 @@ __all__ = [
     "density_grid_collection",
     "igrc_lookup",
     "igrc_table",
+    "landing_factors",
+    "landing_score",
     "run",
 ]
 
@@ -142,6 +161,22 @@ MAX_GRID_SAMPLES = 4_000_000  # whole grid; huge grids get fewer samples per cel
 
 QUAD_SEGS = 16  # per quarter circle of the volume buffers: a vertex every 5.625°
 
+LANDING_CELL_M = 30.0  # about one Copernicus GLO-30 pixel
+LANDING_MAX_CELLS = 5_000  # the cell side doubles past this
+LANDING_COUNT = 10
+LANDING_MAX_SLOPE_DEG = 15.0
+LANDING_DENSITY_ZERO = 50_000.0  # people/km² where the population score reaches 0 (SORA's top band)
+LANDING_WEIGHTS: dict[str, float] = {"slope": 0.4, "land_cover": 0.4, "population": 0.2}
+LAND_COVER_SCORES: dict[str, float] = {
+    "grass_open": 1.0, "farmland": 0.8, "other": 0.4, "forest": 0.1, "built_up": 0.0, "water": 0.0,
+}
+"""Land-cover part of the landing score; unmapped ground and packs without the layer count as "other"."""
+_LAND_COVER_NOTE: dict[str, str] = {
+    "farmland": "crops, furrows or fences may be in the way",
+    "forest": "trees and bushes",
+    "built_up": "buildings, roads and people",
+}
+
 VOLUME_REFERENCE = (
     "JARUS SORA 2.5 Main Body §2.2 (semantic model), §4.2 Step #2 (iGRC footprint, Table 2, "
     "Table 4) and §4.8 Step #8 (adjacent area, assemblies); contingency-volume term structure of "
@@ -157,6 +192,7 @@ def _column_label(dim_m: float, speed_ms: float) -> str:
     return f"≤ {dim_m:g} m, ≤ {speed_ms:g} m/s"
 
 
+# @relation(LLR-GRK-001, scope=function)
 def _column_index(max_dimension_m: float, max_speed_ms: float) -> int | None:
     for idx, (col_dim, col_speed) in enumerate(SORA_IGRC_COLUMNS):
         if max_dimension_m <= col_dim and max_speed_ms <= col_speed:
@@ -164,6 +200,7 @@ def _column_index(max_dimension_m: float, max_speed_ms: float) -> int | None:
     return None
 
 
+# @relation(LLR-GRK-002, scope=function)
 def _band_index(density_per_km2: float) -> int:
     for idx, (_label, upper, _values) in enumerate(SORA_IGRC_ROWS):
         if idx == 0:
@@ -173,14 +210,28 @@ def _band_index(density_per_km2: float) -> int:
     return len(SORA_IGRC_ROWS) - 1
 
 
-def density_band(density_per_km2: float) -> str:
-    """Label of the SORA density band (people/km²) that contains ``density_per_km2``."""
+def _checked_density(density_per_km2: float) -> float:
     value = float(density_per_km2)
-    if not math.isfinite(value):
-        value = 0.0
-    return SORA_IGRC_ROWS[_band_index(max(0.0, value))][0]
+    if not math.isfinite(value) or value < 0.0:
+        raise AnalysisError(
+            "invalid_params",
+            "Population density must be a finite, non-negative number",
+            details={"density_per_km2": density_per_km2},
+        )
+    return value
 
 
+# @relation(LLR-GRK-011, scope=function)
+def density_band(density_per_km2: float) -> str:
+    """Label of the SORA density band (people/km²) that contains ``density_per_km2``.
+
+    Raises ``AnalysisError("invalid_params")`` for a non-finite or negative density, as
+    :func:`igrc_lookup` does: an unknown density never reads as the lowest band.
+    """
+    return SORA_IGRC_ROWS[_band_index(_checked_density(density_per_km2))][0]
+
+
+# @relation(LLR-GRK-003, LLR-GRK-004, LLR-GRK-005, scope=function)
 def igrc_lookup(
     max_dimension_m: float,
     max_speed_ms: float,
@@ -233,10 +284,15 @@ def igrc_lookup(
     return SORA_IGRC_ROWS[row][2][col], column_label, band_label, False
 
 
+# @relation(LLR-GRK-011, scope=function)
 def igrc_table(
     max_dimension_m: float, max_speed_ms: float, density_per_km2: float, *, controlled: bool = False
 ) -> IgrcTable:
-    """Table 2 as data, with the row and column that apply (``column_index`` None beyond it)."""
+    """Table 2 as data, with the row and column that apply (``column_index`` None beyond it).
+
+    Raises ``AnalysisError("invalid_params")`` for a non-finite or negative density.
+    """
+    density = _checked_density(density_per_km2)
     return IgrcTable(
         reference=SORA_TABLE_REFERENCE,
         columns=[
@@ -244,16 +300,18 @@ def igrc_table(
             for dim, speed in SORA_IGRC_COLUMNS
         ],
         rows=[IgrcRow(label=label, values=list(values)) for label, _upper, values in SORA_IGRC_ROWS],
-        row_index=0 if controlled else _band_index(max(0.0, float(density_per_km2))),
+        row_index=0 if controlled else _band_index(density),
         column_index=_column_index(float(max_dimension_m), float(max_speed_ms)),
     )
 
 
+# @relation(LLR-GRK-006, scope=function)
 def ballistic_distance_m(speed_ms: float, height_m: float) -> float:
     """Horizontal distance of a drag-free fall from ``height_m`` at ``speed_ms``: v·√(2h/g)."""
     return float(speed_ms) * math.sqrt(2.0 * max(0.0, float(height_m)) / GRAVITY_MS2)
 
 
+# @relation(LLR-GRK-007, scope=function)
 def buffer_distance_m(params: GroundRiskParams) -> float:
     """Footprint-method buffer (m): the altitude (1:1) or the ballistic distance from it."""
     if params.buffer_rule == "ballistic":
@@ -261,6 +319,7 @@ def buffer_distance_m(params: GroundRiskParams) -> float:
     return float(params.altitude_agl_m)
 
 
+# @relation(LLR-GRK-008, scope=function)
 def auto_grid_m(height_m: float) -> float:
     """Suggested density-grid cell size (m) for a maximum height AGL (Main Body Table 4)."""
     for max_height_m, size_m in SORA_GRID_SIZES:
@@ -269,12 +328,14 @@ def auto_grid_m(height_m: float) -> float:
     return SORA_GRID_SIZES[-1][1]
 
 
+# @relation(LLR-GRK-009, scope=function)
 def adjacent_distance_m(speed_ms: float) -> tuple[float, float]:
     """``(v·180 s, clamp(v·180 s, 5 km, 35 km))``: the Step #8 adjacent-area distance (m)."""
     raw = float(speed_ms) * SORA_ADJACENT_TIME_S
     return raw, min(SORA_ADJACENT_MAX_M, max(SORA_ADJACENT_MIN_M, raw))
 
 
+# @relation(LLR-GRK-010, scope=function)
 def assembly_band(people: int | None) -> AssemblyBand:
     """Size band of an assembly: < 40k, 40k–400k (both ends inclusive), > 400k, or unknown."""
     if people is None:
@@ -439,6 +500,7 @@ class _Grid:
     values: np.ndarray  # valid cell means (people/km²)
 
 
+# @relation(LLR-GRK-012, scope=function)
 def _grid_cells(footprint_local: BaseGeometry, grid_m: float) -> tuple[np.ndarray, np.ndarray] | None:
     """``(ix, iy)`` of the cells overlapping the footprint; None past MAX_GRID_CANDIDATES."""
     g = float(grid_m)
@@ -466,6 +528,7 @@ def _grid_cells(footprint_local: BaseGeometry, grid_m: float) -> tuple[np.ndarra
     return ix[inside], iy[inside]
 
 
+# @relation(LLR-GRK-012, scope=function)
 def _density_grid(
     vol: OperationalVolume,
     population: RasterSampler,
@@ -517,7 +580,7 @@ def _density_grid(
             lon=round(float(clon[i]), 7),
             lat=round(float(clat[i]), 7),
             density_per_km2=round(value, 3),
-            band=density_band(value),
+            band=density_band(max(0.0, value)),
         ))
     hotspots = sorted(cells, key=lambda c: (-c.density_per_km2, c.id))[:HOTSPOT_COUNT]
     grid = DensityGrid(
@@ -690,6 +753,174 @@ def _assembly_hits(
         ), cand))
     hits.sort(key=lambda pair: (pair[0].distance_m, pair[0].name))
     return hits, in_footprint
+
+
+# @relation(LLR-GRK-013, scope=function)
+def landing_factors(
+    slope_deg: Any, land_cover: Sequence[str | None], density_per_km2: Any
+) -> dict[str, np.ndarray]:
+    """Slope, land-cover and population parts (0..1) of the landing score, per cell."""
+    slope = np.asarray(slope_deg, dtype=np.float64)
+    density = np.asarray(density_per_km2, dtype=np.float64)
+    people = np.log10(1.0 + np.maximum(np.nan_to_num(density), 0.0)) / math.log10(1.0 + LANDING_DENSITY_ZERO)
+    return {
+        "slope": np.where(np.isfinite(slope), 1.0 - np.minimum(np.nan_to_num(slope) / LANDING_MAX_SLOPE_DEG, 1.0), 0.0),
+        "land_cover": np.array([LAND_COVER_SCORES[c or "other"] for c in land_cover], dtype=np.float64),
+        "population": np.where(np.isfinite(density), 1.0 - np.minimum(people, 1.0), 0.0),
+    }
+
+
+def landing_score(factors: Mapping[str, np.ndarray]) -> np.ndarray:
+    """The landing score (0..100): the weighted sum of :func:`landing_factors`."""
+    total = np.zeros_like(factors["slope"])
+    for key, weight in LANDING_WEIGHTS.items():
+        total = total + weight * factors[key]
+    return 100.0 * total
+
+
+def _slope_reason(slope: float) -> str:
+    if not math.isfinite(slope):
+        return "Slope unknown: no terrain data here."
+    if slope <= 3.0:
+        return f"Nearly level ({slope:.1f}°)."
+    if slope <= 7.0:
+        return f"Gentle slope ({slope:.1f}°)."
+    if slope <= LANDING_MAX_SLOPE_DEG:
+        return f"Steep ({slope:.1f}°): the aircraft may slide or tip over."
+    return f"Too steep ({slope:.1f}°, more than {LANDING_MAX_SLOPE_DEG:g}°)."
+
+
+def _land_cover_reason(cover: str | None, tag: str | None, layer: bool) -> str:
+    if not layer:
+        return "Land cover unknown: the data pack has no land-cover layer."
+    if cover is None:
+        return "No land cover mapped here."
+    note = _LAND_COVER_NOTE.get(cover)
+    return f"{LAND_COVER_LABELS[cover]} ({tag}){f': {note}' if note else ''}."
+
+
+def _population_reason(density: float) -> str:
+    if not math.isfinite(density):
+        return "Population unknown here."
+    return f"About {density:,.0f} people/km² ({density_band(max(0.0, density))})."
+
+
+def _landing_cells(cv_local: BaseGeometry) -> tuple[np.ndarray, np.ndarray, float]:
+    """``(ix, iy)`` of the cells whose centre ``(ix·g, iy·g)`` lies inside the contingency volume,
+    and the cell side ``g``: LANDING_CELL_M, doubled until at most LANDING_MAX_CELLS cells."""
+    g = LANDING_CELL_M
+    shapely.prepare(cv_local)
+    minx, miny, maxx, maxy = cv_local.bounds
+    while True:
+        ix0, ix1 = math.ceil(minx / g), math.floor(maxx / g)
+        iy0, iy1 = math.ceil(miny / g), math.floor(maxy / g)
+        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) <= MAX_GRID_CANDIDATES:
+            gx, gy = np.meshgrid(np.arange(ix0, ix1 + 1), np.arange(iy0, iy1 + 1))
+            ix, iy = gx.ravel(), gy.ravel()
+            inside = shapely.contains_xy(cv_local, ix * g, iy * g)
+            if np.count_nonzero(inside) <= LANDING_MAX_CELLS:
+                return ix[inside], iy[inside], g
+        g *= 2.0
+
+
+def _landing_search(
+    vol: OperationalVolume,
+    pack: DataPack,
+    population: RasterSampler,
+    venues: Sequence[_Candidate],
+    ctx: AnalysisContext,
+    issues: list[Issue],
+) -> LandingSearch | None:
+    """Landing candidates in the contingency volume (step 8 of the module docstring)."""
+    dem = pack.dem()
+    has_cover = pack.has("landcover")
+    if dem is None and not has_cover:
+        issues.append(Issue(
+            code="landing_not_assessed",
+            message=(f"Data pack '{pack.name}' has neither a terrain model nor a land-cover layer: no landing "
+                     "candidates were scored."),
+            severity=Severity.INFO,
+        ))
+        return None
+    if dem is None:
+        issues.append(Issue(
+            code="landing_slope_unknown",
+            message=f"Data pack '{pack.name}' has no terrain model: landing candidates are scored without their slope.",
+            severity=Severity.INFO,
+        ))
+    if not has_cover:
+        issues.append(Issue(
+            code="landcover_layer_missing",
+            message=(f"Data pack '{pack.name}' has no land-cover layer: landing candidates are scored without it "
+                     "(python -m seed.datapack --refetch <pack folder> --layers landcover adds it)."),
+            severity=Severity.INFO,
+        ))
+
+    ix, iy, g = _landing_cells(vol.contingency)
+    xs, ys = ix * g, iy * g
+    lons, lats = vol.frame.lonlat(xs, ys)
+    ctx.check_cancelled()
+    slope = np.asarray(dem.slope_deg(lons, lats), dtype=np.float64) if dem is not None else np.full(ix.size, np.nan)
+    cover, tags = pack.landcover().classify(lons, lats)
+    density = np.asarray(population.density_per_km2(lons, lats), dtype=np.float64)
+    excluded = np.asarray(pack.water().contains_xy(lons, lats), dtype=bool) | np.array([c == "water" for c in cover], dtype=bool)
+    if venues and ix.size:
+        cells = shapely.box(xs - g / 2.0, ys - g / 2.0, xs + g / 2.0, ys + g / 2.0)
+        for venue in venues:
+            excluded |= shapely.intersects(vol.frame.to_local(venue.geometry), cells)
+    factors = landing_factors(slope, cover, density)
+    score = landing_score(factors)
+
+    ctx.check_cancelled()
+    ids = [f"{int(a)}_{int(b)}" for a, b in zip(ix, iy, strict=True)]
+    # Equal scores as shown (0.1): the cell nearest the flight geography first, where the aircraft
+    # spends its time.
+    near = shapely.distance(vol.flight_geography, shapely.points(xs, ys))
+    shown = np.round(score, 1)
+    order = sorted(np.nonzero(~excluded)[0].tolist(), key=lambda i: (-float(shown[i]), float(near[i]), ids[i]))
+    separation = max(2.0 * g, math.sqrt(float(vol.contingency.area) / LANDING_COUNT))
+    chosen: list[int] = []
+    for i in order:
+        if len(chosen) == LANDING_COUNT:
+            break
+        if chosen and float(np.min(np.hypot(xs[chosen] - xs[i], ys[chosen] - ys[i]))) < separation:
+            continue
+        chosen.append(i)
+    if not chosen:
+        issues.append(Issue(
+            code="no_landing_candidates",
+            message="No place in the contingency volume could be scored for a landing: it is water or assembly venues.",
+            severity=Severity.WARNING,
+        ))
+
+    candidates = [
+        LandingCandidate(
+            rank=rank,
+            id=ids[i],
+            lon=round(float(lons[i]), 7),
+            lat=round(float(lats[i]), 7),
+            score=float(shown[i]),
+            breakdown={key: round(float(values[i]), 3) for key, values in factors.items()},
+            slope_deg=round(float(slope[i]), 1) if math.isfinite(slope[i]) else None,
+            land_cover=(cover[i] or "other") if has_cover else None,
+            land_cover_tag=tags[i],
+            density_per_km2=round(float(density[i]), 1) if math.isfinite(density[i]) else None,
+            density_band=density_band(max(0.0, float(density[i]))) if math.isfinite(density[i]) else None,
+            reasons=[_slope_reason(float(slope[i])), _land_cover_reason(cover[i], tags[i], has_cover),
+                     _population_reason(float(density[i]))],
+        )
+        for rank, i in enumerate(chosen, start=1)
+    ]
+    return LandingSearch(
+        grid_m=g,
+        cells_scored=int(np.count_nonzero(~excluded)),
+        cells_excluded=int(np.count_nonzero(excluded)),
+        min_separation_m=round(separation, 1),
+        weights=dict(LANDING_WEIGHTS),
+        land_cover_layer=has_cover,
+        dem=dem_info(pack),
+        candidates=candidates,
+    )
 
 
 def _feature_collection(features: list[dict[str, Any]]) -> dict[str, Any]:
@@ -939,6 +1170,7 @@ def _volume_method_text(
     adjacent: _Adjacent | None,
     adjacent_note: str,
     assemblies: Sequence[AssemblyHit],
+    landing: LandingSearch | None,
     igrc: int | None,
     column_label: str,
     band_label: str,
@@ -988,6 +1220,15 @@ def _volume_method_text(
         f"Outdoor assemblies within {SORA_ASSEMBLY_RADIUS_M / 1000:g} km of the operational volume: "
         f"{len(assemblies)} (bands < 40k, 40k–400k, > 400k people)."
     )
+    if landing is not None:
+        parts.append(
+            f"Landing candidates: {landing.cells_scored:,} cells of {_num(landing.grid_m, 0)} m in the contingency "
+            f"volume scored 0–100 = 40 % slope (1 − slope/{LANDING_MAX_SLOPE_DEG:g}°) + 40 % land cover (grass or open 1, "
+            "farmland 0.8, other or unmapped 0.4, forest 0.1, built-up 0) + 20 % population "
+            f"(1 − log10(1 + d)/log10(1 + {LANDING_DENSITY_ZERO:,.0f})); {landing.cells_excluded:,} cells in water or "
+            f"assembly venues left out; the best {len(landing.candidates)}, at least {_num(landing.min_separation_m, 0)} m "
+            "apart, are listed. They are candidates for the pilot to judge, not cleared landing sites."
+        )
     return " ".join(parts)
 
 
@@ -1140,6 +1381,9 @@ def _run_volume(params: GroundRiskParams, volume_params: OperationalVolumeParams
             severity=Severity.INFO,
         ))
 
+    ctx.step("Scoring landing candidates", 0.86)
+    landing = _landing_search(vol, pack, population, [cand for _hit, cand in found_assemblies], ctx, issues)
+
     ctx.step("Building layers", 0.92)
     volume = OperationalVolumeResult(
         aircraft=volume_params.aircraft,
@@ -1202,11 +1446,18 @@ def _run_volume(params: GroundRiskParams, volume_params: OperationalVolumeParams
             })
             for hit, cand in found_assemblies
         ]),
+        "landing_candidates": _feature_collection([
+            _feature(shapely.Point(c.lon, c.lat), {
+                "rank": c.rank, "score": c.score, "slope_deg": c.slope_deg, "land_cover": c.land_cover,
+                "land_cover_tag": c.land_cover_tag, "density_per_km2": c.density_per_km2, "reasons": " ".join(c.reasons),
+            })
+            for c in (landing.candidates if landing is not None else [])
+        ]),
     }
     issues.extend(ctx.issues)
 
     method = _volume_method_text(
-        params, volume, grid, density, adjacent, adjacent_note, assemblies, igrc, column_label, band_label,
+        params, volume, grid, density, adjacent, adjacent_note, assemblies, landing, igrc, column_label, band_label,
     )
     ctx.step("Done", 1.0)
     return GroundRiskResult(
@@ -1239,6 +1490,7 @@ def _run_volume(params: GroundRiskParams, volume_params: OperationalVolumeParams
         adjacent_area_km2=None if adjacent is None else round(adjacent.area_km2, 4),
         adjacent_coverage=None if adjacent is None else round(adjacent.coverage, 4),
         assemblies=assemblies,
+        landing=landing,
     )
 
 

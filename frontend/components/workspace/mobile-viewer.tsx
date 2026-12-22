@@ -7,6 +7,7 @@
 
 import * as React from "react";
 import { ChevronDown, ChevronUp, Search } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { formatArea, formatLength, formatNumber } from "@/lib/format";
 import { useUnits } from "@/lib/store";
 import type { DatasetFeatureCollection } from "@/lib/types";
@@ -46,6 +47,7 @@ export function MobileViewer({
   expanded,
   onExpandedChange,
 }: MobileViewerProps) {
+  const t = useTranslations("workspace.mobile");
   const units = useUnits();
   const [query, setQuery] = React.useState("");
   const rows = React.useMemo(() => featureRows(features), [features]);
@@ -58,7 +60,7 @@ export function MobileViewer({
     <section
       id="results"
       tabIndex={-1}
-      aria-label="Viewer details"
+      aria-label={t("region")}
       className={cn(
         "z-drawer flex shrink-0 flex-col rounded-t-lg border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] outline-none",
         expanded ? "h-[55dvh]" : "h-auto",
@@ -75,7 +77,7 @@ export function MobileViewer({
         className="flex min-h-0 flex-1 flex-col"
       >
         <div className="flex items-center gap-2 px-2 py-1.5">
-          <TabsList aria-label="Viewer sections" className="h-auto flex-1">
+          <TabsList aria-label={t("sections")} className="h-auto flex-1">
             {/* Radix reports no change for the selected tab, so a collapsed sheet expands on click
                 (Enter and Space click too), the same as the results drawer on larger screens. */}
             {(["features", "details", "results"] as const).map((value) => (
@@ -87,7 +89,7 @@ export function MobileViewer({
                 }}
                 className="flex-1 text-xs"
               >
-                {value === "features" ? "Features" : value === "details" ? "Details" : "Results"}
+                {t(value)}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -96,7 +98,7 @@ export function MobileViewer({
             variant="ghost"
             aria-expanded={expanded}
             aria-controls={panelId}
-            aria-label={expanded ? "Collapse the details sheet" : "Expand the details sheet"}
+            aria-label={expanded ? t("collapse") : t("expand")}
             onClick={() => onExpandedChange(!expanded)}
           >
             {expanded ? <ChevronDown aria-hidden /> : <ChevronUp aria-hidden />}
@@ -105,12 +107,12 @@ export function MobileViewer({
         <div id={panelId} hidden={!expanded} className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
           <TabsContent value="features" className="mt-0 space-y-2">
             {rows.length === 0 ? (
-              <EmptyState compact title="No features" description="Open a dataset to list its features." />
+              <EmptyState compact title={t("noFeatures")} description={t("noFeaturesBody")} />
             ) : (
               <>
                 <div className="relative">
                   <Label htmlFor={`${panelId}-search`} className="sr-only">
-                    Search features
+                    {t("search")}
                   </Label>
                   <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-muted" />
                   <Input
@@ -118,12 +120,12 @@ export function MobileViewer({
                     type="search"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search features"
+                    placeholder={t("search")}
                     className="pl-8"
                     autoComplete="off"
                   />
                 </div>
-                <ul className="space-y-1.5" aria-label="Features">
+                <ul className="space-y-1.5" aria-label={t("list")}>
                   {shown.map((r) => {
                     const isSelected = selectedSet.has(r.index);
                     return (
@@ -159,7 +161,7 @@ export function MobileViewer({
                 </ul>
                 {filtered.length > CARD_LIMIT ? (
                   <p className="text-xs text-fg-muted">
-                    Showing {CARD_LIMIT} of {formatNumber(filtered.length)}. Search to narrow the list.
+                    {t("showing", { shown: CARD_LIMIT, total: formatNumber(filtered.length) })}
                   </p>
                 ) : null}
               </>

@@ -84,6 +84,7 @@ def resolve_host(host: str, port: int) -> list[str]:
     return sorted({str(info[4][0]) for info in infos})
 
 
+# @relation(LLR-API-002, scope=function)
 def embedded_ipv4(address: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
     """The IPv4 address an IPv6 address stands for: IPv4-mapped, 6to4, well-known NAT64
     (``64:ff9b::/96``) or IPv4-compatible (``::a.b.c.d``). None for other addresses."""
@@ -96,6 +97,7 @@ def embedded_ipv4(address: ipaddress.IPv6Address) -> ipaddress.IPv4Address | Non
     return None
 
 
+# @relation(LLR-API-002, scope=function)
 def is_public_address(address: IPAddress) -> bool:
     """True only for globally routable unicast addresses."""
     if isinstance(address, ipaddress.IPv6Address):
@@ -140,6 +142,8 @@ def check_url(
     context: str = "",
 ) -> CheckedUrl:
     """Validate ``url`` against the SSRF rules and resolve it.
+
+    @relation(LLR-API-001, scope=function)
 
     ``trusted_hosts`` holds ``(hostname, port)`` pairs (the configured FlightMD API) for which
     plain http and non-public addresses are allowed, but only the path
@@ -267,7 +271,10 @@ class _Response:
 def _http_get(
     checked: CheckedUrl, *, timeout_s: float, max_bytes: int, user_agent: str, context: str
 ) -> _Response:
-    """GET ``checked`` from its first reachable address, reading at most ``max_bytes``."""
+    """GET ``checked`` from its first reachable address, reading at most ``max_bytes``.
+
+    @relation(LLR-API-004, scope=function)
+    """
     deadline = time.monotonic() + timeout_s
     too_large = f"The report is larger than {max_bytes // (1024 * 1024)} MB."
     no_answer = f"{_NO_DOWNLOAD}: no answer in time."
@@ -340,7 +347,10 @@ def fetch_json(
     trusted_prefix: str = "",
     context: str = "",
 ) -> Any:
-    """Fetch and parse JSON from ``url`` under the SSRF rules (redirects re-checked)."""
+    """Fetch and parse JSON from ``url`` under the SSRF rules (redirects re-checked).
+
+    @relation(LLR-API-003, scope=function)
+    """
     from airbrief_core import __version__
 
     user_agent = f"AirBrief/{__version__} (+https://github.com/Praddyx15/AirBrief)"
@@ -372,6 +382,8 @@ def resolve_flightmd_url(url: str, api_url: str | None) -> str:
 
     URLs already on the API host, URLs without a ``/report/{id}`` path, and every URL when no
     API is configured are returned unchanged.
+
+    @relation(LLR-API-005, scope=function)
     """
     text = url.strip()
     if not api_url:
@@ -431,6 +443,8 @@ def fetch_flightmd_report(
     ``validate=False`` skips the full parse for callers that parse the report themselves right
     after (analysis creation does, in ``input_bbox``), so a large track is not parsed twice.
     ``context`` says who asked, for the log.
+
+    @relation(LLR-API-005, scope=function)
     """
     api_url = settings.flightmd_api_url
     resolved = resolve_flightmd_url(url, api_url)

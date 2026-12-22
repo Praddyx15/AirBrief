@@ -1,5 +1,6 @@
 import { Info } from "lucide-react";
 import { DEMO_MODE } from "@/lib/api";
+import { tr } from "@/lib/messages";
 import { cn } from "@/lib/utils";
 
 export const REPO_URL = "https://github.com/Praddyx15/AirBrief";
@@ -14,23 +15,21 @@ export function DemoBanner({ className }: { className?: string }) {
   return (
     <div
       role="note"
-      aria-label="Demo mode"
+      aria-label={tr("layout.demo.label")}
       className={cn("border-b border-accent/40 bg-accent/10 text-sm text-fg", className)}
       data-print="hide"
     >
       <div className="container flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
         <Info className="size-4 shrink-0 text-accent" aria-hidden />
-        <span className="font-medium">Read-only demo.</span>
-        <span className="text-fg-muted">
-          Samples and their results are pre-computed; uploads and new analyses are switched off.
-        </span>
+        <span className="font-medium">{tr("layout.demo.title")}</span>
+        <span className="text-fg-muted">{tr("layout.demo.body")}</span>
         <a
           href={RUNBOOK_URL}
           className="font-medium text-accent-text underline-offset-4 hover:underline"
           target="_blank"
           rel="noreferrer"
         >
-          Run it yourself (RUNBOOK)
+          {tr("layout.demo.runIt")}
         </a>
       </div>
     </div>

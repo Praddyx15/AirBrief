@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import { IconButton } from "@/components/ui/icon-button";
 
@@ -113,17 +114,18 @@ export function ThemeSystemSync(): null {
 }
 
 export function ThemeToggle({ className, side = "bottom" }: { className?: string; side?: "top" | "bottom" | "left" | "right" }) {
+  const t = useTranslations("layout.theme");
   const { resolved, setMode, mounted } = useThemeMode();
 
   if (!mounted) {
     // Same size and name on the server, so nothing shifts or mismatches on hydration.
-    return <IconButton label="Switch theme" icon={<Moon />} className={className} side={side} disabled />;
+    return <IconButton label={t("switch")} icon={<Moon />} className={className} side={side} disabled />;
   }
 
   const next = resolved === "dark" ? "light" : "dark";
   return (
     <IconButton
-      label={next === "light" ? "Switch to light theme" : "Switch to dark theme"}
+      label={next === "light" ? t("toLight") : t("toDark")}
       icon={next === "light" ? <Sun /> : <Moon />}
       onClick={() => setMode(next)}
       className={className}

@@ -36,6 +36,7 @@ def _listed(client: Any, **query: str) -> list[str]:
     return sorted(item["id"] for item in page["items"])
 
 
+# covers: LLR-API-020
 def test_only_the_datasets_token_marks_the_owners_analyses(api_client: Any, helpers: Any) -> None:
     dataset = helpers.load_sample(api_client, "bengaluru_survey")
     token = dataset["owner_token"]
@@ -69,6 +70,7 @@ def test_an_analysis_without_a_dataset_is_never_the_owners(api_client: Any, help
     assert loose["by_dataset_owner"] is False
 
 
+# covers: LLR-API-014
 def test_production_lists_only_the_owners_analyses_of_a_dataset(make_client: Any, helpers: Any) -> None:
     client = make_client(app_env="production")
     dataset = helpers.load_sample(client, "bengaluru_survey")

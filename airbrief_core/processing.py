@@ -278,6 +278,7 @@ def _totals(features: list[FeatureRecord]) -> MeasurementTotals:
     return totals
 
 
+# @relation(LLR-IO-014, scope=function)
 def process_file(
     path: Path,
     filename: str,

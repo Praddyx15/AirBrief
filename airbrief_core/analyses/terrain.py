@@ -9,8 +9,9 @@
   mean sea level (``top_amsl_m``) are added. A plan flown at a constant level
   (``aircraft_amsl_m``, heights above take-off or AMSL) is compared at each obstacle with the
   height above *its* ground, ``aircraft_amsl_m − base_m``.
-* :func:`obstacle_height_source` — how an obstacle's height is known (``tag``, ``levels`` or
-  ``default``: an assumed per-kind height when OSM maps none, see ``seed/datapack.py``).
+* :func:`obstacle_height_source` — how an obstacle's height is known (``tag``, ``levels``,
+  ``default``: an assumed per-kind height when OSM maps none, see ``seed/datapack.py``, or
+  ``published``: an aviation authority's obstacle file, the FAA Digital Obstacle File).
 
 All heights are metres; ``None`` marks values that cannot be computed (no DEM, nodata, outside).
 """
@@ -46,6 +47,8 @@ def terrain_profile(line_wgs84: BaseGeometry, dem: RasterSampler | None, spacing
     ``terrain_m`` is the bilinear DEM height (``None`` without a DEM or outside it). Altitude
     fields are left for the caller to fill. ``sample_line`` raises ``invalid_params`` for a
     non-positive spacing and ``geometry_type_not_supported`` when there is no line.
+
+    @relation(LLR-AIR-020, scope=function)
     """
     distances, lons, lats = sample_line(line_wgs84, spacing_m)
     if dem is not None and lons.size:
@@ -64,7 +67,10 @@ def terrain_profile(line_wgs84: BaseGeometry, dem: RasterSampler | None, spacing
 
 
 def terrain_summary(geom_wgs84: BaseGeometry, dem: RasterSampler | None, step_m: float = 30.0) -> TerrainSummary | None:
-    """Terrain statistics over a geometry, or ``None`` without a DEM or without valid samples."""
+    """Terrain statistics over a geometry, or ``None`` without a DEM or without valid samples.
+
+    @relation(LLR-AIR-020, scope=function)
+    """
     if dem is None or geom_wgs84 is None or geom_wgs84.is_empty:
         return None
     step = float(step_m) if math.isfinite(step_m) and step_m > 0 else 30.0
@@ -84,7 +90,10 @@ def terrain_summary(geom_wgs84: BaseGeometry, dem: RasterSampler | None, step_m:
 
 
 def obstacle_height(props: dict[str, Any]) -> float | None:
-    """The ``height_m`` property as a finite, non-negative float (``None`` if unusable)."""
+    """The ``height_m`` property as a finite, non-negative float (``None`` if unusable).
+
+    @relation(LLR-AIR-021, scope=function)
+    """
     raw = props.get("height_m")
     if raw is None or isinstance(raw, bool):
         return None
@@ -97,12 +106,15 @@ def obstacle_height(props: dict[str, Any]) -> float | None:
     return value
 
 
-HEIGHT_SOURCES = ("tag", "levels", "default")
+HEIGHT_SOURCES = ("tag", "levels", "default", "published")
 """Values of the obstacle ``height_source`` property written by the pack builder."""
 
 
 def obstacle_height_source(props: dict[str, Any]) -> str | None:
-    """The ``height_source`` property (``tag``, ``levels`` or ``default``), or None when absent."""
+    """The ``height_source`` property (``tag``, ``levels``, ``default`` or ``published``), or None when absent.
+
+    @relation(LLR-AIR-021, scope=function)
+    """
     raw = props.get("height_source")
     return raw if isinstance(raw, str) and raw in HEIGHT_SOURCES else None
 
@@ -127,6 +139,8 @@ def obstacle_hits(
 
     With ``aircraft_amsl_m`` (a constant flight level) the planned height at an obstacle whose
     ground is known is ``aircraft_amsl_m − base_m``; ``altitude_agl_m`` is used where it is not.
+
+    @relation(LLR-AIR-022, scope=function)
     """
     if pack is None or geom_wgs84 is None or geom_wgs84.is_empty or limit <= 0:
         return []

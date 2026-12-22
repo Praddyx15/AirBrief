@@ -110,6 +110,7 @@ def test_default_survey_is_unchanged() -> None:
         assert now["gsd_min_cm"] == now["gsd_max_cm"] == now["gsd_cm"]
 
 
+# covers: LLR-SRV-013
 def test_agl_mode_with_a_dem_only_adds_the_relief(ramp: DataPack) -> None:
     flat = run(SurveyParams(geometry=_rect(900, 450)), AnalysisContext())
     hilly = run(SurveyParams(geometry=_rect(900, 450)), AnalysisContext(datapack=ramp))
@@ -121,6 +122,7 @@ def test_agl_mode_with_a_dem_only_adds_the_relief(ramp: DataPack) -> None:
     assert hilly.dem is not None and hilly.dem.surface_model is True
 
 
+# covers: LLR-SRV-004
 def test_worst_overlap_formula() -> None:
     # 70 % side overlap laid out at 100 m; at 50 m above the highest ground the footprint halves:
     # 1 − 0.3 × 100 / 50 = 40 %. At 200 m (over lower ground) it improves: 1 − 0.3 × 0.5 = 85 %.
@@ -130,6 +132,7 @@ def test_worst_overlap_formula() -> None:
     assert worst_overlap_pct(70.0, 100.0, 0.0) is None
 
 
+# covers: LLR-SRV-013
 def test_gsd_range_is_camera_math_at_the_heights_over_the_ground(ramp: DataPack) -> None:
     # Take-off on the lowest ground (the west edge, 900 m), 100 m above take-off: level 1000 m.
     # Over the east edge (≈ 990 m) the height above ground drops to ≈ 10 m.
@@ -156,6 +159,7 @@ def test_gsd_range_is_camera_math_at_the_heights_over_the_ground(ramp: DataPack)
         assert block.agl_min_m == pytest.approx(level - block.terrain_max_m, abs=0.01)
 
 
+# covers: LLR-SRV-013
 def test_take_off_at_the_middle_gives_h_plus_or_minus_half_the_relief(ramp: DataPack) -> None:
     # Take-off on the middle of the ramp (≈ 945 m): H_eff = 100 ± 45 m.
     result = run(
@@ -169,6 +173,7 @@ def test_take_off_at_the_middle_gives_h_plus_or_minus_half_the_relief(ramp: Data
     assert "altitude_above_limit_over_low_ground" in {i.code for i in result.issues}  # 145 m > 120 m
 
 
+# covers: LLR-SRV-012, LLR-SRV-013
 def test_amsl_reads_the_level_and_needs_a_ground_reference(ramp: DataPack) -> None:
     at_level = run(
         SurveyParams(geometry=_rect(900, 450), height_reference="amsl", takeoff=ORIGIN, altitude_agl_m=1050.0),
@@ -189,6 +194,7 @@ def test_amsl_reads_the_level_and_needs_a_ground_reference(ramp: DataPack) -> No
     assert any(i.code == "heights_not_assessed" for i in typed.issues)
 
 
+# covers: LLR-SRV-013
 def test_no_dem_takeoff_mode_is_flat_and_flagged() -> None:
     result = run(SurveyParams(geometry=_rect(900, 450), height_reference="takeoff"), AnalysisContext())
     assert result.heights_assessed is False
@@ -197,6 +203,7 @@ def test_no_dem_takeoff_mode_is_flat_and_flagged() -> None:
     assert issue.severity == Severity.WARNING
 
 
+# covers: LLR-SRV-004, LLR-SRV-013
 def test_ground_above_the_level_is_critical(ramp: DataPack) -> None:
     takeoff = _lonlat(-450.0, 0.0)
     result = run(
@@ -208,6 +215,7 @@ def test_ground_above_the_level_is_critical(ramp: DataPack) -> None:
     assert result.worst_side_overlap_pct is None
 
 
+# covers: LLR-SRV-003
 def test_target_gsd_above_take_off() -> None:
     result = run(SurveyParams(geometry=_rect(600, 300), height_reference="takeoff", target_gsd_cm=2.0), AnalysisContext())
     message = next(i.message for i in result.issues if i.code == "altitude_from_gsd")
@@ -218,6 +226,7 @@ def _centreline(length_m: float) -> dict[str, Any]:
     return geometry_to_geojson(FRAME.to_wgs84(LineString([(-length_m / 2, 0.0), (length_m / 2, 0.0)])))
 
 
+# covers: LLR-SRV-006, LLR-SRV-011, LLR-SRV-016
 def test_straight_corridor_known_answer() -> None:
     # 1000 m long, 100 m wide; spacing 45 m → n = ceil(100 / 45) = 3 lines at −45, 0, +45 m.
     # Time = 3 × 1000 / 10 + 2 connectors × 45 / 10 + 2 turns × 8 = 300 + 9 + 16 = 325 s;
@@ -240,6 +249,7 @@ def test_straight_corridor_known_answer() -> None:
     assert all(f["properties"]["visual_only"] is True for f in result.layers["lines"]["features"])
 
 
+# covers: LLR-SRV-011
 def test_corridor_is_cut_into_battery_pieces() -> None:
     # Battery 2 min = 120 s. One piece: 325 s. Three pieces of 333 m: 100 + 9 + 16 = 125 s > 120.
     # Four pieces of 250 m: 3 × 25 s + 9 s + 16 s = 100 s each; the pieces after the first also fly
@@ -255,6 +265,7 @@ def test_corridor_is_cut_into_battery_pieces() -> None:
     assert result.photos == 3 * 4 * (12 + 1)  # floor(250 / 20) + 1 per line and piece
 
 
+# covers: LLR-SRV-011
 def test_corridor_pieces_fit_with_the_connector_into_them() -> None:
     # Battery 1.75 min = 105 s. Four pieces of 250 m fly 100 s, but the pieces after the first also
     # fly the 90 m connector back (9 s) and a turn (8 s): 117 s > 105 s. Five pieces of 200 m:
@@ -268,6 +279,7 @@ def test_corridor_pieces_fit_with_the_connector_into_them() -> None:
     assert "line_exceeds_battery" not in {i.code for i in result.issues}
 
 
+# covers: LLR-SRV-011, LLR-SRV-014
 def test_corridor_spraying_shares_the_mix_by_line_length() -> None:
     # An L-shaped centreline (500 m east, 500 m north), 20 m wide, 5 m swath: 4 lines whose offsets
     # are longer outside the bend. About 2 ha × 20 L/ha = 40 L in a 5 L tank: the pieces are cut by
@@ -284,6 +296,7 @@ def test_corridor_spraying_shares_the_mix_by_line_length() -> None:
     assert s.sorties == len(result.blocks) >= s.tank_loads
 
 
+# covers: LLR-SRV-007
 def test_corridor_needs_a_line() -> None:
     with pytest.raises(AnalysisError) as exc:
         run(SurveyParams(geometry=_rect(100, 100), coverage="corridor", corridor_width_m=50.0), AnalysisContext())
@@ -292,6 +305,7 @@ def test_corridor_needs_a_line() -> None:
         SurveyParams(geometry=_centreline(100.0), coverage="corridor")
 
 
+# covers: LLR-SRV-010
 def test_transit_legs_and_battery_reserve() -> None:
     # 900 × 450 m, lines east-west at y = −202.5 + 45k (k = 0..9), 900 m each, the first one
     # flown eastwards from (−450, −202.5). Take-off 1000 m south of the centre, at (0, −1000).
@@ -324,6 +338,7 @@ def test_transit_legs_and_battery_reserve() -> None:
     assert reserve.total_minutes == pytest.approx(reserve.flight_minutes + 5.0, rel=1e-6)
 
 
+# covers: LLR-SRV-010
 def test_transit_that_uses_a_battery_is_flagged() -> None:
     far = _lonlat(0.0, -8000.0)
     result = run(
@@ -333,6 +348,7 @@ def test_transit_that_uses_a_battery_is_flagged() -> None:
     assert "transit_exceeds_battery" in {i.code for i in result.issues}
 
 
+# covers: LLR-SRV-006
 def test_gcp_rule_of_thumb() -> None:
     assert gcp_estimate(area_ha=40.5, centreline_m=None, gcp_min=5, ha_per_extra=10.0, corridor_spacing_m=300.0).count == 9
     assert gcp_estimate(area_ha=9.9, centreline_m=None, gcp_min=5, ha_per_extra=10.0, corridor_spacing_m=300.0).count == 5
@@ -343,6 +359,7 @@ def test_gcp_rule_of_thumb() -> None:
     assert result.gcp.rule == "4 + 1 per 5 ha"
 
 
+# covers: LLR-SRV-016
 def test_storage_is_images_times_size() -> None:
     result = run(SurveyParams(geometry=_rect(900, 450), photo_mb=8.0), AnalysisContext())
     assert result.storage is not None
@@ -351,12 +368,14 @@ def test_storage_is_images_times_size() -> None:
     assert result.storage.source == "params"
 
 
+# covers: LLR-SRV-005
 def test_spray_flow_formula() -> None:
     # 20 L/ha over 5 m at 5 m/s (18 km/h): 20 × 18 × 5 / 600 = 3 L/min.
     assert spray_flow_l_per_min(20.0, 5.0, 5.0) == pytest.approx(3.0)
     assert spray_flow_l_per_min(20.0, 5.0, 5.0) == pytest.approx(20.0 * 18.0 * 5.0 / 600.0)
 
 
+# covers: LLR-SRV-014, LLR-SRV-015, LLR-SRV-016
 def test_spraying_effort_known_answer() -> None:
     # 200 × 100 m = 2 ha; swath 5 m → 20 lines of 200 m (4 km), 19 connectors of 5 m, 19 turns.
     # Spray time 4000 / 5 = 800 s; flight = 800 + 19 × 5 s + 95 m / 5 = 914 s.
@@ -385,6 +404,7 @@ def test_spraying_effort_known_answer() -> None:
     assert "waypoint" not in result.model_dump_json().lower()
 
 
+# covers: LLR-SRV-014
 def test_spraying_slows_down_to_the_pump_limit() -> None:
     # 2 L/min at 20 L/ha over 5 m allows 2 × 10 000 / (20 × 5 × 60) = 3.33 m/s.
     spray = SprayParams(swath_m=5.0, rate_l_per_ha=20.0, flow_l_per_min=2.0, speed_ms=5.0, height_m=8.0)
@@ -395,6 +415,7 @@ def test_spraying_slows_down_to_the_pump_limit() -> None:
     assert {"spray_flow_limited", "spray_height_outside_band"} <= codes
 
 
+# covers: LLR-SRV-015
 def test_spraying_resumes_where_the_tank_runs_out() -> None:
     # 1000 × 100 m, east-west lines: 20 lines of 1000 m (5 m swath), 0.5 ha each. At 30 L/ha a
     # line needs 15 L but the tank holds 10 L: a sortie stops mid-line and the next resumes there
@@ -417,6 +438,7 @@ def test_spraying_resumes_where_the_tank_runs_out() -> None:
     assert issue.message.startswith("20 spray line(s)")
 
 
+# covers: LLR-SRV-015
 def test_spraying_resumes_where_the_battery_runs_out() -> None:
     # The same field with a 2-minute battery and a large tank: every sortie flies its 120 s (lines
     # are cut where the battery runs out) except the last, so ceil(4114 / 120) = 35 sorties.
@@ -460,6 +482,7 @@ def test_multispectral_presets_match_the_published_gsd() -> None:
         assert spec.photo_mb is not None and spec.reference, key
 
 
+# covers: LLR-SRV-016
 def test_storage_counts_every_band_of_a_multispectral_capture() -> None:
     result = run(SurveyParams(geometry=_rect(600, 300), camera="p4m", altitude_agl_m=60.0), AnalysisContext())
     assert result.storage is not None and result.storage.source == "camera"

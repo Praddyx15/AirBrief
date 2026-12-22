@@ -1,4 +1,7 @@
-"""SSRF guard for server-side fetches (the DNS resolver is monkeypatched; no network)."""
+"""SSRF guard for server-side fetches (the DNS resolver is monkeypatched; no network).
+
+covers: REQ-SEC-002, REQ-SEC-003
+"""
 
 from __future__ import annotations
 
@@ -53,6 +56,7 @@ def _code(url: str, **kwargs: object) -> str:
     return info.value.code
 
 
+# covers: LLR-API-001
 @pytest.mark.usefixtures("fake_dns")
 def test_public_https_is_allowed() -> None:
     checked = security.check_url("https://reports.example.org/report/abc?x=1")
@@ -84,6 +88,7 @@ def test_public_https_is_allowed() -> None:
         "https:///no-host",
     ],
 )
+# covers: LLR-API-001, LLR-API-002
 def test_unsafe_urls_are_refused(url: str) -> None:
     assert _code(url) == "url_not_allowed"
 
@@ -93,6 +98,7 @@ def test_unresolvable_host_is_fetch_failed() -> None:
     assert _code("https://does-not-exist.example.org/x") == "fetch_failed"
 
 
+# covers: LLR-API-001
 @pytest.mark.usefixtures("fake_dns")
 def test_configured_flightmd_host_is_trusted() -> None:
     trusted = frozenset({("flightmd.local", 8000)})
@@ -103,6 +109,7 @@ def test_configured_flightmd_host_is_trusted() -> None:
     assert _code("http://flightmd.local:9000/report/7", trusted_hosts=trusted) == "url_not_allowed"
 
 
+# covers: LLR-API-005
 def test_resolve_flightmd_url() -> None:
     api = "https://api.flightmd.example.org"
     share = "https://app.flightmd.example.org/report/abc-123"
@@ -123,6 +130,7 @@ def test_unwrap_report() -> None:
     assert security.unwrap_report([1, 2]) == [1, 2]
 
 
+# covers: LLR-API-002
 def test_is_public_address() -> None:
     import ipaddress
 
@@ -266,6 +274,7 @@ def _fetch_error(url: str = "https://reports.example.org/report/1") -> AirBriefE
         (security._Response(302, {"location": "/again"}, b""), "redirects"),
     ],
 )
+# covers: LLR-API-003
 def test_fetch_failures_name_only_the_stage(
     monkeypatch: pytest.MonkeyPatch, response: security._Response, stage: str
 ) -> None:
@@ -277,6 +286,7 @@ def test_fetch_failures_name_only_the_stage(
         assert secret not in error.message
 
 
+# covers: LLR-API-003
 @pytest.mark.usefixtures("fake_dns")
 def test_redirect_to_a_private_address_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     seen = _answers(
@@ -332,6 +342,7 @@ def _connection(
         (_connection(body=b"x" * (2 * 1024 * 1024)), "too_large"),
     ],
 )
+# covers: LLR-API-004
 def test_download_failures_name_only_the_stage(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, connection: type, stage: str
 ) -> None:
@@ -369,6 +380,7 @@ def test_fetch_endpoint_errors_carry_only_the_rule(api_client: TestClient) -> No
         "2002:a9fe:a9fe::1",  # 6to4
     ],
 )
+# covers: LLR-API-002
 def test_nat64_and_embedded_ipv4_forms_are_not_public(value: str) -> None:
     assert not security.is_public_address(ipaddress.ip_address(value))
 
@@ -478,6 +490,7 @@ def test_report_errors_do_not_name_the_api_url(monkeypatch: pytest.MonkeyPatch) 
     assert "internal-api" not in info.value.message
 
 
+# covers: LLR-API-005
 def test_fetched_report_nested_too_deeply_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     deep: list = []
     for _ in range(200):

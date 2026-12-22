@@ -1,11 +1,16 @@
 """The zone engine through the API: zones from datasets, ED-318 exports, zone profiles in
-/api/meta/ and /api/context/, and the brief's cross-check."""
+/api/meta/ and /api/context/, and the brief's cross-check.
+
+covers: REQ-ZON-012
+"""
 
 from __future__ import annotations
 
 import io
 import json
+import shutil
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -65,6 +70,37 @@ def test_zones_from_a_dataset(api_client: TestClient, helpers: SimpleNamespace) 
     assert mapped["result"]["zones"][0]["zone"] == "yellow" and mapped["result"]["permission_required"] is True
 
 
+def test_a_flight_audit_reads_zones_from_a_dataset(api_client: TestClient, helpers: SimpleNamespace) -> None:
+    zones = _zones_file(api_client, helpers, [
+        _polygon(mapping(box(77.485, 12.902, 77.495, 12.908)), name="Event", colour="red"),
+        _polygon(mapping(box(70.0, 20.0, 70.1, 20.1)), name="Far away", colour="red"),
+    ])
+    # across the survey area at 60 m, through the middle of "Event"
+    track = {"coordinates": [[77.481 + 0.002 * i, 12.905, 60.0] for i in range(10)], "altitude_mode": "relativeToGround"}
+    planted = [{"name": "Planted", "zone": "red", "geometry": mapping(box(77.0, 12.0, 78.0, 13.5))}]
+    done = helpers.run_analysis(api_client, {"kind": "flight_audit", "params": {
+        "track": track, "zone_dataset_ids": [zones["id"]], "dataset_zones": planted}})
+    assert done["status"] == "COMPLETED", done["error"]
+    assert [z["name"] for z in done["params"]["dataset_zones"]] == ["Event"]  # filtered to the track; planted gone
+    result = done["result"]
+    assert result["verdict"] == "fail"
+    assert "Event" in [z["name"] for z in result["zones"]]
+
+    without = helpers.run_analysis(api_client, {"kind": "flight_audit", "params": {"track": track, "dataset_zones": planted}})
+    assert "dataset_zones" not in without["params"]
+    assert "Event" not in [z["name"] for z in without["result"]["zones"]]
+
+    response = api_client.post("/api/briefs/", json={"analysis_ids": [done["id"]], "operation": {}})
+    assert response.status_code == 200, response.text
+    (warning,) = [w for w in response.json()["warnings"] if w["code"] == "non_default_parameters"]
+    assert "1 zone from 1 dataset" in warning["message"]
+
+    bad = api_client.post("/api/analyses/", json={"kind": "flight_audit", "params": {
+        "track": track, "zone_dataset_ids": [zones["id"]], "zone_mappings": {"other": {}}}})
+    assert bad.status_code == 422 and "zone_mappings" in bad.text
+
+
+# covers: LLR-API-020
 def test_a_requests_own_dataset_zones_are_replaced(api_client: TestClient, helpers: SimpleNamespace) -> None:
     planted = [{"name": "Planted", "zone": "red", "geometry": SURVEY}]
     done = helpers.run_analysis(api_client, {"kind": "airspace", "params": {"geometry": SURVEY, "grid": False,
@@ -213,7 +249,10 @@ def test_an_analysis_export_keeps_what_the_zone_file_said(api_client: TestClient
 
 def test_meta_and_context_profiles(api_client: TestClient) -> None:
     meta = api_client.get("/api/meta/").json()
-    assert set(meta["zone_profiles"]) == {"dgca_2021", "conservative_illustrative"}
+    assert set(meta["zone_profiles"]) == {"dgca_2021", "conservative_illustrative", "eu_open", "faa_part107", "nz_part101", "au_part101", "uk_caa", "br_decea"}
+    assert meta["zone_profiles"]["nz_part101"]["jurisdiction"] == "NZ"
+    assert meta["zone_profiles"]["eu_open"]["jurisdiction"] == "EU"
+    assert meta["zone_profiles"]["faa_part107"]["jurisdiction"] == "US"
     assert meta["zone_profiles"]["dgca_2021"]["profile"] == "dgca_2021"
     assert meta["default_zone_profile"] == "dgca_2021"
 
@@ -226,6 +265,9 @@ def test_meta_and_context_profiles(api_client: TestClient) -> None:
         "8–12 km: green up to 60 m (200 ft) AGL, yellow above",
     }
     assert all(f["properties"]["distance_from"] == "reference_point" for f in old)
+    nz = api_client.get("/api/context/", params={**view, "profile": "nz_part101"}).json()["layers"]["rings"]["features"]
+    assert {f["properties"]["ring"] for f in nz if f["properties"]["ident"] == "VOBL"} == {
+        "0–4 km from the boundary: pilot qualification, and ATC authorisation or the operator's agreement"}
     assert api_client.get("/api/context/", params={**view, "profile": "custom"}).status_code == 422
 
 
@@ -237,3 +279,24 @@ def test_the_brief_flags_zones_from_datasets(api_client: TestClient, helpers: Si
     assert response.status_code == 200, response.text
     (warning,) = [w for w in response.json()["warnings"] if w["code"] == "non_default_parameters"]
     assert "(zone_dataset_ids)" in warning["message"] and "(aerodrome_operational)" in warning["message"]
+
+
+def test_meta_shows_a_uk_packs_nats_zones(make_client: Any, synthetic_pack_dir: Path, tmp_path: Path) -> None:
+    from seed.datapack import seal_pack
+
+    root = tmp_path / "packs" / "demo"
+    shutil.copytree(synthetic_pack_dir / "demo", root)
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    manifest["layers"]["zones"].update(source="nats_uas", licence="NATS AIS terms", redistributable=False,
+                                       published="2026-10-29", provider="NATS (UK AIP ENR 5.1)", zones_in_file=1069)
+    manifest["rule_profile"] = "uk_caa"
+    (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    seal_pack(root)
+
+    meta = make_client(datapack_dir=root.parent).get("/api/meta/")
+    assert meta.status_code == 200, meta.text
+    (pack,) = [p for p in meta.json()["datapacks"] if p["name"] == "demo"]
+    assert pack["rule_profile"] == "uk_caa"
+    zone_file = pack["zone_file"]
+    assert zone_file["source"] == "nats_uas" and zone_file["published"] == "2026-10-29"
+    assert zone_file["redistributable"] is False and zone_file["zones_in_file"] == 1069

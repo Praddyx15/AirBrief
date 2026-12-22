@@ -160,6 +160,7 @@ def parse_cof(text: str) -> WmmModel:
                     g=g, h=h, g_dot=gd, h_dot=hd)
 
 
+# @relation(LLR-ENV-004, scope=function)
 @lru_cache(maxsize=2)
 def load_wmm(path: str | None = None) -> WmmModel:
     """The shipped WMM2025 model (or the ``.COF`` file at ``path``), parsed once."""
@@ -238,6 +239,7 @@ def _sum_field(
     return bx, by / cos_phi, bz
 
 
+# @relation(LLR-ENV-004, scope=function)
 def wmm(
     lon: float,
     lat: float,

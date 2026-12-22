@@ -1,4 +1,7 @@
-"""Tests for the hardened, namespace-agnostic KML parser."""
+"""Tests for the hardened, namespace-agnostic KML parser.
+
+covers: LLR-IO-006
+"""
 
 from __future__ import annotations
 

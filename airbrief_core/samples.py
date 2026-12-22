@@ -1042,6 +1042,7 @@ def _cached_build(name: str) -> bytes:
     return _BUILDERS[name]()
 
 
+# @relation(LLR-BLD-006, scope=function)
 def build_sample(name: str) -> bytes:
     """The bytes of sample ``name``, the same on every call; an unknown name is ``not_found``."""
     if name not in _BUILDERS:

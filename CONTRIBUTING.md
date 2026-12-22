@@ -35,7 +35,7 @@ terminals.
 ruff check .
 mypy airbrief_core api seed
 pytest -m "not native and not network"
-cd frontend && npm run lint && npm run typecheck && npm run build
+cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 If you changed a screen, run the browser tests too: start the API and a production build of the

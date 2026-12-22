@@ -10,14 +10,15 @@
  */
 
 import { AlertTriangle, Info, OctagonAlert } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { KpiGrid, KpiTile, type KpiTone } from "@/components/ui/kpi-tile";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { analysisKindLabel } from "@/components/workspace/analysis-runner";
-import { auditLimits, describeLimit, describeWithinLimit } from "@/components/modules/flight-audit/limits";
+import { auditLimits, describeLimit, describeOtherChecks, describeWithinLimit } from "@/components/modules/flight-audit/limits";
 import { TRACK_FORMAT_LABEL } from "@/components/modules/flight-audit/tracks";
 import { VERDICT_LABEL, ZONE_LABEL, toneForSeverity } from "@/lib/colors";
-import { GRB_RULE_LABEL } from "@/lib/labels";
+import { GRB_RULE_LABEL, LAND_COVER_LABEL } from "@/lib/labels";
 import { DAYLIGHT_PROFILE_LABEL, DAYLIGHT_SEGMENT_LABEL, DAYLIGHT_STATUS_LABEL, EMI_KIND_LABEL } from "@/lib/labels";
 import { localWithDay } from "@/components/modules/environment/time";
 import {
@@ -39,6 +40,7 @@ import {
   speedParts,
   type FormattedValue,
 } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import type { Units } from "@/lib/store";
 import { BATCH_COLUMNS, isBatchResult } from "@/lib/batch";
 import type { BatchItem, BatchResult } from "@/lib/types";
@@ -93,7 +95,7 @@ export interface AnalysisSummaryData {
 const MAX_ROWS = 25;
 
 /** Same note as the survey results in the workspace. */
-const SURVEY_ESTIMATE_NOTE = "Estimate only — no flight plan or waypoints are generated.";
+const SURVEY_ESTIMATE_NOTE = tr("report.summary.survey.estimateNote");
 
 function table(caption: string, columns: ReportTable["columns"], rows: string[][]): ReportTable {
   return { caption, columns, rows: rows.slice(0, MAX_ROWS), total: rows.length };
@@ -107,10 +109,6 @@ function num(value: number | null | undefined, unit = "", decimals?: number): Fo
   return plain(formatNumber(value, decimals === undefined ? {} : { decimals }), value == null ? "" : unit);
 }
 
-function plural(count: number, one: string, many = `${one}s`): string {
-  return `${formatNumber(count)} ${count === 1 ? one : many}`;
-}
-
 function distanceKm(km: number | null | undefined, units: Units): string {
   return formatLength(km === null || km === undefined || !Number.isFinite(km) ? null : km * 1000, units);
 }
@@ -120,11 +118,11 @@ function surveyHeightKpi(altitudeM: number, limit: unknown, units: Units): Repor
   const limitM = typeof limit === "number" && Number.isFinite(limit) ? limit : 120;
   const above = altitudeM > limitM + 1e-6;
   return {
-    label: "Height",
+    label: tr("report.summary.kpi.height"),
     value: heightParts(altitudeM, units),
-    explanation: "Above ground",
+    explanation: tr("report.summary.common.aboveGround"),
     tone: above ? "warn" : "neutral",
-    toneLabel: above ? `Above the ${formatHeight(limitM, units)} limit` : undefined,
+    toneLabel: above ? tr("report.summary.common.aboveLimit", { limit: formatHeight(limitM, units) }) : undefined,
   };
 }
 
@@ -133,17 +131,17 @@ function zoneRows(zones: readonly ZoneHit[], units: Units): string[][] {
     z.name + (z.ident ? ` (${z.ident})` : ""),
     ZONE_LABEL[z.zone] + (z.ring ? ` · ${z.ring}` : ""),
     z.ceiling_agl_m === null ? EMPTY : formatHeight(z.ceiling_agl_m, units),
-    z.permission_required ? "Required" : "No",
+    z.permission_required ? tr("report.summary.common.required") : tr("report.summary.common.no"),
     z.distance_km === null ? EMPTY : formatLength(z.distance_km * 1000, units),
   ]);
 }
 
 const ZONE_COLUMNS: ReportTable["columns"] = [
-  { header: "Name" },
-  { header: "Zone" },
-  { header: "Ceiling AGL", numeric: true },
-  { header: "Permission" },
-  { header: "Distance", numeric: true },
+  { header: tr("report.summary.col.name") },
+  { header: tr("report.summary.col.zone") },
+  { header: tr("report.summary.col.ceilingAgl"), numeric: true },
+  { header: tr("report.summary.col.permission") },
+  { header: tr("report.summary.col.distance"), numeric: true },
 ];
 
 function issueMessage(issues: readonly Issue[], code: string): string | null {
@@ -152,16 +150,17 @@ function issueMessage(issues: readonly Issue[], code: string): string | null {
 
 /** An obstacle's name, marked when its height was assumed (no mapped height). */
 function obstacleName(o: ObstacleHit): string {
-  return `${o.name ?? o.id}${o.height_assumed ? " (assumed height)" : ""}`;
+  const name = o.name ?? o.id;
+  return o.height_assumed ? tr("report.summary.common.assumedHeight", { name }) : name;
 }
 
 const OBSTACLE_COLUMNS: ReportTable["columns"] = [
-  { header: "Obstacle" },
-  { header: "Kind" },
-  { header: "Height", numeric: true },
-  { header: "Clearance", numeric: true },
-  { header: "Distance", numeric: true },
-  { header: "Check" },
+  { header: tr("report.summary.col.obstacle") },
+  { header: tr("report.summary.col.kind") },
+  { header: tr("report.summary.col.height"), numeric: true },
+  { header: tr("report.summary.col.clearance"), numeric: true },
+  { header: tr("report.summary.col.distance"), numeric: true },
+  { header: tr("report.summary.col.check") },
 ];
 
 /** Every obstacle, conflicts first then nearest first, as in the workspace tables. */
@@ -175,31 +174,32 @@ function obstacleRows(obstacles: readonly ObstacleHit[], units: Units): string[]
       formatHeight(o.height_m, units),
       o.clearance_m === null ? EMPTY : formatHeight(o.clearance_m, units),
       formatLength(o.distance_m, units),
-      o.conflict ? "Conflict" : "Clear",
+      o.conflict ? tr("report.summary.common.conflict") : tr("report.summary.common.clear"),
     ]);
 }
 
 /** How a planned height is read (airbrief_core/analyses/heights.py). */
 const HEIGHT_REFERENCE_TEXT: Readonly<Record<HeightReference, string>> = {
-  agl: "Above ground (AGL)",
-  takeoff: "Above take-off",
-  amsl: "Above mean sea level (AMSL)",
+  agl: tr("report.summary.heightReference.agl"),
+  takeoff: tr("report.summary.heightReference.takeoff"),
+  amsl: tr("report.summary.heightReference.amsl"),
+  ellipsoid: tr("report.summary.heightReference.ellipsoid"),
 };
 
 /** How a flown track's heights were read (same text as the flight-audit results). */
 const ALTITUDE_REFERENCE_TEXT: Readonly<Record<string, string>> = {
-  terrain_calibrated: "Terrain-corrected and calibrated at take-off (the first fix is assumed on the ground).",
-  terrain_raw: "Terrain-corrected without calibration (GPS altitude taken as AMSL).",
-  takeoff_relative: "Height above take-off (no terrain data for this area).",
-  recorded_agl: "Heights as recorded above ground (the track's altitude mode).",
+  terrain_calibrated: tr("report.summary.altitudeReference.terrainCalibrated"),
+  terrain_raw: tr("report.summary.altitudeReference.terrainRaw"),
+  takeoff_relative: tr("report.summary.altitudeReference.takeoffRelative"),
+  recorded_agl: tr("report.summary.altitudeReference.recordedAgl"),
 };
 
 const TAKEOFF_SOURCE_TEXT: Readonly<Record<string, string>> = {
-  given: "given",
-  first_vertex: "the first vertex",
-  centroid: "the area centroid",
-  point: "the point",
-  origin: "the origin",
+  given: tr("report.summary.takeoffSource.given"),
+  first_vertex: tr("report.summary.takeoffSource.firstVertex"),
+  centroid: tr("report.summary.takeoffSource.centroid"),
+  point: tr("report.summary.takeoffSource.point"),
+  origin: tr("report.summary.takeoffSource.origin"),
 };
 
 /** Terrain-true height fields shared by airspace, survey and the eVTOL corridor (all optional). */
@@ -217,10 +217,10 @@ interface HeightFields {
 }
 
 const SEGMENT_COLUMNS: ReportTable["columns"] = [
-  { header: "From", numeric: true },
-  { header: "To", numeric: true },
-  { header: "Length", numeric: true },
-  { header: "Height above ground", numeric: true },
+  { header: tr("report.summary.col.from"), numeric: true },
+  { header: tr("report.summary.col.to"), numeric: true },
+  { header: tr("report.summary.col.length"), numeric: true },
+  { header: tr("report.summary.col.heightAboveGround"), numeric: true },
 ];
 
 /**
@@ -240,32 +240,44 @@ function heightDetails(
   const banners: string[] = [];
   if (r.heights_assessed === false) {
     banners.push(
-      `Heights not assessed: ${issueMessage(issues, "heights_not_assessed") ?? "no terrain model (DEM) covers this area, so heights above ground were not checked."}`,
+      tr("report.summary.common.heightsNotAssessed", {
+        reason: issueMessage(issues, "heights_not_assessed") ?? tr("report.summary.heights.noDem"),
+      }),
     );
   }
-  if (reference !== "agl") kpis.push({ label: "Height reference", value: plain(HEIGHT_REFERENCE_TEXT[reference]) });
+  if (reference !== "agl") kpis.push({ label: tr("report.summary.heights.reference"), value: plain(HEIGHT_REFERENCE_TEXT[reference]) });
   if (r.takeoff && r.takeoff.elevation_m !== null) {
     kpis.push({
-      label: "Take-off ground",
+      label: tr("report.summary.heights.takeoffGround"),
       value: heightParts(r.takeoff.elevation_m, units),
-      explanation: `AMSL at ${formatCoord(r.takeoff.lon, r.takeoff.lat)} (${TAKEOFF_SOURCE_TEXT[r.takeoff.source] ?? r.takeoff.source})`,
+      explanation: tr("report.summary.heights.takeoffGroundAt", {
+        coord: formatCoord(r.takeoff.lon, r.takeoff.lat),
+        source: TAKEOFF_SOURCE_TEXT[r.takeoff.source] ?? r.takeoff.source,
+      }),
     });
   }
   if (typeof r.flight_level_amsl_m === "number") {
-    kpis.push({ label: "Flight level (AMSL)", value: heightParts(r.flight_level_amsl_m, units) });
+    kpis.push({ label: tr("report.summary.heights.flightLevel"), value: heightParts(r.flight_level_amsl_m, units) });
+  }
+  if (reference === "ellipsoid" && typeof r.takeoff?.geoid_height_m === "number") {
+    kpis.push({
+      label: tr("report.summary.heights.geoidHeight"),
+      value: heightParts(r.takeoff.geoid_height_m, units),
+      explanation: tr("report.summary.heights.geoidHeightNote"),
+    });
   }
   const aglMin = r.agl_min_m;
   const aglMax = r.agl_max_m;
   if (typeof aglMin === "number" && typeof aglMax === "number" && (reference !== "agl" || Math.abs(aglMax - aglMin) > 0.5)) {
     kpis.push({
-      label: "Height above ground",
+      label: tr("report.summary.kpi.heightAboveGround"),
       value: plain(`${formatNumber(aglMin, { maximumFractionDigits: 0 })}–${formatHeight(aglMax, units)}`),
-      explanation: "Lowest to highest along the flight",
+      explanation: tr("report.summary.heights.aglRange"),
     });
   }
   const runs: [keyof HeightFields & ("below_min_agl" | "above_ceiling"), string, string, number | null | undefined][] = [
-    ["below_min_agl", "Below the minimum height", "Below the minimum height above ground", r.min_agl_m],
-    ["above_ceiling", "Above the ceiling", "Above the ceiling", r.ceiling_agl_m],
+    ["below_min_agl", tr("report.summary.heights.belowMin"), tr("report.summary.heights.belowMinCaption"), r.min_agl_m],
+    ["above_ceiling", tr("report.summary.heights.aboveCeiling"), tr("report.summary.heights.aboveCeiling"), r.ceiling_agl_m],
   ];
   for (const [key, label, caption, fallbackLimit] of runs) {
     const segments = r[key];
@@ -274,14 +286,16 @@ function heightDetails(
     const limit = segments[0]?.limit_m ?? fallbackLimit ?? null;
     kpis.push({
       label,
-      value: plain(plural(segments.length, "stretch", "stretches")),
+      value: plain(tr("report.summary.heights.stretches", { count: segments.length })),
       tone: segments.length > 0 ? "warn" : "ok",
-      toneLabel: segments.length > 0 ? "Found" : "None",
+      toneLabel: segments.length > 0 ? tr("report.summary.common.found") : tr("report.summary.common.none"),
       explanation:
         segments.length > 0
-          ? `${formatLength(total, units)} in total${limit !== null ? `; limit ${formatHeight(limit, units)}` : ""}`
+          ? limit !== null
+            ? tr("report.summary.heights.inTotalLimit", { length: formatLength(total, units), limit: formatHeight(limit, units) })
+            : tr("report.summary.heights.inTotal", { length: formatLength(total, units) })
           : limit !== null
-            ? `Limit ${formatHeight(limit, units)}`
+            ? tr("report.summary.common.limit", { limit: formatHeight(limit, units) })
             : undefined,
     });
     if (segments.length > 0) {
@@ -299,7 +313,7 @@ function heightDetails(
       );
     }
   }
-  if (r.dem) kpis.push({ label: "Terrain model", value: plain(r.dem.title), explanation: r.dem.caveat });
+  if (r.dem) kpis.push({ label: tr("report.summary.heights.terrainModel"), value: plain(r.dem.title), explanation: r.dem.caveat });
   return { kpis, tables, banners };
 }
 
@@ -316,93 +330,106 @@ function auditSegmentRows(segments: readonly AuditSegment[], units: Units): stri
 
 function auditSegmentColumns(peak: string): ReportTable["columns"] {
   return [
-    { header: "From", numeric: true },
-    { header: "To", numeric: true },
-    { header: "Length flown", numeric: true },
-    { header: "Duration", numeric: true },
+    { header: tr("report.summary.col.from"), numeric: true },
+    { header: tr("report.summary.col.to"), numeric: true },
+    { header: tr("report.summary.col.lengthFlown"), numeric: true },
+    { header: tr("report.summary.col.duration"), numeric: true },
     { header: peak, numeric: true },
   ];
 }
 
 /** Show checks (same names as the drone-show results). */
 const SHOW_VIOLATION_LABEL: Readonly<Record<string, string>> = {
-  speed_h: "Horizontal speed",
-  climb: "Climb rate",
-  descent: "Descent rate",
-  acceleration: "Acceleration",
-  geofence: "Outside show box",
-  audience: "Inside audience buffer",
-  ceiling: "Above ceiling",
-  endurance: "Airborne longer than endurance",
-  low_altitude_motion: "Moving below navigation height",
+  speed_h: tr("report.summary.show.violation.speedH"),
+  climb: tr("report.summary.show.violation.climb"),
+  descent: tr("report.summary.show.violation.descent"),
+  acceleration: tr("report.summary.show.violation.acceleration"),
+  geofence: tr("report.summary.show.violation.geofence"),
+  audience: tr("report.summary.show.violation.audience"),
+  ceiling: tr("report.summary.show.violation.ceiling"),
+  endurance: tr("report.summary.show.violation.endurance"),
+  low_altitude_motion: tr("report.summary.show.violation.lowAltitudeMotion"),
 };
 
-const AUDIENCE_RULE_LABEL: Readonly<Record<string, string>> = { fixed: "Fixed", one_to_one: "1:1 height", ballistic: "Ballistic" };
+const AUDIENCE_RULE_LABEL: Readonly<Record<string, string>> = {
+  fixed: tr("report.summary.show.audienceRule.fixed"),
+  one_to_one: tr("report.summary.show.audienceRule.oneToOne"),
+  ballistic: tr("report.summary.show.audienceRule.ballistic"),
+};
 
 /** The origin and height reference a show check used (as under the show results). */
 function describeShowOrigin(r: ShowResult, units: Units): string {
   const [lon, lat, ground] = r.frames.origin;
-  const source = r.origin_source === "inferred" ? " (the mean first position)" : r.origin_source === "given" ? " (given)" : "";
   const heights =
     r.altitude_reference === "absolute"
-      ? `heights above sea level, measured from ${formatHeight(ground ?? 0, units)} at the origin`
-      : "heights relative to the origin";
-  return `Origin ${formatCoord(lon, lat)}${source} · ${heights}.`;
+      ? tr("report.summary.show.absoluteHeights", { ground: formatHeight(ground ?? 0, units) })
+      : tr("report.summary.show.relativeHeights");
+  return tr("report.summary.show.origin", { coord: formatCoord(lon, lat), source: r.origin_source ?? "", heights });
 }
 
 /** Site checks of a show: the box (given or derived), the audience rule, pads and endurance. */
 function showSiteKpis(r: ShowResult, endurance: unknown, units: Units): ReportKpi[] {
   const kpis: ReportKpi[] = [];
   if (typeof r.max_altitude_m === "number") {
-    kpis.push({ label: "Max height", value: heightParts(r.max_altitude_m, units, { maximumFractionDigits: 1 }), explanation: "Above the show origin" });
+    kpis.push({
+      label: tr("report.summary.show.maxHeight"),
+      value: heightParts(r.max_altitude_m, units, { maximumFractionDigits: 1 }),
+      explanation: tr("report.summary.show.aboveOrigin"),
+    });
   }
   const site = r.site;
   kpis.push({
-    label: "Show box",
-    value: site.show_box_area_m2 === null || site.show_box_area_m2 === undefined ? plain("Not defined") : areaParts(site.show_box_area_m2, units),
+    label: tr("report.summary.show.showBox"),
+    value:
+      site.show_box_area_m2 === null || site.show_box_area_m2 === undefined
+        ? plain(tr("report.summary.show.notDefined"))
+        : areaParts(site.show_box_area_m2, units),
     explanation:
       site.show_box_source === "derived"
-        ? `Derived from the tracks (+${formatLength(site.show_box_margin_m ?? 0, units)} margin)`
+        ? tr("report.summary.show.boxDerived", { margin: formatLength(site.show_box_margin_m ?? 0, units) })
         : site.show_box_source === "given"
-          ? "“Show box” polygon"
+          ? tr("report.summary.show.boxGiven")
           : undefined,
   });
   if (site.audience_buffer) {
     const b = site.audience_buffer;
     kpis.push({
-      label: "Audience distance",
+      label: tr("report.summary.show.audienceDistance"),
       value: lengthParts(b.distance_m, units, { maximumFractionDigits: 1 }),
       explanation: `${AUDIENCE_RULE_LABEL[b.rule] ?? b.rule}: ${localizeUnits(b.formula, units)}`,
     });
   }
   if (site.audience_area_m2 !== null && site.audience_area_m2 !== undefined) {
     kpis.push({
-      label: "Box to audience",
+      label: tr("report.summary.show.boxToAudience"),
       value: lengthParts(site.box_audience_distance_m ?? null, units),
       tone: site.box_overlaps_audience_buffer ? "danger" : "ok",
-      toneLabel: site.box_overlaps_audience_buffer ? "Overlaps the box" : "Clear of the box",
+      toneLabel: site.box_overlaps_audience_buffer ? tr("report.summary.show.overlapsBox") : tr("report.summary.show.clearOfBox"),
     });
   }
   if (r.pads) {
     const p = r.pads;
     const spacings = [p.takeoff_min_spacing_m, p.landing_min_spacing_m].filter((v): v is number => typeof v === "number" && Number.isFinite(v));
     kpis.push({
-      label: "Pad spacing",
+      label: tr("report.summary.show.padSpacing"),
       value: lengthParts(spacings.length > 0 ? Math.min(...spacings) : null, units, { maximumFractionDigits: 2 }),
       tone: p.conflicts.length > 0 ? "danger" : "ok",
-      toneLabel: p.conflicts.length > 0 ? `Below ${formatLength(p.limit_m, units)}` : "Clear",
-      explanation: `${formatNumber(p.takeoff_pads)} take-off, ${formatNumber(p.landing_pads)} landing pads`,
+      toneLabel:
+        p.conflicts.length > 0
+          ? tr("report.summary.common.below", { limit: formatLength(p.limit_m, units) })
+          : tr("report.summary.common.clear"),
+      explanation: tr("report.summary.show.pads", { takeoff: formatNumber(p.takeoff_pads), landing: formatNumber(p.landing_pads) }),
     });
   }
   if (typeof endurance === "number" && Number.isFinite(endurance)) {
     const longest = r.drones.reduce((m, d) => Math.max(m, d.airborne_s), 0);
     const over = r.violations.filter((v) => v.kind === "endurance").length;
     kpis.push({
-      label: "Endurance",
+      label: tr("report.summary.show.endurance"),
       value: plain(formatDuration(longest)),
       tone: over > 0 ? "danger" : "ok",
-      toneLabel: over > 0 ? `${plural(over, "drone")} over` : "Within",
-      explanation: `Longest airborne time against the ${formatDuration(endurance)} endurance`,
+      toneLabel: over > 0 ? tr("report.summary.show.dronesOver", { count: over }) : tr("report.summary.common.within"),
+      explanation: tr("report.summary.show.enduranceNote", { endurance: formatDuration(endurance) }),
     });
   }
   return kpis;
@@ -417,24 +444,48 @@ function batchSummary(info: AnalysisInfo, r: BatchResult, units: Units): Analysi
     .sort((a, b) => rank(a) - rank(b))
     .map((i) => [
       i.name && i.name !== i.key ? `${i.key} (${i.name})` : i.key,
-      i.status === "ok" ? (labels.get(i.verdict ?? "") ?? EMPTY) : `Not assessed: ${i.error ?? "no reason given"}`,
+      i.status === "ok"
+        ? (labels.get(i.verdict ?? "") ?? EMPTY)
+        : tr("report.summary.batch.notAssessedReason", { reason: i.error ?? tr("report.summary.batch.noReason") }),
       ...columns.map((col) => (i.status === "ok" ? col.text(i, context) : EMPTY)),
     ]);
   const missing = r.errors + r.skipped;
   return {
-    title: `${analysisKindLabel(info.kind)}: one result per feature`,
+    title: tr("report.summary.batch.title", { kind: analysisKindLabel(info.kind) }),
     verdict: null,
     summary: r.summary,
-    banners: missing > 0 ? [`Not assessed: ${plural(missing, "feature")} of ${formatNumber(r.feature_count)} have no result; their rows say why.`] : [],
+    banners:
+      missing > 0 ? [tr("report.summary.batch.missing", { count: missing, total: formatNumber(r.feature_count) })] : [],
     kpis: [
-      { label: "Features", value: plain(formatNumber(r.feature_count)), explanation: "One result each, with the same parameters" },
-      ...r.counts.map<ReportKpi>((c) => ({ label: c.label, value: plain(formatNumber(c.count)), explanation: "Features with this result" })),
-      ...(missing > 0 ? [{ label: "Not assessed", value: plain(formatNumber(missing)), tone: "warn" as const, toneLabel: "See the rows" }] : []),
+      {
+        label: tr("report.summary.batch.features"),
+        value: plain(formatNumber(r.feature_count)),
+        explanation: tr("report.summary.batch.featuresNote"),
+      },
+      ...r.counts.map<ReportKpi>((c) => ({
+        label: c.label,
+        value: plain(formatNumber(c.count)),
+        explanation: tr("report.summary.batch.countNote"),
+      })),
+      ...(missing > 0
+        ? [
+            {
+              label: tr("report.summary.batch.notAssessed"),
+              value: plain(formatNumber(missing)),
+              tone: "warn" as const,
+              toneLabel: tr("report.summary.batch.seeRows"),
+            },
+          ]
+        : []),
     ],
     tables: [
       table(
-        "One result per feature (most severe first)",
-        [{ header: "Feature" }, { header: "Result" }, ...columns.map((c) => ({ header: c.header, numeric: c.numeric }))],
+        tr("report.summary.batch.table"),
+        [
+          { header: tr("report.summary.col.feature") },
+          { header: tr("report.summary.col.result") },
+          ...columns.map((c) => ({ header: c.header, numeric: c.numeric })),
+        ],
         rows,
       ),
     ],
@@ -463,100 +514,142 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
     const kpis: ReportKpi[] = [];
     if (!spraying) {
       kpis.push({
-        label: "Ground sample distance",
+        label: tr("report.summary.survey.gsd"),
         value: gsd,
         explanation: hasRange
-          ? r.heights_note ?? "Over the terrain relief"
+          ? r.heights_note ?? tr("report.summary.survey.overRelief")
           : r.gsd_along_cm !== r.gsd_cm
-            ? `Along track ${formatNumber(r.gsd_along_cm, { maximumFractionDigits: 2 })} cm/px`
-            : "Square pixels",
+            ? tr("report.summary.survey.alongTrack", { gsd: formatNumber(r.gsd_along_cm, { maximumFractionDigits: 2 }) })
+            : tr("report.summary.survey.squarePixels"),
       });
     }
     const heightKpi = surveyHeightKpi(r.altitude_agl_m, r.max_altitude_agl_m ?? info.params.max_altitude_agl_m, units);
     kpis.push({ ...heightKpi, explanation: HEIGHT_REFERENCE_TEXT[reference] });
     if (r.coverage === "corridor") {
       kpis.push({
-        label: "Corridor",
+        label: tr("report.summary.survey.corridor"),
         value: lengthParts(r.corridor_width_m ?? null, units),
-        explanation: `Wide, along a ${formatLength((r.centreline_km ?? 0) * 1000, units)} centreline`,
+        explanation: tr("report.summary.survey.corridorNote", { length: formatLength((r.centreline_km ?? 0) * 1000, units) }),
       });
     }
     if (!spraying) {
       kpis.push(
         {
-          label: "Image footprint",
+          label: tr("report.summary.survey.footprint"),
           value: plain(`${formatLength(r.footprint_across_m, units)} × ${formatLength(r.footprint_along_m, units)}`),
-          explanation: "Across × along track",
+          explanation: tr("report.summary.survey.footprintNote"),
         },
-        { label: "Trigger distance", value: lengthParts(r.trigger_distance_m, units), explanation: `Every ${formatNumber(r.trigger_interval_s, { maximumFractionDigits: 1 })} s` },
-        { label: "Photos", value: num(r.photos) },
+        {
+          label: tr("report.summary.survey.triggerDistance"),
+          value: lengthParts(r.trigger_distance_m, units),
+          explanation: tr("report.summary.survey.triggerEvery", {
+            seconds: formatNumber(r.trigger_interval_s, { maximumFractionDigits: 1 }),
+          }),
+        },
+        { label: tr("report.summary.kpi.photos"), value: num(r.photos) },
       );
     }
     kpis.push(
       {
-        label: "Line spacing",
+        label: tr("report.summary.survey.lineSpacing"),
         value: lengthParts(r.line_spacing_m, units),
-        explanation: `${plural(r.line_count, "line")} at ${formatBearing(r.direction_deg)} (a visual aid, not a route)`,
+        explanation: tr("report.summary.survey.linesAt", { count: r.line_count, bearing: formatBearing(r.direction_deg) }),
       },
-      { label: "Line length", value: lengthParts(r.line_km * 1000, units), explanation: plural(r.segment_count, "segment") },
       {
-        label: "Flight time",
+        label: tr("report.summary.kpi.lineLength"),
+        value: lengthParts(r.line_km * 1000, units),
+        explanation: tr("report.summary.survey.segments", { count: r.segment_count }),
+      },
+      {
+        label: tr("report.summary.kpi.flightTime"),
         value: plain(formatDuration(r.flight_minutes * 60)),
-        explanation: `${formatDuration(r.total_minutes * 60)} including battery swaps${spraying ? " and refills" : ""}`,
+        explanation: spraying
+          ? tr("report.summary.survey.withSwapsAndRefills", { duration: formatDuration(r.total_minutes * 60) })
+          : tr("report.summary.survey.withSwaps", { duration: formatDuration(r.total_minutes * 60) }),
       },
       {
-        label: "Batteries",
+        label: tr("report.summary.survey.batteries"),
         value: num(r.batteries),
-        explanation: typeof r.battery_reserve_pct === "number" && r.battery_reserve_pct > 0 ? `${formatNumber(r.battery_reserve_pct)}% reserve kept` : undefined,
+        explanation:
+          typeof r.battery_reserve_pct === "number" && r.battery_reserve_pct > 0
+            ? tr("report.summary.survey.reserve", { pct: formatNumber(r.battery_reserve_pct) })
+            : undefined,
       },
-      { label: "Area", value: areaParts(r.area_ha * 10_000, units), explanation: `${formatArea(r.ha_per_hour * 10_000, units)} per hour` },
+      {
+        label: tr("report.summary.kpi.area"),
+        value: areaParts(r.area_ha * 10_000, units),
+        explanation: tr("report.summary.survey.perHour", { area: formatArea(r.ha_per_hour * 10_000, units) }),
+      },
     );
     if (typeof r.transit_km === "number" && r.transit_km > 0) {
       kpis.push({
-        label: "Transit",
+        label: tr("report.summary.survey.transit"),
         value: lengthParts(r.transit_km * 1000, units),
-        explanation: `${formatDuration((r.transit_minutes ?? 0) * 60)} to and from the take-off point`,
+        explanation: tr("report.summary.survey.transitNote", { duration: formatDuration((r.transit_minutes ?? 0) * 60) }),
       });
     }
     if (typeof r.worst_side_overlap_pct === "number") {
-      kpis.push({ label: "Worst side overlap", value: num(r.worst_side_overlap_pct, "%", 0), explanation: "At the highest ground" });
+      kpis.push({
+        label: tr("report.summary.survey.worstSideOverlap"),
+        value: num(r.worst_side_overlap_pct, "%", 0),
+        explanation: tr("report.summary.common.atHighestGround"),
+      });
     }
     if (typeof r.worst_front_overlap_pct === "number") {
-      kpis.push({ label: "Worst front overlap", value: num(r.worst_front_overlap_pct, "%", 0), explanation: "At the highest ground" });
+      kpis.push({
+        label: tr("report.summary.survey.worstFrontOverlap"),
+        value: num(r.worst_front_overlap_pct, "%", 0),
+        explanation: tr("report.summary.common.atHighestGround"),
+      });
     }
-    if (r.gcp) kpis.push({ label: "Ground control points", value: num(r.gcp.count), explanation: r.gcp.rule });
+    if (r.gcp) kpis.push({ label: tr("report.summary.survey.gcp"), value: num(r.gcp.count), explanation: r.gcp.rule });
     if (r.storage) {
       kpis.push({
-        label: "Storage",
+        label: tr("report.summary.survey.storage"),
         value: plain(formatNumber(r.storage.total_gb, { maximumFractionDigits: 1 }), "GB"),
-        explanation: `${formatNumber(r.storage.images)} images × ${formatNumber(r.storage.mb_per_image, { maximumFractionDigits: 1 })} MB`,
+        explanation: tr("report.summary.survey.storageNote", {
+          images: formatNumber(r.storage.images),
+          mb: formatNumber(r.storage.mb_per_image, { maximumFractionDigits: 1 }),
+        }),
       });
     }
     if (r.spray) {
       const s = r.spray;
+      const efficiency = {
+        pct: formatNumber(s.field_efficiency_pct, { maximumFractionDigits: 0 }),
+        speed: formatSpeed(s.speed_ms, units),
+      };
       kpis.push(
         {
-          label: "Spray mix",
+          label: tr("report.summary.kpi.sprayMix"),
           value: plain(formatNumber(s.litres, { maximumFractionDigits: 1 }), "L"),
-          explanation: `${formatNumber(s.rate_l_per_ha)} L/ha over a ${formatLength(s.swath_m, units)} swath`,
+          explanation: tr("report.summary.survey.sprayNote", {
+            rate: formatNumber(s.rate_l_per_ha),
+            swath: formatLength(s.swath_m, units),
+          }),
         },
         {
-          label: "Tank loads",
+          label: tr("report.summary.survey.tankLoads"),
           value: num(s.tank_loads),
-          explanation: `${formatNumber(s.tank_l)} L tank; ${plural(s.refills, "refill")}, ${plural(s.sorties, "sortie")}`,
+          explanation: tr("report.summary.survey.tankNote", { tank: formatNumber(s.tank_l), refills: s.refills, sorties: s.sorties }),
         },
         {
-          label: "Spraying rate",
+          label: tr("report.summary.survey.sprayingRate"),
           value: plain(formatNumber(s.effective_ha_per_hour, { maximumFractionDigits: 2 }), "ha/h"),
-          explanation: `${formatNumber(s.field_efficiency_pct, { maximumFractionDigits: 0 })}% field efficiency at ${formatSpeed(s.speed_ms, units)}${s.flow_limited ? " (pump-limited)" : ""}`,
+          explanation: s.flow_limited
+            ? tr("report.summary.survey.efficiencyPumpLimited", efficiency)
+            : tr("report.summary.survey.efficiency", efficiency),
         },
       );
     }
     if (typeof r.terrain_min_m === "number" && typeof r.terrain_max_m === "number") {
       kpis.push({
-        label: "Terrain under the survey",
+        label: tr("report.summary.survey.terrain"),
         value: plain(`${formatNumber(r.terrain_min_m, { maximumFractionDigits: 0 })}–${formatHeight(r.terrain_max_m, units)}`),
-        explanation: `Above mean sea level${typeof r.relief_m === "number" ? `; relief ${formatHeight(r.relief_m, units)}` : ""}`,
+        explanation:
+          typeof r.relief_m === "number"
+            ? tr("report.summary.survey.aboveMslRelief", { relief: formatHeight(r.relief_m, units) })
+            : tr("report.summary.common.aboveMsl"),
       });
     }
     kpis.push(...heights.kpis);
@@ -564,30 +657,30 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
       !spraying &&
       r.blocks.some((b) => typeof b.gsd_min_cm === "number" && typeof b.gsd_max_cm === "number" && Math.abs(b.gsd_max_cm - b.gsd_min_cm) >= 0.005);
     const blockColumns: ReportTable["columns"] = [
-      { header: "Battery" },
-      { header: "Area", numeric: true },
-      { header: "Line length", numeric: true },
-      { header: "Flight time", numeric: true },
-      { header: spraying ? "Spray mix" : "Photos", numeric: true },
-      ...(withGsd ? [{ header: "GSD", numeric: true }] : []),
+      { header: tr("report.summary.col.battery") },
+      { header: tr("report.summary.col.area"), numeric: true },
+      { header: tr("report.summary.col.lineLength"), numeric: true },
+      { header: tr("report.summary.col.flightTime"), numeric: true },
+      { header: spraying ? tr("report.summary.col.sprayMix") : tr("report.summary.col.photos"), numeric: true },
+      ...(withGsd ? [{ header: tr("report.summary.col.gsd"), numeric: true }] : []),
     ];
     return {
       ...base,
-      title: spraying ? "Spraying effort estimator" : base.title,
+      title: spraying ? tr("report.summary.survey.sprayingTitle") : base.title,
       verdict: null,
       summary: spraying
-        ? "Spraying effort estimate only — no route or waypoints are generated."
-        : `${r.camera?.name ?? "Camera"}. ${SURVEY_ESTIMATE_NOTE}`,
+        ? tr("report.summary.survey.sprayingSummary")
+        : `${r.camera?.name ?? tr("report.summary.survey.camera")}. ${SURVEY_ESTIMATE_NOTE}`,
       banners: heights.banners,
       kpis,
       tables: [
         ...(r.blocks.length > 1
           ? [
               table(
-                "Battery blocks",
+                tr("report.summary.survey.batteryBlocks"),
                 blockColumns,
                 r.blocks.map((b) => [
-                  `Battery ${b.index}`,
+                  tr("report.summary.survey.batteryIndex", { index: String(b.index) }),
                   formatArea(b.area_ha * 10_000, units),
                   formatLength(b.line_km * 1000, units),
                   formatDuration(b.minutes * 60),
@@ -613,68 +706,100 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
     const banners =
       r.assessment_complete === false
         ? [
-            `Airspace not assessed: ${issueMessage(r.issues, "not_assessed") ?? "no data pack covers this area, so aerodrome zones were not checked."}`,
+            tr("report.summary.common.airspaceNotAssessed", {
+              reason: issueMessage(r.issues, "not_assessed") ?? tr("report.summary.airspace.noPack"),
+            }),
             ...heights.banners,
           ]
         : heights.banners;
     const gridCounts = r.grid.reduce<Record<string, number>>((acc, c) => ({ ...acc, [c.status]: (acc[c.status] ?? 0) + 1 }), {});
+    const gridText = {
+      free: formatNumber(gridCounts.free ?? 0),
+      limited: formatNumber(gridCounts.limited ?? 0),
+      permission: formatNumber(gridCounts.permission ?? 0),
+      restricted: formatNumber(gridCounts.restricted ?? 0),
+    };
     return {
       ...base,
       summary: r.summary,
       verdict: r.verdict,
       banners,
-      note: r.terrain ? `Terrain from ${formatNumber(r.terrain.samples)} DEM samples; relief ${formatHeight(r.terrain.relief_m, units)}.` : null,
+      note: r.terrain
+        ? tr("report.summary.airspace.terrainNote", {
+            samples: formatNumber(r.terrain.samples),
+            relief: formatHeight(r.terrain.relief_m, units),
+          })
+        : null,
       kpis: [
         {
-          label: "Planned height",
+          label: tr("report.summary.airspace.plannedHeight"),
           value: heightParts(r.altitude_agl_m, units),
           explanation: HEIGHT_REFERENCE_TEXT[reference],
         },
         {
-          label: "Free-flight ceiling",
+          label: tr("report.summary.airspace.ceiling"),
           value: r.permission_required
-            ? plain("Permission required")
+            ? plain(tr("report.summary.airspace.permissionRequired"))
             : r.effective_ceiling_agl_m === null
-              ? plain("Restricted")
+              ? plain(tr("report.summary.airspace.restricted"))
               : heightParts(r.effective_ceiling_agl_m, units),
           tone: r.permission_required ? "warn" : "neutral",
-          toneLabel: r.permission_required ? "Needs permission" : undefined,
-          explanation: `Planned ${formatHeight(r.altitude_agl_m, units)} above ground`,
+          toneLabel: r.permission_required ? tr("report.summary.airspace.needsPermission") : undefined,
+          explanation: tr("report.summary.airspace.planned", { height: formatHeight(r.altitude_agl_m, units) }),
         },
-        { label: "Highest terrain", value: heightParts(r.max_terrain_m, units), explanation: "Above mean sea level" },
-        { label: "Planned top (AMSL)", value: heightParts(r.max_altitude_amsl_m, units), explanation: "Highest terrain + planned height" },
         {
-          label: "Nearest aerodrome",
-          value: plain(nearest ? distanceKm(nearest.distance_km, units) : "None in data"),
+          label: tr("report.summary.airspace.highestTerrain"),
+          value: heightParts(r.max_terrain_m, units),
+          explanation: tr("report.summary.common.aboveMsl"),
+        },
+        {
+          label: tr("report.summary.airspace.plannedTop"),
+          value: heightParts(r.max_altitude_amsl_m, units),
+          explanation: tr("report.summary.airspace.plannedTopNote"),
+        },
+        {
+          label: tr("report.summary.kpi.nearestAerodrome"),
+          value: plain(nearest ? distanceKm(nearest.distance_km, units) : tr("report.summary.common.noneInData")),
           explanation: nearest
-            ? `${nearest.name} (${nearest.ident}) at ${formatBearing(nearest.bearing_deg)}`
-            : "No aerodromes in the data pack",
+            ? tr("report.summary.airspace.aerodromeAt", {
+                name: nearest.name,
+                ident: nearest.ident,
+                bearing: formatBearing(nearest.bearing_deg),
+              })
+            : tr("report.summary.airspace.noAerodromes"),
         },
-        { label: "Zones touched", value: num(r.zones.length) },
+        { label: tr("report.summary.airspace.zonesTouched"), value: num(r.zones.length) },
         {
-          label: "Obstacle conflicts",
+          label: tr("report.summary.kpi.obstacleConflicts"),
           value: num(conflicts.length),
           tone: conflicts.length > 0 ? "danger" : "ok",
-          toneLabel: conflicts.length > 0 ? "Conflicts" : "None",
-          explanation: `${plural(r.obstacles.length, "obstacle")} checked`,
+          toneLabel: conflicts.length > 0 ? tr("report.summary.common.conflicts") : tr("report.summary.common.none"),
+          explanation: tr("report.summary.common.obstaclesChecked", { count: r.obstacles.length }),
         },
         ...(r.grid.length > 0
           ? [
               {
-                label: "Flyability grid",
-                value: num(r.grid.length, "cells"),
-                explanation: `${formatNumber(gridCounts.free ?? 0)} free, ${formatNumber(gridCounts.limited ?? 0)} limited, ${formatNumber(gridCounts.permission ?? 0)} permission, ${formatNumber(gridCounts.restricted ?? 0)} restricted${r.grid_truncated ? " (cut at the cell limit)" : ""}`,
+                label: tr("report.summary.airspace.grid"),
+                value: num(r.grid.length, tr("report.summary.airspace.cells")),
+                explanation: r.grid_truncated
+                  ? tr("report.summary.airspace.gridNoteTruncated", gridText)
+                  : tr("report.summary.airspace.gridNote", gridText),
               },
             ]
           : []),
         ...heights.kpis,
       ],
       tables: [
-        table("Zones touched by the planned flight", ZONE_COLUMNS, zoneRows(r.zones, units)),
-        table("Obstacles (conflicts first)", OBSTACLE_COLUMNS, obstacleRows(r.obstacles, units)),
+        table(tr("report.summary.airspace.zonesTable"), ZONE_COLUMNS, zoneRows(r.zones, units)),
+        table(tr("report.summary.airspace.obstaclesTable"), OBSTACLE_COLUMNS, obstacleRows(r.obstacles, units)),
         table(
-          "Nearest aerodromes",
-          [{ header: "Aerodrome" }, { header: "Type" }, { header: "Distance", numeric: true }, { header: "Bearing", numeric: true }],
+          tr("report.summary.airspace.aerodromesTable"),
+          [
+            { header: tr("report.summary.col.aerodrome") },
+            { header: tr("report.summary.col.type") },
+            { header: tr("report.summary.col.distance"), numeric: true },
+            { header: tr("report.summary.col.bearing"), numeric: true },
+          ],
           r.nearest_aerodromes.map((a) => [`${a.name} (${a.ident})`, a.type.replace(/_/g, " "), distanceKm(a.distance_km, units), formatBearing(a.bearing_deg)]),
         ),
         ...heights.tables,
@@ -691,40 +816,67 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
       ...base,
       verdict: null,
       // The persistent scope label of operational-volume results (never a GRC, ARC or SAIL).
-      summary: r.volume ? `${r.evidence_label ?? "SORA Step 2 / Step 8 evidence — not a GRC, ARC or SAIL"}.` : base.summary,
+      summary: r.volume ? `${r.evidence_label ?? tr("report.summary.groundRisk.evidenceLabel")}.` : base.summary,
       kpis: [
         {
-          label: "Intrinsic ground risk class",
-          value: plain(r.igrc === null ? "Out of scope" : String(r.igrc)),
+          label: tr("report.summary.groundRisk.igrc"),
+          value: plain(r.igrc === null ? tr("report.summary.groundRisk.outOfScope") : String(r.igrc)),
           tone: r.igrc === null ? "danger" : r.igrc >= 7 ? "danger" : r.igrc >= 5 ? "warn" : "ok",
-          toneLabel: r.igrc === null ? "Beyond the table" : r.small_uas_rule ? "Small-UAS rule" : `Column ${r.column}`,
-          explanation: r.in_scope ? `Band: ${r.density_band}` : "Outside the scope of the lookup table",
+          toneLabel:
+            r.igrc === null
+              ? tr("report.summary.groundRisk.beyondTable")
+              : r.small_uas_rule
+                ? tr("report.summary.groundRisk.smallUas")
+                : tr("report.summary.groundRisk.column", { column: r.column }),
+          explanation: r.in_scope
+            ? tr("report.summary.groundRisk.band", { band: r.density_band })
+            : tr("report.summary.groundRisk.outsideTable"),
         },
         {
-          label: `Density (${p95 ? "95th pct." : "max"})`,
-          value: num(p95 ? r.p95_density_per_km2 : r.max_density_per_km2, "people/km²", 0),
-          explanation: `Mean ${formatNumber(r.mean_density_per_km2, { decimals: 0 })} /km²`,
+          label: p95 ? tr("report.summary.groundRisk.densityP95") : tr("report.summary.groundRisk.densityMax"),
+          value: num(p95 ? r.p95_density_per_km2 : r.max_density_per_km2, tr("report.summary.common.peoplePerKm2"), 0),
+          explanation: tr("report.summary.groundRisk.mean", { density: formatNumber(r.mean_density_per_km2, { decimals: 0 }) }),
         },
-        { label: "People in footprint", value: num(r.population_in_footprint, "", 0), explanation: "Modelled population" },
         {
-          label: "Footprint",
+          label: tr("report.summary.groundRisk.people"),
+          value: num(r.population_in_footprint, "", 0),
+          explanation: tr("report.summary.groundRisk.modelled"),
+        },
+        {
+          label: tr("report.summary.groundRisk.footprint"),
           value: areaParts(r.footprint_area_km2 * 1_000_000, units),
           explanation: r.volume
-            ? `FG + CV + GRB: ${formatLength(r.volume.s_cv_m + r.volume.grb_m, units)} around the flight geography`
-            : `Buffer ${formatLength(r.buffer_m, units)}`,
+            ? tr("report.summary.groundRisk.volumeFootprint", { length: formatLength(r.volume.s_cv_m + r.volume.grb_m, units) })
+            : tr("report.summary.groundRisk.buffer", { length: formatLength(r.buffer_m, units) }),
         },
-        { label: p95 ? "Max density" : "95th percentile density", value: num(p95 ? r.max_density_per_km2 : r.p95_density_per_km2, "people/km²", 0) },
+        {
+          label: p95 ? tr("report.summary.groundRisk.maxDensity") : tr("report.summary.groundRisk.p95Density"),
+          value: num(p95 ? r.max_density_per_km2 : r.p95_density_per_km2, tr("report.summary.common.peoplePerKm2"), 0),
+        },
         // SORA 2.5 operational volume (Step 2 / Step 8 evidence), when the analysis built one.
         ...(r.volume
           ? [
-              { label: "Contingency volume", value: lengthParts(r.volume.s_cv_m, units), explanation: `Ceiling ${formatHeight(r.volume.h_cv_m, units)} AGL` },
-              { label: "Ground risk buffer", value: lengthParts(r.volume.grb_m, units), explanation: GRB_RULE_LABEL[r.volume.grb_rule] },
               {
-                label: "Adjacent area density",
-                value: r.adjacent_mean_density_per_km2 == null ? plain("Not computed") : num(r.adjacent_mean_density_per_km2, "people/km²", 0),
-                explanation: `Average out to ${formatLength(r.volume.adjacent_outer_km * 1000, units)}`,
+                label: tr("report.summary.groundRisk.contingency"),
+                value: lengthParts(r.volume.s_cv_m, units),
+                explanation: tr("report.summary.groundRisk.contingencyCeiling", { height: formatHeight(r.volume.h_cv_m, units) }),
               },
-              { label: "Assemblies within 1 km", value: num((r.assemblies ?? []).length) },
+              {
+                label: tr("report.summary.groundRisk.grb"),
+                value: lengthParts(r.volume.grb_m, units),
+                explanation: GRB_RULE_LABEL[r.volume.grb_rule],
+              },
+              {
+                label: tr("report.summary.groundRisk.adjacent"),
+                value:
+                  r.adjacent_mean_density_per_km2 == null
+                    ? plain(tr("report.summary.groundRisk.notComputed"))
+                    : num(r.adjacent_mean_density_per_km2, tr("report.summary.common.peoplePerKm2"), 0),
+                explanation: tr("report.summary.groundRisk.adjacentNote", {
+                  length: formatLength(r.volume.adjacent_outer_km * 1000, units),
+                }),
+              },
+              { label: tr("report.summary.groundRisk.assemblies"), value: num((r.assemblies ?? []).length) },
             ]
           : []),
       ],
@@ -732,20 +884,60 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
         ...(r.volume
           ? [
               table(
-                "Operational volume terms (SORA 2.5)",
-                [{ header: "Term" }, { header: "Value", numeric: true }, { header: "Formula (SI)" }],
+                tr("report.summary.groundRisk.volumeTable"),
+                [
+                  { header: tr("report.summary.col.term") },
+                  { header: tr("report.summary.col.value"), numeric: true },
+                  { header: tr("report.summary.col.formula") },
+                ],
                 r.volume.terms.map((term) => [`${term.name} · ${term.label}`, formatLength(term.value_m, units), term.formula]),
               ),
               table(
-                "Outdoor assemblies within 1 km",
-                [{ header: "Assembly" }, { header: "Size" }, { header: "Distance", numeric: true }],
-                (r.assemblies ?? []).map((a) => [a.name, a.band_label, a.distance_m <= 0 ? "Inside" : formatLength(a.distance_m, units)]),
+                tr("report.summary.groundRisk.assembliesTable"),
+                [
+                  { header: tr("report.summary.col.assembly") },
+                  { header: tr("report.summary.col.size") },
+                  { header: tr("report.summary.col.distance"), numeric: true },
+                ],
+                (r.assemblies ?? []).map((a) => [
+                  a.name,
+                  a.band_label,
+                  a.distance_m <= 0 ? tr("report.summary.common.inside") : formatLength(a.distance_m, units),
+                ]),
+              ),
+              table(
+                tr("report.summary.groundRisk.landingTable"),
+                [
+                  { header: tr("report.summary.col.number"), numeric: true },
+                  { header: tr("report.summary.col.location") },
+                  { header: tr("report.summary.col.score"), numeric: true },
+                  { header: tr("report.summary.col.slope"), numeric: true },
+                  { header: tr("report.summary.col.landCover") },
+                  { header: tr("report.summary.col.density"), numeric: true },
+                ],
+                (r.landing?.candidates ?? []).map((c) => [
+                  String(c.rank),
+                  formatCoord(c.lon, c.lat),
+                  formatNumber(c.score, { maximumFractionDigits: 1 }),
+                  c.slope_deg === null ? "—" : `${formatNumber(c.slope_deg, { maximumFractionDigits: 1 })}°`,
+                  c.land_cover === null
+                    ? tr("report.summary.groundRisk.unknown")
+                    : c.land_cover_tag
+                      ? LAND_COVER_LABEL[c.land_cover]
+                      : tr("report.summary.groundRisk.notMapped"),
+                  formatNumber(c.density_per_km2, { decimals: 0 }),
+                ]),
               ),
             ]
           : []),
         table(
-          "Hotspots",
-          [{ header: "Cell" }, { header: "Location" }, { header: "Density (people/km²)", numeric: true }, { header: "Band" }],
+          tr("report.summary.groundRisk.hotspots"),
+          [
+            { header: tr("report.summary.col.cell") },
+            { header: tr("report.summary.col.location") },
+            { header: tr("report.summary.col.density"), numeric: true },
+            { header: tr("report.summary.col.band") },
+          ],
           r.density_grid
             ? r.density_grid.hotspots.map((h) => [h.id, formatCoord(h.lon, h.lat), formatNumber(h.density_per_km2, { decimals: 0 }), h.band])
             : r.hotspots.map((h) => [h.h3, formatCoord(h.lon, h.lat), formatNumber(h.density_per_km2, { decimals: 0 }), h.band]),
@@ -763,14 +955,28 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
       ...base,
       verdict: null,
       kpis: [
-        { label: "Candidate sites", value: num(r.candidates.length) },
-        { label: "Best score", value: top ? plain(formatNumber(top.score, { maximumFractionDigits: 1 }), "/ 100") : plain(EMPTY) },
-        { label: "Cells evaluated", value: num(r.cells_evaluated), explanation: `${formatNumber(r.cells_excluded)} excluded (water, red zones, steep slopes)` },
+        { label: tr("report.summary.siting.candidates"), value: num(r.candidates.length) },
+        {
+          label: tr("report.summary.siting.bestScore"),
+          value: top ? plain(formatNumber(top.score, { maximumFractionDigits: 1 }), "/ 100") : plain(EMPTY),
+        },
+        {
+          label: tr("report.summary.siting.cellsEvaluated"),
+          value: num(r.cells_evaluated),
+          explanation: tr("report.summary.siting.excluded", { count: formatNumber(r.cells_excluded) }),
+        },
       ],
       tables: [
         table(
-          "Ranked vertiport candidates",
-          [{ header: "Rank", numeric: true }, { header: "Score", numeric: true }, { header: "Location" }, { header: "Zone" }, { header: "Slope", numeric: true }, { header: "Nearest POI" }],
+          tr("report.summary.siting.table"),
+          [
+            { header: tr("report.summary.col.rank"), numeric: true },
+            { header: tr("report.summary.col.score"), numeric: true },
+            { header: tr("report.summary.col.location") },
+            { header: tr("report.summary.col.zone") },
+            { header: tr("report.summary.col.slope"), numeric: true },
+            { header: tr("report.summary.col.nearestPoi") },
+          ],
           r.candidates.map((c) => [
             String(c.rank),
             formatNumber(c.score, { maximumFractionDigits: 1 }),
@@ -792,50 +998,64 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
     // The corridor's cruise is above the highest ground (agl) or a fixed level (amsl): its height
     // fields are read like an airspace "above ground" plan, never like an above-take-off one.
     const heights = heightDetails(r, amsl ? "amsl" : "agl", r.issues, units);
-    const origin = typeof info.params.origin_name === "string" && info.params.origin_name ? info.params.origin_name : "Origin";
+    const origin =
+      typeof info.params.origin_name === "string" && info.params.origin_name ? info.params.origin_name : tr("report.summary.corridor.origin");
     const destination =
-      typeof info.params.destination_name === "string" && info.params.destination_name ? info.params.destination_name : "destination";
+      typeof info.params.destination_name === "string" && info.params.destination_name
+        ? info.params.destination_name
+        : tr("report.summary.corridor.destination");
     return {
       ...base,
       verdict: null,
-      summary: `${origin} → ${destination}: planning-level corridor evidence, not a route approval.`,
+      summary: tr("report.summary.corridor.summary", { origin, destination }),
       banners: heights.banners,
       kpis: [
-        { label: "Route length", value: lengthParts(r.length_km * 1000, units), explanation: `Straight line ${formatLength(r.straight_km * 1000, units)}` },
         {
-          label: "Detour",
+          label: tr("report.summary.corridor.routeLength"),
+          value: lengthParts(r.length_km * 1000, units),
+          explanation: tr("report.summary.corridor.straightLine", { length: formatLength(r.straight_km * 1000, units) }),
+        },
+        {
+          label: tr("report.summary.corridor.detour"),
           value: plain(formatNumber(r.detour_pct, { maximumFractionDigits: 1 }), "%"),
           tone: r.detour_pct > 30 ? "warn" : "neutral",
-          toneLabel: r.detour_pct > 30 ? "Long detour" : undefined,
+          toneLabel: r.detour_pct > 30 ? tr("report.summary.corridor.longDetour") : undefined,
         },
-        { label: "Flight time", value: plain(formatDuration(r.flight_time_min * 60)) },
-        { label: "Energy", value: num(r.energy_kwh, "kWh", 1) },
+        { label: tr("report.summary.kpi.flightTime"), value: plain(formatDuration(r.flight_time_min * 60)) },
+        { label: tr("report.summary.corridor.energy"), value: num(r.energy_kwh, "kWh", 1) },
         {
-          label: "Required cruise (AMSL)",
+          label: tr("report.summary.corridor.requiredCruise"),
           value: heightParts(r.required_cruise_amsl_m, units),
           explanation: amsl
-            ? `The ${formatHeight(r.cruise_altitude_amsl_m ?? null, units)} level flown`
-            : `${formatHeight(r.cruise_altitude_agl_m, units)} above the highest ground`,
+            ? tr("report.summary.corridor.levelFlown", { height: formatHeight(r.cruise_altitude_amsl_m ?? null, units) })
+            : tr("report.summary.corridor.aboveHighest", { height: formatHeight(r.cruise_altitude_agl_m, units) }),
         },
-        { label: "Highest terrain along the corridor", value: heightParts(r.max_terrain_m, units), explanation: "Above mean sea level" },
         {
-          label: "People exposed to noise",
+          label: tr("report.summary.corridor.highestTerrain"),
+          value: heightParts(r.max_terrain_m, units),
+          explanation: tr("report.summary.common.aboveMsl"),
+        },
+        {
+          label: tr("report.summary.corridor.noise"),
           value: num(r.noise.exposed_population, "", 0),
-          explanation: `≥ ${formatNumber(r.noise.threshold_db)} dB within ${formatLength(r.noise.footprint_half_width_m, units)} of the route`,
+          explanation: tr("report.summary.corridor.noiseNote", {
+            db: formatNumber(r.noise.threshold_db),
+            length: formatLength(r.noise.footprint_half_width_m, units),
+          }),
         },
-        { label: "Zones crossed", value: num(r.zones.length) },
+        { label: tr("report.summary.kpi.zonesCrossed"), value: num(r.zones.length) },
         {
-          label: "Obstacle conflicts",
+          label: tr("report.summary.kpi.obstacleConflicts"),
           value: num(r.obstacles.filter((o) => o.conflict).length),
           tone: r.obstacles.some((o) => o.conflict) ? "danger" : "ok",
-          toneLabel: r.obstacles.some((o) => o.conflict) ? "Conflicts" : "None",
-          explanation: `${plural(r.obstacles.length, "obstacle")} near the corridor`,
+          toneLabel: r.obstacles.some((o) => o.conflict) ? tr("report.summary.common.conflicts") : tr("report.summary.common.none"),
+          explanation: tr("report.summary.common.obstaclesNear", { count: r.obstacles.length }),
         },
         ...heights.kpis,
       ],
       tables: [
-        table("Zones crossed", ZONE_COLUMNS, zoneRows(r.zones, units)),
-        table("Obstacles (conflicts first)", OBSTACLE_COLUMNS, obstacleRows(r.obstacles, units)),
+        table(tr("report.summary.kpi.zonesCrossed"), ZONE_COLUMNS, zoneRows(r.zones, units)),
+        table(tr("report.summary.airspace.obstaclesTable"), OBSTACLE_COLUMNS, obstacleRows(r.obstacles, units)),
         ...heights.tables,
       ].filter((t) => t.total > 0),
       issues: r.issues,
@@ -852,26 +1072,54 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
       verdict: r.verdict,
       summary:
         (conflicts === 0 && violations === 0
-          ? `No conflicts or limit violations across ${formatNumber(r.frames_checked)} frames.`
-          : `${plural(conflicts, "conflict")} and ${plural(violations, "violation")}.`) +
-        (r.events_truncated ? " More events exist than are listed (event limit reached)." : ""),
+          ? tr("report.summary.show.noConflicts", { frames: formatNumber(r.frames_checked) })
+          : tr("report.summary.show.conflictsAndViolations", { conflicts, violations })) +
+        (r.events_truncated ? ` ${tr("report.summary.show.eventsTruncated")}` : ""),
       kpis: [
-        { label: "Drones", value: num(r.drone_count), explanation: `${formatClock(r.duration_s)} long` },
         {
-          label: "Minimum separation",
-          value: lengthParts(r.min_separation_m, units, { maximumFractionDigits: 2 }),
-          explanation: r.min_separation_pair ? `${r.min_separation_pair.join(" – ")} at ${formatClock(r.min_separation_at_s)}` : undefined,
+          label: tr("report.summary.show.drones"),
+          value: num(r.drone_count),
+          explanation: tr("report.summary.show.durationLong", { duration: formatClock(r.duration_s) }),
         },
-        { label: "Conflicts", value: num(conflicts), tone: conflicts > 0 ? "danger" : "ok", toneLabel: conflicts > 0 ? "Too close" : "None" },
-        { label: "Limit violations", value: num(violations), tone: violations > 0 ? "danger" : "ok", toneLabel: violations > 0 ? "Check table" : "None" },
-        { label: "Checked at", value: plain(formatNumber(r.sample_rate_hz), "Hz"), explanation: `${r.backend === "cpp" ? "C++" : "Python"} kernel` },
+        {
+          label: tr("report.summary.show.minSeparation"),
+          value: lengthParts(r.min_separation_m, units, { maximumFractionDigits: 2 }),
+          explanation: r.min_separation_pair
+            ? tr("report.summary.show.pairAt", {
+                pair: r.min_separation_pair.join(" – "),
+                time: formatClock(r.min_separation_at_s),
+              })
+            : undefined,
+        },
+        {
+          label: tr("report.summary.kpi.conflicts"),
+          value: num(conflicts),
+          tone: conflicts > 0 ? "danger" : "ok",
+          toneLabel: conflicts > 0 ? tr("report.summary.show.tooClose") : tr("report.summary.common.none"),
+        },
+        {
+          label: tr("report.summary.show.limitViolations"),
+          value: num(violations),
+          tone: violations > 0 ? "danger" : "ok",
+          toneLabel: violations > 0 ? tr("report.summary.show.checkTable") : tr("report.summary.common.none"),
+        },
+        {
+          label: tr("report.summary.show.checkedAt"),
+          value: plain(formatNumber(r.sample_rate_hz), "Hz"),
+          explanation: tr("report.summary.show.kernel", { backend: r.backend }),
+        },
         ...showSiteKpis(r, info.params.endurance_s, units),
       ],
       note: describeShowOrigin(r, units),
       tables: [
         table(
-          "Separation conflicts",
-          [{ header: "Time", numeric: true }, { header: "Drones" }, { header: "Closest", numeric: true }, { header: "Window", numeric: true }],
+          tr("report.summary.show.separationConflicts"),
+          [
+            { header: tr("report.summary.col.time"), numeric: true },
+            { header: tr("report.summary.col.drones") },
+            { header: tr("report.summary.col.closest"), numeric: true },
+            { header: tr("report.summary.col.window"), numeric: true },
+          ],
           r.conflicts.map((c) => [
             formatClock(c.t_min_s),
             `${c.drone_a} – ${c.drone_b}`,
@@ -880,8 +1128,14 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
           ]),
         ),
         table(
-          "Dynamic and site violations",
-          [{ header: "From", numeric: true }, { header: "Drone" }, { header: "Check" }, { header: "Peak", numeric: true }, { header: "Limit", numeric: true }],
+          tr("report.summary.show.violations"),
+          [
+            { header: tr("report.summary.col.from"), numeric: true },
+            { header: tr("report.summary.col.drone") },
+            { header: tr("report.summary.col.check") },
+            { header: tr("report.summary.col.peak"), numeric: true },
+            { header: tr("report.summary.col.limit"), numeric: true },
+          ],
           r.violations.map((v) => {
             const isSpeed = v.kind === "speed_h" || v.kind === "climb" || v.kind === "descent" || v.kind === "low_altitude_motion";
             const fmt = (x: number) =>
@@ -896,10 +1150,16 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
           }),
         ),
         table(
-          `Pads closer than ${formatLength(r.pads?.limit_m ?? null, units, { maximumFractionDigits: 2 })}${r.pads?.conflicts_truncated ? " (more exist)" : ""}`,
-          [{ header: "When" }, { header: "Drones" }, { header: "Apart", numeric: true }],
+          r.pads?.conflicts_truncated
+            ? tr("report.summary.show.padsCloserMore", { limit: formatLength(r.pads?.limit_m ?? null, units, { maximumFractionDigits: 2 }) })
+            : tr("report.summary.show.padsCloser", { limit: formatLength(r.pads?.limit_m ?? null, units, { maximumFractionDigits: 2 }) }),
+          [
+            { header: tr("report.summary.col.when") },
+            { header: tr("report.summary.col.drones") },
+            { header: tr("report.summary.col.apart"), numeric: true },
+          ],
           (r.pads?.conflicts ?? []).map((c) => [
-            c.phase === "takeoff" ? "Take-off" : "Landing",
+            c.phase === "takeoff" ? tr("report.summary.show.takeoff") : tr("report.summary.show.landing"),
             `${c.drone_a} – ${c.drone_b}`,
             formatLength(c.distance_m, units, { maximumFractionDigits: 2 }),
           ]),
@@ -920,54 +1180,73 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
     const banners: string[] = [];
     if (r.assessment_complete === false) {
       banners.push(
-        `Airspace not assessed: ${issueMessage(r.issues, "not_assessed") ?? "no data pack covers this flight, so aerodrome zones were not checked. Treat the flight as unverified there."}`,
+        tr("report.summary.common.airspaceNotAssessed", {
+          reason: issueMessage(r.issues, "not_assessed") ?? tr("report.summary.audit.noPack"),
+        }),
       );
     }
-    if (!heightsAssessed) banners.push("Heights not assessed: the track has no altitudes, so the height limit was not checked.");
+    if (!heightsAssessed) {
+      banners.push(tr("report.summary.common.heightsNotAssessed", { reason: tr("report.summary.audit.noAltitudes") }));
+    }
     const flight = r.flight;
     const isTrack = flight.source === "track";
-    const flightName = flight.file_name ?? flight.report_id ?? flight.track_name ?? (isTrack ? "Position track" : "FlightMD flight");
+    const flightName =
+      flight.file_name ??
+      flight.report_id ??
+      flight.track_name ??
+      (isTrack ? tr("report.summary.audit.positionTrack") : tr("report.summary.audit.flightMdFlight"));
     const areaExits = r.area_exits ?? null;
     const farSegments = r.distance_exceedances ?? null;
     const farLimit = r.max_distance_from_home_m ?? null;
     const extraKpis: ReportKpi[] = [];
     if (typeof r.duration_s === "number") {
       extraKpis.push({
-        label: "Flight time",
+        label: tr("report.summary.kpi.flightTime"),
         value: plain(formatDuration(r.duration_s)),
         explanation: !heightsAssessed
           ? undefined
           : typeof r.time_above_limit_s === "number" && r.time_above_limit_s > 0
-            ? `${formatDuration(r.time_above_limit_s)} above the height limit`
-            : "Never above the height limit",
+            ? tr("report.summary.audit.aboveHeightLimit", { duration: formatDuration(r.time_above_limit_s) })
+            : tr("report.summary.audit.neverAbove"),
       });
     }
     if (typeof r.max_home_distance_m === "number") {
       extraKpis.push({
-        label: "Farthest from take-off",
+        label: tr("report.summary.audit.farthest"),
         value: lengthParts(r.max_home_distance_m, units),
         tone: farLimit === null ? "neutral" : farSegments && farSegments.length > 0 ? "danger" : "ok",
-        toneLabel: farLimit === null ? undefined : farSegments && farSegments.length > 0 ? "Beyond the distance" : "Within the distance",
-        explanation: farLimit === null ? undefined : `Limit ${formatLength(farLimit, units)}`,
+        toneLabel:
+          farLimit === null
+            ? undefined
+            : farSegments && farSegments.length > 0
+              ? tr("report.summary.audit.beyondDistance")
+              : tr("report.summary.audit.withinDistance"),
+        explanation: farLimit === null ? undefined : tr("report.summary.common.limit", { limit: formatLength(farLimit, units) }),
       });
     }
     if (areaExits !== null) {
       extraKpis.push({
-        label: "Outside the training area",
+        label: tr("report.summary.audit.outsideArea"),
         value: plain(typeof r.time_outside_area_s === "number" ? formatDuration(r.time_outside_area_s) : formatNumber(areaExits.length)),
         tone: areaExits.length > 0 ? "danger" : "ok",
-        toneLabel: areaExits.length > 0 ? `Left it ${plural(areaExits.length, "time")}` : "Stayed inside",
+        toneLabel:
+          areaExits.length > 0
+            ? tr("report.summary.audit.leftIt", { count: areaExits.length })
+            : tr("report.summary.audit.stayedInside"),
         explanation: r.training_box_name ?? undefined,
       });
     }
     return {
       ...base,
       verdict: r.verdict,
-      summary: !heightsAssessed
-        ? "Heights not assessed: the track has no altitudes."
-        : over > 0
-          ? `${plural(over, "segment")} above the limit; highest ${formatHeight(r.max_agl_m, units)} above ground.`
-          : describeWithinLimit(limits, r.max_agl_m, units),
+      summary: [
+        !heightsAssessed
+          ? tr("report.summary.audit.noAltitudesSummary")
+          : over > 0
+            ? tr("report.summary.audit.segmentsAbove", { count: over, height: formatHeight(r.max_agl_m, units) })
+            : describeWithinLimit(limits, r.max_agl_m, units),
+        ...describeOtherChecks(r),
+      ].join(" "),
       banners,
       note: [
         [flightName, isTrack && flight.track_format ? TRACK_FORMAT_LABEL[flight.track_format] : null, flight.log_start_utc ? formatDate(flight.log_start_utc, { withTime: true }) : null]
@@ -975,45 +1254,60 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
           .join(" · "),
         heightsAssessed
           ? ALTITUDE_REFERENCE_TEXT[r.altitude_reference] ?? null
-          : "The track is 2D (no altitudes): only positions, distances and times were audited.",
+          : tr("report.summary.audit.track2d"),
       ]
         .filter(Boolean)
         .join(". "),
       kpis: [
         heightsAssessed
           ? {
-              label: "Max height above ground",
+              label: tr("report.summary.audit.maxAgl"),
               value: heightParts(r.max_agl_m, units),
               tone: over > 0 ? "danger" : "ok",
-              toneLabel: over > 0 ? "Above the limit" : "Within the limit",
+              toneLabel: over > 0 ? tr("report.summary.audit.aboveTheLimit") : tr("report.summary.audit.withinTheLimit"),
               explanation: describeLimit(limits, units),
             }
           : {
-              label: "Max height above ground",
-              value: plain("Not recorded"),
+              label: tr("report.summary.audit.maxAgl"),
+              value: plain(tr("report.summary.audit.notRecorded")),
               tone: "warn",
-              toneLabel: "Not assessed",
-              explanation: "The track has no altitudes, so the height limit was not checked.",
+              toneLabel: tr("report.summary.common.notAssessed"),
+              explanation: tr("report.summary.audit.noAltitudesNote"),
             },
-        ...(heightsAssessed ? [{ label: "Max height above take-off", value: heightParts(r.max_height_above_takeoff_m, units) }] : []),
-        { label: "Distance flown", value: lengthParts(r.distance_m, units), explanation: `${formatNumber(r.flight.points)} GPS points` },
+        ...(heightsAssessed
+          ? [{ label: tr("report.summary.audit.maxAboveTakeoff"), value: heightParts(r.max_height_above_takeoff_m, units) }]
+          : []),
+        {
+          label: tr("report.summary.audit.distanceFlown"),
+          value: lengthParts(r.distance_m, units),
+          explanation: tr("report.summary.audit.gpsPoints", { count: formatNumber(r.flight.points) }),
+        },
         ...extraKpis,
         {
-          label: "Nearest aerodrome",
-          value: plain(r.nearest_aerodrome ? distanceKm(r.min_aerodrome_distance_km, units) : "None in data"),
+          label: tr("report.summary.kpi.nearestAerodrome"),
+          value: plain(r.nearest_aerodrome ? distanceKm(r.min_aerodrome_distance_km, units) : tr("report.summary.common.noneInData")),
           explanation: r.nearest_aerodrome ? `${r.nearest_aerodrome.name} (${r.nearest_aerodrome.ident})` : undefined,
         },
         {
-          label: "People overflown",
-          value: r.overflown_population === null ? plain("No data") : num(r.overflown_population, "", 0),
-          explanation: r.max_density_per_km2 ? `Max ${formatNumber(r.max_density_per_km2, { maximumFractionDigits: 0 })} people/km²` : undefined,
+          label: tr("report.summary.audit.peopleOverflown"),
+          value: r.overflown_population === null ? plain(tr("report.summary.audit.noData")) : num(r.overflown_population, "", 0),
+          explanation: r.max_density_per_km2
+            ? tr("report.summary.audit.maxDensity", { density: formatNumber(r.max_density_per_km2, { maximumFractionDigits: 0 }) })
+            : undefined,
         },
-        { label: "Zones crossed", value: num(r.zones.length) },
+        { label: tr("report.summary.kpi.zonesCrossed"), value: num(r.zones.length) },
       ],
       tables: [
         table(
-          "Ceiling exceedances",
-          [{ header: "From", numeric: true }, { header: "To", numeric: true }, { header: "Length", numeric: true }, { header: "Max AGL", numeric: true }, { header: "Limit", numeric: true }, { header: "Reason" }],
+          tr("report.summary.audit.exceedances"),
+          [
+            { header: tr("report.summary.col.from"), numeric: true },
+            { header: tr("report.summary.col.to"), numeric: true },
+            { header: tr("report.summary.col.length"), numeric: true },
+            { header: tr("report.summary.col.maxAgl"), numeric: true },
+            { header: tr("report.summary.col.limit"), numeric: true },
+            { header: tr("report.summary.col.reason") },
+          ],
           r.exceedances.map((e) => [
             formatLength(e.start_distance_m, units, { maximumFractionDigits: 1 }),
             formatLength(e.end_distance_m, units, { maximumFractionDigits: 1 }),
@@ -1024,16 +1318,16 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
           ]),
         ),
         table(
-          `Segments outside ${r.training_box_name ?? "the training area"}`,
-          auditSegmentColumns("Farthest outside"),
+          tr("report.summary.audit.segmentsOutside", { area: r.training_box_name ?? tr("report.summary.audit.trainingArea") }),
+          auditSegmentColumns(tr("report.summary.col.farthestOutside")),
           auditSegmentRows(areaExits ?? [], units),
         ),
         table(
-          `Beyond ${formatLength(farLimit, units)} from take-off`,
-          auditSegmentColumns("Farthest"),
+          tr("report.summary.audit.beyondFromTakeoff", { distance: formatLength(farLimit, units) }),
+          auditSegmentColumns(tr("report.summary.col.farthest")),
           auditSegmentRows(farSegments ?? [], units),
         ),
-        table("Zones crossed", ZONE_COLUMNS, zoneRows(r.zones, units)),
+        table(tr("report.summary.kpi.zonesCrossed"), ZONE_COLUMNS, zoneRows(r.zones, units)),
       ].filter((t) => t.total > 0),
       issues: r.issues,
       disclaimer: r.disclaimer,
@@ -1047,53 +1341,100 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
     const pct = (v: number | null | undefined) => num(v, "%", 1);
     const mhz = radio ? (radio.frequency_mhz >= 1000 ? `${formatNumber(radio.frequency_mhz / 1000, { maximumFractionDigits: 3 })} GHz` : `${formatNumber(radio.frequency_mhz)} MHz`) : "";
     const kpis: ReportKpi[] = [
-      { label: "Area in visual line of sight", value: pct(r.combined_visible_pct), explanation: `Aircraft ${formatHeight(r.target_height_agl_m, units)} above ground` },
+      {
+        label: tr("report.summary.lineOfSight.visual"),
+        value: pct(r.combined_visible_pct),
+        explanation: tr("report.summary.lineOfSight.aircraftAbove", { height: formatHeight(r.target_height_agl_m, units) }),
+      },
     ];
-    if (r.radio_los_pct !== null) kpis.push({ label: "Area in radio line of sight", value: pct(r.radio_los_pct), explanation: radio ? `From ${radio.station_name}` : undefined });
+    if (r.radio_los_pct !== null) {
+      kpis.push({
+        label: tr("report.summary.lineOfSight.radio"),
+        value: pct(r.radio_los_pct),
+        explanation: radio ? tr("report.summary.lineOfSight.fromStation", { station: radio.station_name }) : undefined,
+      });
+    }
     if (radio) {
       const tone = radio.worst_clearance_pct === null ? "neutral" : radio.paths_blocked > 0 ? "danger" : radio.paths_below_threshold > 0 ? "warn" : "ok";
+      const threshold = formatNumber(radio.clearance_threshold_pct);
       kpis.push({
-        label: "Worst Fresnel clearance",
+        label: tr("report.summary.lineOfSight.fresnel"),
         value: pct(radio.worst_clearance_pct),
         tone,
-        toneLabel: tone === "danger" ? "Line of sight cut" : tone === "warn" ? `Below ${formatNumber(radio.clearance_threshold_pct)}%` : tone === "ok" ? `At least ${formatNumber(radio.clearance_threshold_pct)}%` : undefined,
-        explanation: `First Fresnel zone at ${mhz}`,
+        toneLabel:
+          tone === "danger"
+            ? tr("report.summary.lineOfSight.cut")
+            : tone === "warn"
+              ? tr("report.summary.lineOfSight.belowPct", { pct: threshold })
+              : tone === "ok"
+                ? tr("report.summary.lineOfSight.atLeastPct", { pct: threshold })
+                : undefined,
+        explanation: tr("report.summary.lineOfSight.fresnelNote", { frequency: mhz }),
       });
-      if (radio.max_fspl_db !== null) kpis.push({ label: "Free-space path loss", value: num(radio.max_fspl_db, "dB", 1), explanation: "Longest path; geometry only, not a link budget" });
+      if (radio.max_fspl_db !== null) {
+        kpis.push({
+          label: tr("report.summary.lineOfSight.pathLoss"),
+          value: num(radio.max_fspl_db, "dB", 1),
+          explanation: tr("report.summary.lineOfSight.pathLossNote"),
+        });
+      }
     }
     kpis.push(
       {
-        label: "Largest hidden patch",
-        value: r.largest_hidden_patch ? areaParts(r.largest_hidden_patch.area_m2, units) : plain("None"),
-        explanation: "Hidden from every pilot and observer",
+        label: tr("report.summary.lineOfSight.hiddenPatch"),
+        value: r.largest_hidden_patch ? areaParts(r.largest_hidden_patch.area_m2, units) : plain(tr("report.summary.common.none")),
+        explanation: tr("report.summary.lineOfSight.hiddenNote"),
       },
-      { label: "VLOS guidance distance", value: lengthParts(r.vlos_guidance.guidance_m, units), explanation: "Non-regulatory guidance" },
+      {
+        label: tr("report.summary.lineOfSight.vlosGuidance"),
+        value: lengthParts(r.vlos_guidance.guidance_m, units),
+        explanation: tr("report.summary.lineOfSight.nonRegulatory"),
+      },
     );
     return {
       ...base,
       verdict: null,
-      summary: "Geometric evidence from the data-pack surface model — not a VLOS approval, link budget or coverage prediction.",
+      summary: tr("report.summary.lineOfSight.summary"),
       kpis,
       tables: [
         table(
-          "Pilot, observers and ground station",
-          [{ header: "Name" }, { header: "Role" }, { header: "Sees of the area", numeric: true }, { header: "Height above ground", numeric: true }, { header: "Position" }],
+          tr("report.summary.lineOfSight.observersTable"),
+          [
+            { header: tr("report.summary.col.name") },
+            { header: tr("report.summary.col.role") },
+            { header: tr("report.summary.col.seesOfArea"), numeric: true },
+            { header: tr("report.summary.col.heightAboveGround"), numeric: true },
+            { header: tr("report.summary.col.position") },
+          ],
           r.observers.map((o) => [
-            o.name + (o.assumed ? " (assumed)" : ""),
-            o.role === "gcs" ? "Ground station" : o.role === "observer" ? "Visual observer" : "Remote pilot",
+            o.assumed ? tr("report.summary.lineOfSight.assumed", { name: o.name }) : o.name,
+            o.role === "gcs"
+              ? tr("report.summary.lineOfSight.groundStation")
+              : o.role === "observer"
+                ? tr("report.summary.lineOfSight.visualObserver")
+                : tr("report.summary.lineOfSight.remotePilot"),
             pct(o.visible_pct).text,
             formatHeight(o.height_agl_m, units),
             formatCoord(o.lon, o.lat),
           ]),
         ),
         table(
-          "Radio paths",
-          [{ header: "To" }, { header: "Distance", numeric: true }, { header: "Worst clearance", numeric: true }, { header: "Free-space loss", numeric: true }],
+          tr("report.summary.lineOfSight.radioPaths"),
+          [
+            { header: tr("report.summary.col.to") },
+            { header: tr("report.summary.col.distance"), numeric: true },
+            { header: tr("report.summary.col.worstClearance"), numeric: true },
+            { header: tr("report.summary.col.freeSpaceLoss"), numeric: true },
+          ],
           (radio?.paths ?? []).map((p) => [p.to_name, formatLength(p.distance_m, units), pct(p.worst_clearance_pct).text, `${formatNumber(p.fspl_db, { decimals: 1 })} dB`]),
         ),
         table(
-          "Hidden stretches of the route",
-          [{ header: "From", numeric: true }, { header: "To", numeric: true }, { header: "Length", numeric: true }],
+          tr("report.summary.lineOfSight.hiddenStretches"),
+          [
+            { header: tr("report.summary.col.from"), numeric: true },
+            { header: tr("report.summary.col.to"), numeric: true },
+            { header: tr("report.summary.col.length"), numeric: true },
+          ],
           (r.route?.hidden_segments ?? []).map((s) => [formatLength(s.start_m, units), formatLength(s.end_m, units), formatLength(s.length_m, units)]),
         ),
       ].filter((t) => t.total > 0),
@@ -1106,45 +1447,79 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
     // Same names as the environment results in the workspace (components/modules/environment).
     const r = info.result;
     const zone = r.utc_offset_label;
-    const at = (e: SunEvent | null) => plain(e ? localWithDay(e.local, e.day_offset) : "None", e ? zone : "");
-    const polar = r.sun.polar_day ? "Polar day: the sun stays up all day" : r.sun.polar_night ? "Polar night: the sun stays down all day" : undefined;
+    const at = (e: SunEvent | null) => plain(e ? localWithDay(e.local, e.day_offset) : tr("report.summary.common.none"), e ? zone : "");
+    const polar = r.sun.polar_day
+      ? tr("report.summary.environment.polarDay")
+      : r.sun.polar_night
+        ? tr("report.summary.environment.polarNight")
+        : undefined;
     const m = r.magnetic;
     const kpis: ReportKpi[] = [
-      { label: "Sunrise", value: at(r.sun.sunrise), explanation: polar ?? `Civil dawn ${at(r.sun.civil_dawn).value}` },
-      { label: "Sunset", value: at(r.sun.sunset), explanation: polar },
-      { label: "Civil dusk", value: at(r.sun.civil_dusk), explanation: "Sun's centre 6° below the horizon" },
+      {
+        label: tr("report.summary.environment.sunrise"),
+        value: at(r.sun.sunrise),
+        explanation: polar ?? tr("report.summary.environment.civilDawn", { time: at(r.sun.civil_dawn).value }),
+      },
+      { label: tr("report.summary.environment.sunset"), value: at(r.sun.sunset), explanation: polar },
+      {
+        label: tr("report.summary.environment.civilDusk"),
+        value: at(r.sun.civil_dusk),
+        explanation: tr("report.summary.environment.civilDuskNote"),
+      },
     ];
     const w = r.daylight.window;
     if (w) {
       const outside = r.daylight.minutes_outside ?? 0;
       const lighting = r.daylight.minutes_lighting ?? 0;
       kpis.push({
-        label: "Planned window",
-        value: num(outside, "min outside", 0),
+        label: tr("report.summary.environment.plannedWindow"),
+        value: num(outside, tr("report.summary.environment.minOutside"), 0),
         explanation: `${w.start_local}–${w.end_local}, ${DAYLIGHT_PROFILE_LABEL[r.daylight.profile].toLowerCase()}`,
         tone: outside >= 0.5 ? "warn" : lighting >= 0.5 ? "info" : "neutral",
-        toneLabel: outside >= 0.5 ? "Outside the profile" : lighting >= 0.5 ? `Lighting required for ${formatNumber(lighting, { maximumFractionDigits: 0 })} min` : undefined,
+        toneLabel:
+          outside >= 0.5
+            ? tr("report.summary.environment.outsideProfile")
+            : lighting >= 0.5
+              ? tr("report.summary.environment.lightingRequired", { minutes: formatNumber(lighting, { maximumFractionDigits: 0 }) })
+              : undefined,
       });
     }
     kpis.push({
-      label: "Magnetic declination",
+      label: tr("report.summary.environment.declination"),
       value: plain(`${formatNumber(m.declination_deg, { decimals: 1 })}°`),
-      explanation: `${Math.abs(m.declination_deg) < 0.05 ? "Along" : m.declination_deg > 0 ? "East of" : "West of"} true north; inclination ${formatNumber(m.inclination_deg, { decimals: 1 })}° (${m.model})`,
+      explanation: tr("report.summary.environment.declinationNote", {
+        direction: Math.abs(m.declination_deg) < 0.05 ? "along" : m.declination_deg > 0 ? "east" : "west",
+        inclination: formatNumber(m.inclination_deg, { decimals: 1 }),
+        model: m.model,
+      }),
       tone: m.blackout ? "danger" : m.caution || !m.within_validity ? "warn" : "neutral",
-      toneLabel: m.blackout ? "WMM blackout zone (H below 2000 nT)" : m.caution ? "WMM caution zone (H below 6000 nT)" : !m.within_validity ? "Outside the model's validity" : undefined,
+      toneLabel: m.blackout
+        ? tr("report.summary.environment.blackout")
+        : m.caution
+          ? tr("report.summary.environment.caution")
+          : !m.within_validity
+            ? tr("report.summary.environment.outsideValidity")
+            : undefined,
     });
     if (r.wind) {
       const wind = r.wind;
       const over = (wind.margin_ms ?? 0) < 0 || (wind.gust_margin_ms ?? 0) < 0;
       kpis.push({
-        label: `Wind at ${formatHeight(r.height_agl_m, units)}`,
+        label: tr("report.summary.environment.windAt", { height: formatHeight(r.height_agl_m, units) }),
         value: speedParts(wind.wind_at_height_ms, units),
         explanation:
           wind.margin_ms !== null && wind.wind_limit_ms !== null
-            ? `${formatSpeed(Math.abs(wind.margin_ms), units)} ${wind.margin_ms >= 0 ? "below" : "above"} the ${formatSpeed(wind.wind_limit_ms, units)} rated limit (power-law estimate)`
-            : `Power-law estimate from ${formatSpeed(wind.surface_wind_ms, units)} at ${formatHeight(wind.reference_height_m, units)}`,
+            ? tr("report.summary.environment.windMargin", {
+                margin: formatSpeed(Math.abs(wind.margin_ms), units),
+                side: wind.margin_ms >= 0 ? "below" : "above",
+                limit: formatSpeed(wind.wind_limit_ms, units),
+              })
+            : tr("report.summary.environment.windEstimate", {
+                speed: formatSpeed(wind.surface_wind_ms, units),
+                height: formatHeight(wind.reference_height_m, units),
+              }),
         tone: over ? "warn" : "neutral",
-        toneLabel: over ? "Estimate above the rated limit" : undefined,
+        toneLabel: over ? tr("report.summary.environment.windOver") : undefined,
       });
     }
     const line = r.emi.find((i) => i.source === "power" && (i.kind === "power_line" || i.kind === "minor_line" || i.kind === "cable")) ?? null;
@@ -1154,21 +1529,37 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
     };
     const powerChecked = r.emi_assessed && !r.issues.some((i) => i.code === "power_not_assessed");
     kpis.push({
-      label: "Nearest power line",
-      value: !powerChecked ? plain("Not assessed") : line ? (line.inside ? plain("Crosses") : lengthParts(line.distance_m, units)) : plain("None"),
-      explanation: !powerChecked ? undefined : line ? emiName(line) : `No power line within ${formatLength(r.emi_radius_m, units)}`,
+      label: tr("report.summary.environment.powerLine"),
+      value: !powerChecked
+        ? plain(tr("report.summary.common.notAssessed"))
+        : line
+          ? line.inside
+            ? plain(tr("report.summary.common.crosses"))
+            : lengthParts(line.distance_m, units)
+          : plain(tr("report.summary.common.none")),
+      explanation: !powerChecked
+        ? undefined
+        : line
+          ? emiName(line)
+          : tr("report.summary.environment.noPowerLine", { distance: formatLength(r.emi_radius_m, units) }),
       tone: line?.inside ? "warn" : "neutral",
-      toneLabel: line?.inside ? "Crosses or touches the analysed geometry" : undefined,
+      toneLabel: line?.inside ? tr("report.summary.environment.crossesGeometry") : undefined,
     });
     return {
       ...base,
       verdict: null,
-      summary: `${r.daylight.statement} Local times ${zone}. Evidence for planning, not a go/no-go.`,
+      summary: tr("report.summary.environment.summary", { statement: r.daylight.statement, zone }),
       kpis,
       tables: [
         table(
-          "Planned window by sun state",
-          [{ header: "Sun" }, { header: "Profile" }, { header: "Start", numeric: true }, { header: "End", numeric: true }, { header: "Duration", numeric: true }],
+          tr("report.summary.environment.windowTable"),
+          [
+            { header: tr("report.summary.col.sun") },
+            { header: tr("report.summary.col.profile") },
+            { header: tr("report.summary.col.start"), numeric: true },
+            { header: tr("report.summary.col.end"), numeric: true },
+            { header: tr("report.summary.col.duration"), numeric: true },
+          ],
           r.daylight.window_segments.map((s) => [
             DAYLIGHT_SEGMENT_LABEL[s.kind],
             DAYLIGHT_STATUS_LABEL[s.status],
@@ -1178,13 +1569,22 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
           ]),
         ),
         table(
-          `Power lines and masts within ${formatLength(r.emi_radius_m, units)} (proximity evidence)`,
-          [{ header: "Feature" }, { header: "Voltage", numeric: true }, { header: "Distance", numeric: true }, { header: "Source" }],
+          tr("report.summary.environment.emiTable", { distance: formatLength(r.emi_radius_m, units) }),
+          [
+            { header: tr("report.summary.col.feature") },
+            { header: tr("report.summary.col.voltage"), numeric: true },
+            { header: tr("report.summary.col.distance"), numeric: true },
+            { header: tr("report.summary.col.source") },
+          ],
           r.emi.map((i) => [
             emiName(i),
             i.voltage_kv !== null ? `${formatNumber(i.voltage_kv)} kV` : EMPTY,
-            i.inside ? (i.kind === "power_line" || i.kind === "minor_line" || i.kind === "cable" ? "Crosses" : "Inside") : formatLength(i.distance_m, units),
-            i.source === "power" ? "Power layer" : "Obstacle layer",
+            i.inside
+              ? i.kind === "power_line" || i.kind === "minor_line" || i.kind === "cable"
+                ? tr("report.summary.common.crosses")
+                : tr("report.summary.common.inside")
+              : formatLength(i.distance_m, units),
+            i.source === "power" ? tr("report.summary.environment.powerLayer") : tr("report.summary.environment.obstacleLayer"),
           ]),
         ),
       ].filter((t) => t.total > 0),
@@ -1199,10 +1599,11 @@ export function summarizeAnalysis(info: AnalysisInfo, units: Units): AnalysisSum
 const VERDICT_VARIANT: Record<Verdict, "ok" | "warn" | "danger"> = { pass: "ok", caution: "warn", fail: "danger" };
 
 /** Issues with severity icon + text. `label` names the list ("Notes" for analyses, as in the workspace). */
-export function IssueList({ issues, label = "Notes", className }: { issues: readonly Issue[]; label?: string; className?: string }) {
+export function IssueList({ issues, label, className }: { issues: readonly Issue[]; label?: string; className?: string }) {
+  const t = useTranslations("report.summary");
   if (issues.length === 0) return null;
   return (
-    <ul className={cn("space-y-1 text-sm", className)} aria-label={label}>
+    <ul className={cn("space-y-1 text-sm", className)} aria-label={label ?? t("notes")}>
       {issues.map((issue, i) => {
         const tone = toneForSeverity(issue.severity);
         const Icon = tone === "danger" ? OctagonAlert : tone === "warn" ? AlertTriangle : Info;
@@ -1214,7 +1615,9 @@ export function IssueList({ issues, label = "Notes", className }: { issues: read
             />
             <span>
               <span className="font-medium capitalize">{issue.severity}</span>
-              {issue.feature_index !== null ? <span className="text-fg-muted"> · feature {issue.feature_index}</span> : null}
+              {issue.feature_index !== null ? (
+                <span className="text-fg-muted"> · {t("issueFeature", { index: String(issue.feature_index) })}</span>
+              ) : null}
               <span className="text-fg-muted">: </span>
               {issue.message}
             </span>
@@ -1226,6 +1629,7 @@ export function IssueList({ issues, label = "Notes", className }: { issues: read
 }
 
 export function ReportDataTable({ data }: { data: ReportTable }) {
+  const t = useTranslations("report.summary");
   return (
     <div className="print-avoid-break space-y-1">
       <Table>
@@ -1253,7 +1657,7 @@ export function ReportDataTable({ data }: { data: ReportTable }) {
       </Table>
       {data.total > data.rows.length ? (
         <p className="text-xs text-fg-muted">
-          Showing {data.rows.length} of {data.total} rows. The full list is in the CSV and JSON exports.
+          {t("rowsShown", { shown: String(data.rows.length), total: String(data.total) })}
         </p>
       ) : null}
     </div>
@@ -1262,12 +1666,13 @@ export function ReportDataTable({ data }: { data: ReportTable }) {
 
 /** Verdict, KPI tiles, tables, notes and disclaimer for one analysis. */
 export function AnalysisSummary({ analysis, units }: { analysis: AnalysisInfo; units: Units }) {
+  const t = useTranslations("report.summary");
   const data = summarizeAnalysis(analysis, units);
   if (!data) {
     return (
       <Alert variant="info">
-        <AlertTitle>No result to show</AlertTitle>
-        <AlertDescription>This analysis has not produced a result.</AlertDescription>
+        <AlertTitle>{t("noResultTitle")}</AlertTitle>
+        <AlertDescription>{t("noResultText")}</AlertDescription>
       </Alert>
     );
   }
@@ -1287,12 +1692,12 @@ export function AnalysisSummary({ analysis, units }: { analysis: AnalysisInfo; u
         const [head, ...rest] = banner.split(": ");
         return (
           <Alert key={banner} variant="warn" className="print-avoid-break">
-            <AlertTitle>{rest.length > 0 ? head : "Not assessed"}</AlertTitle>
+            <AlertTitle>{rest.length > 0 ? head : t("common.notAssessed")}</AlertTitle>
             <AlertDescription>{localizeUnits(rest.length > 0 ? rest.join(": ") : banner, units)}</AlertDescription>
           </Alert>
         );
       })}
-      <KpiGrid label={`${data.title} key numbers`}>
+      <KpiGrid label={t("keyNumbers", { title: data.title })}>
         {data.kpis.map((k) => (
           <KpiTile
             key={k.label}
@@ -1311,13 +1716,13 @@ export function AnalysisSummary({ analysis, units }: { analysis: AnalysisInfo; u
       ))}
       {data.issues.length > 0 ? (
         <div className="space-y-1">
-          <h3 className="text-sm font-medium">Notes ({data.issues.length})</h3>
+          <h3 className="text-sm font-medium">{t("notesCount", { count: String(data.issues.length) })}</h3>
           <IssueList issues={data.issues} />
         </div>
       ) : null}
       {data.disclaimer ? (
         <p className="border-t border-border pt-2 text-xs text-fg-muted" role="note">
-          <span className="font-medium text-fg">Disclaimer: </span>
+          <span className="font-medium text-fg">{t("disclaimer")} </span>
           {data.disclaimer}
         </p>
       ) : null}

@@ -1,4 +1,8 @@
-"""Tests for safe staging: type detection, size limits and zip-slip / zip-bomb guards."""
+"""Tests for safe staging: type detection, size limits and zip-slip / zip-bomb guards.
+
+covers: REQ-ING-001
+covers: LLR-IO-001, LLR-IO-002, LLR-IO-003
+"""
 
 from __future__ import annotations
 

@@ -1,0 +1,87 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: environment (sun, magnetic field, wind, interference)
+UID: AB-LLR-ENV
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/environment.py`, `airbrief_core/geo/sun.py` and `airbrief_core/geo/wmm.py`, written from the code as built on 2026-11-22. Design: `docs/lifecycle/06-design/lld-env.md`.
+<<<
+
+[REQUIREMENT]
+UID: LLR-ENV-001
+STATUS: Active
+STATEMENT: >>>
+`solar_position` gives the sun's geometric and apparent elevation and azimuth at Unix times by the NOAA equations; the apparent elevation adds `refraction_deg`, NOAA's refraction approximation (0 above 85 degrees).
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ENV-001
+
+[REQUIREMENT]
+UID: LLR-ENV-002
+STATUS: Active
+STATEMENT: >>>
+`sun_times` gives for a local day the sunrise and sunset (apparent elevation -0.833 degrees), civil dawn and dusk (-6 degrees), solar noon, the polar-day and polar-night flags and the 24 h track.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ENV-001
+
+[REQUIREMENT]
+UID: LLR-ENV-003
+STATUS: Active
+STATEMENT: >>>
+`daylight_check` classes the local day and the planned window as night, civil twilight or day under the rule profile, and says which part of the window falls outside the permitted light.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ENV-001
+
+[REQUIREMENT]
+UID: LLR-ENV-004
+STATUS: Active
+STATEMENT: >>>
+`wmm(lon, lat, altitude_km, year)` gives the geomagnetic elements of the shipped WMM2025 model (`load_wmm` parses the coefficient file once) at a geodetic position and decimal year; the environment result uses it at the ground plus the planned height.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ENV-002
+
+[REQUIREMENT]
+UID: LLR-ENV-005
+STATUS: Active
+STATEMENT: >>>
+`wind_at_height` gives the mean wind and the gust at height by the power law v(z) = v_ref (z / z_ref)^α and the margins limit − estimate.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ENV-002
+
+[REQUIREMENT]
+UID: LLR-ENV-006
+STATUS: Active
+STATEMENT: >>>
+`emi_proximity` lists the power infrastructure and masts of the pack within the radius of the geometry, nearest first, at most `MAX_EMI_ITEMS` (50); without a pack or a power layer the result says interference was not assessed.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ENV-002

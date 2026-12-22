@@ -60,6 +60,8 @@ def sample_line(line_wgs84: BaseGeometry, spacing_m: float) -> tuple[np.ndarray,
     Raises:
         AnalysisError: ``invalid_params`` for a non-positive spacing,
             ``geometry_type_not_supported`` when the geometry has no lineal part.
+
+    @relation(LLR-GEO-018, scope=function)
     """
     if not math.isfinite(spacing_m) or spacing_m <= 0.0:
         raise AnalysisError("invalid_params", "Sample spacing must be a positive number of metres", details={"spacing_m": spacing_m})
@@ -96,6 +98,8 @@ def grid_points(polygon_wgs84: BaseGeometry, step_m: float, max_points: int) -> 
     Raises:
         AnalysisError: ``invalid_params`` for a bad step or ``max_points``;
             ``geometry_type_not_supported`` when there is no polygonal part.
+
+    @relation(LLR-GEO-019, scope=function)
     """
     if not math.isfinite(step_m) or step_m <= 0.0:
         raise AnalysisError("invalid_params", "Grid step must be a positive number of metres", details={"step_m": step_m})

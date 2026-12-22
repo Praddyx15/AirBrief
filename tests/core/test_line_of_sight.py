@@ -1,4 +1,8 @@
-"""Line of sight: formulas, viewshed geometry against analytic answers, radio paths, full runs."""
+"""Line of sight: formulas, viewshed geometry against analytic answers, radio paths, full runs.
+
+covers: REQ-LOS-001, REQ-LOS-002
+covers: LLR-LOS-001, LLR-LOS-002, LLR-LOS-003, LLR-LOS-004, LLR-LOS-005, LLR-LOS-006
+"""
 
 from __future__ import annotations
 
@@ -499,6 +503,7 @@ def test_observer_outside_the_dem_is_out_of_coverage(flat_pack: DataPack) -> Non
     assert info.value.code == "out_of_coverage"
 
 
+# covers: LLR-AIR-002
 def test_requires_a_dem() -> None:
     with pytest.raises(AnalysisError) as info:
         run_analysis_sync("line_of_sight", {"geometry": mapping(box(77.0, 12.0, 77.01, 12.01))})

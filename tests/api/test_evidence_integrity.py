@@ -7,6 +7,8 @@
 * Data packs: ``GET /api/meta/`` shows each pack's integrity; analyses record the pack's content
   hash (envelope, brief provenance); a tampered pack is shown as ``mismatch`` and analyses on it
   fail with ``datapack_integrity``.
+
+covers: REQ-BRF-002
 """
 
 from __future__ import annotations

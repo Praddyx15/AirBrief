@@ -88,6 +88,7 @@ def _encoding_from_cpg(cpg_path: Path | None) -> tuple[str, str | None]:
     return "utf-8", f"Unknown code page '{raw}' in .cpg; attributes read as UTF-8."
 
 
+# @relation(LLR-IO-012, scope=function)
 def read_prj(prj_path: Path) -> tuple[CRS | None, str | None]:
     """Parse a .prj file. Returns ``(crs, problem)``; ``crs`` is None when unreadable."""
     try:
@@ -232,6 +233,7 @@ def _missing(shp_path: Path, part: str) -> IngestError:
     )
 
 
+# @relation(LLR-IO-005, scope=function)
 def read_shapefile(shp_path: Path, crs_override: CRS | None) -> RawLayer:
     """Read one shapefile layer (``.shp`` + ``.shx`` + ``.dbf``, optional ``.prj``/``.cpg``).
 

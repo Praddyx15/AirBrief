@@ -59,6 +59,33 @@ export async function openWorkspace(s, page, url, ready) {
 }
 
 /**
+ * The last scene of every video: AirBrief before the flight, FlightMD after, one more to come,
+ * and an invitation to try it and say what's wrong. No names are spoken.
+ */
+export function ending({ cta, ctaLabel = "Try it free", dataNote, wordmark = "AirBrief", title = "Before the flight. FlightMD after.", credits = "", home = true }) {
+  return {
+    id: "end",
+    say: "Plan it with AirBrief. Review it with FlightMD. A third one is on the way. Try it on your next flight, and tell me what it gets wrong.",
+    speak: "Plan it with Air Brief. Review it with Flight M D. A third one is on the way. Try it on your next flight, and tell me what it gets wrong.",
+    tail: 2.0,
+    prepare: async ({ s }) => {
+      if (home) await s.goto("/");
+      await s.card({});
+    },
+    run: async ({ s }) => {
+      await s.card({
+        wordmark,
+        title,
+        subtitle: "One more is on the way.",
+        cta: `${ctaLabel}: ${cta}`,
+        note: "Found something off? Comment, or open an issue.",
+        footnote: `${credits}${dataNote} Results are indicative and do not replace official authorisation.`,
+      });
+    },
+  };
+}
+
+/**
  * @param {{ cta: string, dataNote: string }} endCard
  * @returns {Array<{ id: string, say: string, speak?: string, tail?: number, thumbnail?: boolean,
  *   prepare?: (ctx: any) => Promise<void>, run: (ctx: any) => Promise<void> }>}
@@ -131,8 +158,8 @@ export function buildScenes({ cta, dataNote }) {
     },
     {
       id: "airspace",
-      say: "Airspace applies the DGCA 2021 bands, your own zone files, terrain and obstacles, and explains its verdict.",
-      speak: "Airspace applies the D G C A twenty twenty-one bands, your own zone files, terrain and obstacles, and explains its verdict.",
+      say: "Airspace applies the rules of the country you fly in, India's DGCA bands here, plus your zone files, terrain and obstacles, and explains its verdict.",
+      speak: "Airspace applies the rules of the country you fly in. India's D G C A bands here, plus your zone files, terrain and obstacles. And it explains its verdict.",
       prepare: async ({ s, page, ids }) => {
         await openWorkspace(s, page, view(ids, "plots", "airspace"), page.getByRole("button", { name: "Check airspace", exact: true }));
         // rules, zone files and the button in one view, so nothing scrolls on camera
@@ -183,8 +210,8 @@ export function buildScenes({ cta, dataNote }) {
     },
     {
       id: "ground-risk",
-      say: "Ground risk builds the SORA 2.5 operational volume and counts the people under it, as evidence.",
-      speak: "Ground risk builds the Sora two point five operational volume, and counts the people under it, as evidence.",
+      say: "Ground risk builds the SORA 2.5 operational volume, counts the people under it, and finds where it could land.",
+      speak: "Ground risk builds the Sora two point five operational volume, counts the people under it, and finds where it could land.",
       prepare: async ({ s, page, ids }) => {
         await openWorkspace(s, page, view(ids, "survey", "ground-risk"), page.getByRole("button", { name: "Assess ground risk", exact: true }));
       },
@@ -303,25 +330,6 @@ export function buildScenes({ cta, dataNote }) {
         await s.spotlight(preview, "One page: evidence, not authorisation");
       },
     },
-    {
-      id: "end",
-      say: "AirBrief is free and open source. Run it on your own machine today.",
-      speak: "Air Brief is free and open source. Run it on your own machine today.",
-      tail: 2.0,
-      prepare: async ({ s }) => {
-        await s.goto("/");
-        await s.card({});
-      },
-      run: async ({ s }) => {
-        await s.card({
-          wordmark: "AirBrief",
-          title: "Know before you fly.",
-          chips: ["Measure", "Airspace", "Ground risk", "Environment", "Line of sight", "Survey and spraying", "eVTOL", "Drone shows", "Flight audit", "Evidence brief"],
-          cta,
-          footnote: `${dataNote} Results are indicative and do not replace official authorisation.`,
-          staggerMs: 70,
-        });
-      },
-    },
+    ending({ cta, dataNote }),
   ];
 }

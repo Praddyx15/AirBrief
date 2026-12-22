@@ -493,7 +493,8 @@ def _columns_by_table(builder: Callable[[dict[str, Any]], Rows], probe: dict[str
 
 
 _VOLUME_COLUMNS = _columns_by_table(
-    ground_risk_csv, {"volume": {"terms": [{}]}, "density_grid": {"cells": [{}]}, "assemblies": [{}]}
+    ground_risk_csv,
+    {"volume": {"terms": [{}]}, "density_grid": {"cells": [{}]}, "assemblies": [{}], "landing": {"candidates": [{}]}},
 )
 _LOS_COLUMNS = _columns_by_table(
     line_of_sight_csv, {"observers": [{}], "radio": {"paths": [{"profile": [{}]}]}, "route": {"hidden_segments": [{}]}}
@@ -564,6 +565,7 @@ def _ground_risk_tables(result: dict[str, Any]) -> list[TableSpec]:
         TableSpec("terms", "Volume terms with formulas", _part_of(ground_risk_csv, "volume_term", _VOLUME_COLUMNS), multi=True),
         TableSpec("grid", "Density grid cells", _part_of(ground_risk_csv, "grid_cell", _VOLUME_COLUMNS), multi=True),
         TableSpec("assemblies", "Outdoor assemblies", _part_of(ground_risk_csv, "assembly", _VOLUME_COLUMNS), multi=True),
+        TableSpec("landing", "Landing candidates", _part_of(ground_risk_csv, "landing_candidate", _VOLUME_COLUMNS), multi=True),
         TableSpec("hotspots", "Density hotspots", _lister(("density_grid", "hotspots"), ["id", "ix", "iy", "lon", "lat", "density_per_km2", "band"])),
     ]
 
@@ -663,6 +665,7 @@ def table_rows(kind: str, result: dict[str, Any], params: dict[str, Any], table:
     return spec, spec.build(result, params)
 
 
+# @relation(LLR-API-022, scope=function)
 def _csv_cell(value: Any) -> Any:
     if value is None:
         return ""

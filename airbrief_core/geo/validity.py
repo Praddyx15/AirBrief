@@ -20,7 +20,10 @@ __all__ = [
 
 def iter_parts(geom: BaseGeometry | None) -> Iterator[BaseGeometry]:
     """Yield the non-empty atomic parts (Point, LineString, LinearRing, Polygon) of a geometry,
-    flattening Multi* types and (nested) GeometryCollections in order."""
+    flattening Multi* types and (nested) GeometryCollections in order.
+
+    @relation(LLR-GEO-016, scope=function)
+    """
     if geom is None or geom.is_empty:
         return
     if hasattr(geom, "geoms"):
@@ -36,6 +39,8 @@ def repair(geom: BaseGeometry | None) -> tuple[BaseGeometry | None, bool]:
     Returns ``(geometry, repaired)``. Valid, empty or ``None`` geometries are returned as is
     with ``repaired=False``. When a polygonal input still has a polygonal part after repair,
     only that part is kept (collapsed slivers become lines/points and are dropped).
+
+    @relation(LLR-GEO-015, scope=function)
     """
     if geom is None or geom.is_empty or geom.is_valid:
         return geom, False
@@ -55,7 +60,10 @@ def drop_z(geom: BaseGeometry) -> BaseGeometry:
 
 
 def polygonal_part(geom: BaseGeometry | None) -> Polygon | MultiPolygon | None:
-    """All non-empty polygons of a geometry as a Polygon or MultiPolygon (``None`` if there are none)."""
+    """All non-empty polygons of a geometry as a Polygon or MultiPolygon (``None`` if there are none).
+
+    @relation(LLR-GEO-016, scope=function)
+    """
     polys = [p for p in iter_parts(geom) if isinstance(p, Polygon)]
     if not polys:
         return None
@@ -65,7 +73,10 @@ def polygonal_part(geom: BaseGeometry | None) -> Polygon | MultiPolygon | None:
 
 
 def lineal_part(geom: BaseGeometry | None) -> LineString | MultiLineString | None:
-    """All non-empty lines (LinearRings become LineStrings) as a LineString or MultiLineString."""
+    """All non-empty lines (LinearRings become LineStrings) as a LineString or MultiLineString.
+
+    @relation(LLR-GEO-016, scope=function)
+    """
     lines: list[LineString] = []
     for part in iter_parts(geom):
         if part.geom_type == "LinearRing":
@@ -80,7 +91,10 @@ def lineal_part(geom: BaseGeometry | None) -> LineString | MultiLineString | Non
 
 
 def geometry_type_name(geom: BaseGeometry | None) -> str:
-    """GeoJSON-style type name; ``"None"`` for a missing geometry, ``"LineString"`` for rings."""
+    """GeoJSON-style type name; ``"None"`` for a missing geometry, ``"LineString"`` for rings.
+
+    @relation(LLR-GEO-016, scope=function)
+    """
     if geom is None:
         return "None"
     name = geom.geom_type

@@ -64,6 +64,8 @@ def validate_params(kind: str, params: dict[str, Any] | BaseModel) -> InputModel
 
     Anything wrong is ``AnalysisError("invalid_params")``; on failed validation
     ``details["errors"]`` lists ``{loc, msg, type}``.
+
+    @relation(LLR-AIR-004, scope=function)
     """
     model_cls = PARAMS_MODELS.get(kind)
     if model_cls is None or kind not in REGISTRY:
@@ -97,6 +99,24 @@ def validate_params(kind: str, params: dict[str, Any] | BaseModel) -> InputModel
         ) from exc
 
 
+def _note_pack_currency(ctx: AnalysisContext, datapack: DataPack, layers: tuple[str, ...], planned: Any) -> None:
+    """Warn about pack layers this analysis may read that are old, expired or undated at the
+    planned start (now when none is given), and about layers with no recorded origin.
+    @relation(LLR-DPK-019, scope=function)
+    """
+    at = planned.astimezone(UTC) if isinstance(planned, datetime) and planned.tzinfo is not None else datetime.now(UTC)
+    for code, message in datapack.currency_issues(layers, at):
+        ctx.note(code, message, Severity.WARNING)
+    missing = datapack.origin_issues(layers)
+    if missing:
+        ctx.note(
+            "datapack_origin_missing",
+            f"Data pack '{datapack.name}' records no source or licence for {', '.join(missing)}, so that "
+            "data cannot be traced to its origin.",
+            Severity.WARNING,
+        )
+
+
 def run_analysis_sync(
     kind: str,
     params: dict[str, Any] | InputModel,
@@ -109,6 +129,8 @@ def run_analysis_sync(
 
     ``progress`` gets ``("done", 1.0)`` on success. A set ``cancel_event`` stops the run at the
     next checkpoint. Zone rules come from the params (``zone_profile`` / ``zone_rules``).
+
+    @relation(LLR-AIR-005, LLR-AIR-006, LLR-AIR-007, LLR-AIR-008, scope=function)
     """
     from . import __version__
 
@@ -129,6 +151,7 @@ def run_analysis_sync(
                 "against what was built. Rebuild it with python -m seed.datapack to add them.",
                 Severity.WARNING,
             )
+        _note_pack_currency(ctx, datapack, (*spec.requires, *spec.optional), getattr(model, "planned_start_utc", None))
 
     started = datetime.now(UTC)
     t0 = time.perf_counter()
@@ -190,6 +213,8 @@ async def run_analysis(
 
     Cancelling the awaiting task sets ``cancel_event`` (one is created when none is given) so
     the worker stops at its next checkpoint.
+
+    @relation(LLR-AIR-008, scope=function)
     """
     event = cancel_event if cancel_event is not None else threading.Event()
     try:

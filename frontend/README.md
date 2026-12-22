@@ -10,6 +10,7 @@ cp .env.example .env.local
 npm run dev -- -H 127.0.0.1   # http://localhost:3000 (this machine only), API at NEXT_PUBLIC_API_URL
 npm run lint           # next lint (next/core-web-vitals)
 npm run typecheck      # tsc --noEmit
+npm test               # Vitest: known-answer tests of lib/ (lib/*.test.ts)
 npm run build          # production build; serve it with npm start -- -H 127.0.0.1
 npm run export         # static site in out/ (NEXT_OUTPUT=export)
 PLAYWRIGHT_BROWSERS_PATH=0 npm run e2e   # Playwright + axe, against a running app

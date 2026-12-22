@@ -9,6 +9,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { SlidersHorizontal, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useSettings, useSettingsHydrated, type ChoiceKey } from "@/lib/store";
 import { IconButton } from "@/components/ui/icon-button";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -24,6 +25,7 @@ const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), selec
  * dismissed (per browser, for every panel).
  */
 export function ChoicesHint({ choice }: { choice: ChoiceKey }) {
+  const t = useTranslations("modules");
   const ref = React.useRef<HTMLDivElement>(null);
   const hydrated = useSettingsHydrated();
   const hidden = useSettings((s) => s.choicesSet.includes(choice) || s.choicesHintDismissed);
@@ -46,12 +48,15 @@ export function ChoicesHint({ choice }: { choice: ChoiceKey }) {
     <div ref={ref} role="note" className="flex items-start gap-2 rounded border border-dashed border-border p-2.5 text-xs text-fg-muted">
       <SlidersHorizontal aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <p className="min-w-0 flex-1">
-        Using the default assessment choices.{" "}
-        <Link href={QUESTIONNAIRE_HREF} className="text-accent-text underline underline-offset-4">
-          Answer 3 questions to set yours
-        </Link>
+        {t.rich("choices.usingDefault", {
+          link: (chunks) => (
+            <Link href={QUESTIONNAIRE_HREF} className="text-accent-text underline underline-offset-4">
+              {chunks}
+            </Link>
+          ),
+        })}
       </p>
-      <IconButton label="Dismiss the note on assessment choices" icon={<X />} size="icon-sm" className="-my-1 -mr-1 shrink-0" onClick={close} />
+      <IconButton label={t("choices.dismiss")} icon={<X />} size="icon-sm" className="-my-1 -mr-1 shrink-0" onClick={close} />
     </div>
   );
 }
@@ -77,9 +82,10 @@ export function ChoiceField<T extends string>({
   setting: T;
   onChange: (value: T) => void;
 }) {
-  const link = (
+  const t = useTranslations("modules");
+  const link = (chunks: React.ReactNode) => (
     <Link href={CHOICES_HREF} className="text-accent-text underline underline-offset-4">
-      assessment choices
+      {chunks}
     </Link>
   );
   return (
@@ -92,13 +98,9 @@ export function ChoiceField<T extends string>({
       hint={
         <>
           {hints[value]}{" "}
-          {value === setting ? (
-            <>From your {link}; this run can differ.</>
-          ) : (
-            <>
-              This run differs from your {link} ({labels[setting]}).
-            </>
-          )}
+          {value === setting
+            ? t.rich("choices.fromSetting", { link })
+            : t.rich("choices.differs", { link, setting: labels[setting] })}
         </>
       }
     />

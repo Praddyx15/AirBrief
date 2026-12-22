@@ -45,6 +45,8 @@ class RateLimiter:
 
     At most ``max_keys`` keys are kept. A new key beyond that evicts the least recently used
     one, even if its window is still open, so memory stays bounded however many addresses call.
+
+    @relation(LLR-API-009, scope=class)
     """
 
     def __init__(
@@ -107,6 +109,8 @@ class ByteBudget:
     """At most ``limit`` bytes per key over ``hours`` hours, counted in hourly buckets (0 = unlimited).
 
     Keys are kept like :class:`RateLimiter` keeps them; each holds at most ``hours`` numbers.
+
+    @relation(LLR-API-010, scope=class)
     """
 
     def __init__(
@@ -187,6 +191,8 @@ class RequestGuardMiddleware:
     exports and listings can be large too, and nobody needs to sign in to read them.
 
     Every refusal is written to the security log (:func:`api.clients.log_refusal`).
+
+    @relation(LLR-API-006, LLR-API-007, LLR-API-008, LLR-API-009, LLR-API-010, LLR-API-011, scope=class)
     """
 
     def __init__(

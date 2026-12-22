@@ -135,6 +135,7 @@ def _round(value: Any, digits: int = 2) -> float | None:
     return round(float(value), digits) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
+# @relation(LLR-BAT-003, scope=function)
 def _airspace(r: Any, _p: Any) -> tuple[str, dict[str, Any]]:
     conflicts = sum(1 for o in r.obstacles if o.conflict)
     planned = r.agl_max_m if r.height_reference != "agl" else r.altitude_agl_m
@@ -286,6 +287,7 @@ def is_batch_result(result: Mapping[str, Any] | None) -> bool:
     return isinstance(result, Mapping) and result.get("batch") == "per_feature"
 
 
+# @relation(LLR-BAT-001, scope=function)
 def check_batch_size(kind: str, count: int) -> None:
     """Raises ``too_many_features`` when ``count`` is over the per-feature limit of ``kind``."""
     limit = BATCH_FEATURE_LIMITS.get(kind, MAX_BATCH_FEATURES)
@@ -368,6 +370,7 @@ def _layer(features: Sequence[Mapping[str, Any]], items: list[BatchItem], labels
     return {"type": "FeatureCollection", "features": out}, points
 
 
+# @relation(LLR-BAT-002, scope=function)
 def run_batch(
     kind: str,
     base_params: InputModel,
@@ -517,6 +520,7 @@ def _attribute_column(name: str, taken: set[str]) -> str:
     return f"attr.{name}" if name in _RESERVED or name in taken else name
 
 
+# @relation(LLR-BAT-004, scope=function)
 def batch_table(result: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
     """One row per feature: its result, then its original attributes (``attr.<name>`` when the
     name is already a result column). Dict and list values are JSON text."""
@@ -552,6 +556,7 @@ def batch_table(result: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[s
     return rows, base + list(attributes.values())
 
 
+# @relation(LLR-BAT-004, scope=function)
 def export_layers(result: Mapping[str, Any]) -> dict[str, GeoJSON]:
     """The ``features`` layer with each feature's attributes added to its properties (named as in
     :func:`batch_table`), for the GeoJSON and KML exports. Matched on ``index``, unique per item

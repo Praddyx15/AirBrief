@@ -73,6 +73,8 @@ def cells_for_polygon(geom_wgs84: BaseGeometry, res: int, max_cells: int) -> tup
     Raises:
         AnalysisError: ``invalid_params`` for a bad resolution or ``max_cells``;
             ``geometry_type_not_supported`` when the geometry has no polygonal part.
+
+    @relation(LLR-GEO-020, scope=function)
     """
     if not 0 <= int(res) <= MAX_RES:
         raise AnalysisError("invalid_params", "H3 resolution must be between 0 and 15", details={"res": res})
@@ -125,7 +127,10 @@ def cell_centroids(cells: list[str]) -> tuple[np.ndarray, np.ndarray]:
 
 
 def cell_polygon(cell: str) -> Polygon:
-    """Cell boundary as a lon/lat Polygon (unwrapped across the antimeridian if needed)."""
+    """Cell boundary as a lon/lat Polygon (unwrapped across the antimeridian if needed).
+
+    @relation(LLR-GEO-021, scope=function)
+    """
     boundary = h3.cell_to_boundary(cell)
     ring = [(float(lng), float(lat)) for lat, lng in boundary]
     lons = [p[0] for p in ring]
@@ -136,7 +141,10 @@ def cell_polygon(cell: str) -> Polygon:
 
 def cells_to_feature_collection(cells: list[str], props: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """GeoJSON FeatureCollection of cell polygons; each feature has ``id`` and ``properties.h3``
-    set to the cell index, merged with ``props[cell]`` when present."""
+    set to the cell index, merged with ``props[cell]`` when present.
+
+    @relation(LLR-GEO-021, scope=function)
+    """
     features: list[dict[str, Any]] = []
     for cell in cells:
         properties: dict[str, Any] = {"h3": cell}
@@ -161,6 +169,8 @@ def ring_radius_k(res: int, radius_m: float) -> int:
     """Smallest grid-disk ``k`` whose rings reach ``radius_m`` from a cell centre.
 
     Adjacent cell centres are about ``sqrt(3) * average edge length`` apart.
+
+    @relation(LLR-GEO-021, scope=function)
     """
     if not 0 <= int(res) <= MAX_RES:
         raise AnalysisError("invalid_params", "H3 resolution must be between 0 and 15", details={"res": res})
@@ -171,5 +181,8 @@ def ring_radius_k(res: int, radius_m: float) -> int:
 
 
 def neighbours(cell: str) -> list[str]:
-    """The cells sharing an edge with ``cell`` (6, or 5 for pentagons), sorted."""
+    """The cells sharing an edge with ``cell`` (6, or 5 for pentagons), sorted.
+
+    @relation(LLR-GEO-021, scope=function)
+    """
     return sorted(c for c in h3.grid_disk(cell, 1) if c != cell)

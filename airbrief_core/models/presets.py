@@ -10,11 +10,16 @@ from typing import Literal
 
 from pydantic import Field
 
-from .common import AerodromeZoneRule, InputModel, ZoneRing, ZoneRules
+from .common import AerodromeZoneRule, ApproachSectors, InputModel, ZoneRing, ZoneRules
 from .ground_risk_volume import VolumeDefaults
 
 DIGITAL_SKY_URL = "https://digitalsky.dgca.gov.in"
 """DGCA Digital Sky: the authoritative Indian drone airspace map and permission portal."""
+
+FAA_FACILITY_MAPS_URL = "https://www.faa.gov/uas/commercial_operators/uas_facility_maps"
+"""The FAA UAS Facility Maps: the altitudes the FAA may authorise around US airports."""
+B4UFLY_URL = "https://www.faa.gov/uas/getting_started/b4ufly"
+"""B4UFLY: the FAA's list of approved apps that show where drones may fly in the US."""
 
 
 class CameraSpec(InputModel):
@@ -199,6 +204,7 @@ UAS_PRESETS: dict[str, UasPreset] = {
 
 CONSERVATIVE_ILLUSTRATIVE = ZoneRules(
     profile="conservative_illustrative",
+    jurisdiction="IN",
     distance_from="reference_point",
     reference=(
         "Illustrative defaults modelled on publicly described Indian drone airspace-map rules "
@@ -276,6 +282,7 @@ def _dgca_bands() -> list[ZoneRing]:
 
 DGCA_2021_ZONE_RULES = ZoneRules(
     profile="dgca_2021",
+    jurisdiction="IN",
     distance_from="perimeter",
     reference=(
         f"{DGCA_2021_SOURCE}. Measured from the perimeter of an operational airport: 8–12 km is "
@@ -308,15 +315,281 @@ DGCA_2021_ZONE_RULES = ZoneRules(
 )
 """DGCA 2021 airspace-map bands measured from the aerodrome perimeter (see ``reference``)."""
 
-ZoneProfile = Literal["dgca_2021", "conservative_illustrative", "custom"]
+EU_OPEN_ZONE_RULES = ZoneRules(
+    profile="eu_open",
+    jurisdiction="EU",
+    distance_from="perimeter",
+    reference=(
+        "Open category of Commission Implementing Regulation (EU) 2019/947: at most 120 m above the "
+        "closest point of the surface (UAS.OPEN.010), so the open airspace is green up to 120 m and "
+        "needs an authorisation above it. There are no distances around airports in the regulation: "
+        "each Member State defines UAS geographical zones (Article 15) and publishes them, so the "
+        "zones are the national ones in the data pack's zone file, plus your own layers. Always check "
+        "the national authority's official map before flight."
+    ),
+    default_zone="green",
+    default_ceiling_agl_m=120.0,
+    default_ceiling_exceeded_zone="yellow",
+    rules=[],
+)
+"""The EU open category: no aerodrome bands, the zones come from the pack's national zone file."""
+
+FAA_PART_107_ZONE_RULES = ZoneRules(
+    profile="faa_part107",
+    jurisdiction="US",
+    distance_from="perimeter",
+    reference=(
+        "14 CFR Part 107 (small UAS rule): at most 400 ft (121.92 m) above ground level, or within "
+        "400 ft of a structure and no more than 400 ft above its top (107.51(b)), so the open "
+        "airspace is green up to 121.92 m and yellow above (the structure exception is not "
+        "modelled). Class B, C and D airspace and the surface area of Class E airspace designated "
+        "for an airport need prior ATC authorisation at any height (107.41); the rule draws no "
+        "distances around airports. That airspace is the FAA UAS Facility Map grid in the data "
+        "pack's zones layer: every cell yellow, authorisation required, its ceiling the most the "
+        "FAA may authorise there without further safety analysis (0 ft: none). The maps authorise "
+        "nothing. Not modelled: temporary flight restrictions (107.47), prohibited and restricted "
+        "areas (107.45), national security UAS flight restrictions (14 CFR 99.7) and controlled "
+        "airspace without a facility map. Always check a B4UFLY app or the FAA UAS Facility Maps "
+        f"({FAA_FACILITY_MAPS_URL}) before flight."
+    ),
+    default_zone="green",
+    default_ceiling_agl_m=121.92,
+    default_ceiling_exceeded_zone="yellow",
+    rules=[],
+)
+"""US Part 107: no aerodrome bands, the airport evidence is the pack's FAA UAS Facility Map grid."""
+
+AIRSHARE_URL = "https://www.airshare.co.nz"
+
+
+def _nz_band() -> list[ZoneRing]:
+    return [ZoneRing(zone="yellow", inner_km=0.0, outer_km=4.0, ceiling_agl_m=None,
+                     label="0–4 km from the boundary: pilot qualification, and ATC authorisation or the operator's agreement")]
+
+
+NZ_PART_101_ZONE_RULES = ZoneRules(
+    profile="nz_part101",
+    jurisdiction="NZ",
+    distance_from="perimeter",
+    reference=(
+        "Civil Aviation Rules Part 101 and Civil Aviation Transport Instrument CATI 101-1 (in force "
+        "22 December 2025): not above 400 ft (121.92 m) above ground level (2.5(a)(1)(iii)), so the "
+        "open airspace is green up to 121.92 m and yellow above. On or within 4 km of the boundary of "
+        "any aerodrome (2.3(a)), one promulgated in the AIPNZ (rule 101.3), the pilot needs a "
+        "qualification from an approved organisation or a Part 61 or 149 licence, plus authorisation "
+        "from the ATC unit at a controlled aerodrome, or the operator's agreement, an observer and at "
+        "most 400 ft at an uncontrolled one: a yellow band from the boundary. Shielded operations "
+        "outside the boundary (2.3(b)) are exempt and not modelled. Assumptions, not published "
+        "values: the boundary is the OpenStreetMap aerodrome outline, else the hull of the OurAirports "
+        "runways, else the reference point minus an assumed radius; OurAirports lists more strips and "
+        "heliports than the AIPNZ, so the band also appears around some the rule doesn't cover. Not "
+        "modelled, because they are not published as open data: controlled airspace beyond 4 km (ATC "
+        "clearance, rule 101.11), restricted areas, military operating areas and low flying zones. "
+        f"Always check AirShare ({AIRSHARE_URL}) before flight."
+    ),
+    default_zone="green",
+    default_ceiling_agl_m=121.92,
+    default_ceiling_exceeded_zone="yellow",
+    rules=[
+        AerodromeZoneRule(aerodrome_types=["large_airport"], assumed_radius_km=2.0, rings=_nz_band()),
+        AerodromeZoneRule(aerodrome_types=["medium_airport"], assumed_radius_km=1.0, rings=_nz_band()),
+        AerodromeZoneRule(aerodrome_types=["small_airport"], assumed_radius_km=0.5, rings=_nz_band()),
+        AerodromeZoneRule(aerodrome_types=["heliport", "seaplane_base"], assumed_radius_km=0.1, rings=_nz_band()),
+    ],
+)
+"""New Zealand Part 101 / CATI 101-1: 400 ft, and 4 km from every aerodrome's boundary."""
+
+# Schedule 10 of CASA OAR 086/26 (Determination of Airspace and Controlled Aerodromes, Etc.
+# (Designated Airspace Handbook) Instrument 2026, F2026L00932, in force 8 July 2026); CASA remakes it
+# about every six months
+AU_CONTROLLED_AERODROMES = (
+    "YAMB YBAF YBAS YBBN YBCG YBCS YBHM YBMK YBNA YBOK YBRK YBRM YBSU YBTL "
+    "YCFS YMAV YMAY YMEN YMES YMHB YMLT YMMB YMML YPAD YPDN YPEA YPED YPJT "
+    "YPKA YPPF YPPH YPTN YPWR YSBK YSCB YSCN YSNW YSRI YSSY YSTW YSWS YWLM"
+).split()
+
+
+def _au_band() -> list[ZoneRing]:
+    return [ZoneRing(zone="red", inner_km=0.0, outer_km=5.556, ceiling_agl_m=None,
+                     label="0–3 NM: no-fly zone of a controlled aerodrome (RPA, and models over 250 g)")]
+
+
+AU_PART_101_ZONE_RULES = ZoneRules(
+    profile="au_part101",
+    jurisdiction="AU",
+    distance_from="perimeter",
+    reference=(
+        "Civil Aviation Safety Regulations 1998 Part 101 (compilation 103, 29 September 2026) and the "
+        "Part 101 Manual of Standards (compilation 11, in force 9 October 2026): at or below 400 ft "
+        "(121.92 m) above ground by day (CASR 101.238(b)), so the open airspace is green up to 121.92 m "
+        "and yellow above. Not within 3 NM of the movement area of a controlled aerodrome "
+        "(101.238(d)(v)); the MOS calls the airspace below 400 ft within 3 NM of any runway's "
+        "centreline the no-fly zone of a controlled aerodrome, where RPA and model aircraft over 250 g "
+        "must not fly (MOS 4.02, 4.03): a red band, measured from the aerodrome's outline, which "
+        "covers both readings. The controlled aerodromes are the 42 of Schedule 10 of CASA OAR 086/26 "
+        "(Designated Airspace Handbook instrument, in force 8 July 2026), treated as controlled at all "
+        "hours. Not modelled: the approach and departure paths beyond 3 NM (MOS 4.05, out to 8.5 km "
+        "from the runway strip), permission near other aerodromes (101.075: above 400 ft within 3 NM, "
+        "or over a movement area or approach path), prohibited and restricted areas, populous areas and "
+        "the 30 m from people. Micro RPA and models of 250 g or less may fly in the zone outside the "
+        "aerodrome boundary and approach paths (MOS 4.03(4), (6)). Assumptions, not published values: "
+        "the outline is the OpenStreetMap aerodrome boundary, else the hull of the OurAirports runways, "
+        "else the reference point minus an assumed radius. Always check a CASA-verified drone safety "
+        "app before flight."
+    ),
+    default_zone="green",
+    default_ceiling_agl_m=121.92,
+    default_ceiling_exceeded_zone="yellow",
+    rules=[
+        AerodromeZoneRule(aerodrome_types=["large_airport"], assumed_radius_km=2.0, rings=_au_band(),
+                          idents=AU_CONTROLLED_AERODROMES),
+        AerodromeZoneRule(aerodrome_types=["medium_airport"], assumed_radius_km=1.0, rings=_au_band(),
+                          idents=AU_CONTROLLED_AERODROMES),
+        AerodromeZoneRule(aerodrome_types=["small_airport"], assumed_radius_km=0.5, rings=_au_band(),
+                          idents=AU_CONTROLLED_AERODROMES),
+    ],
+)
+"""Australia's CASR Part 101: 400 ft, and a no-fly zone 3 NM around each controlled aerodrome."""
+
+ICA_100_40_URL = (
+    "https://www.gov.br/defesa/pt-br/assuntos/aerolevantamento/arquivos/2026/"
+    "ica-100-40_18_03_2026_-01_07_2026-vigencia.pdf"
+)
+
+
+def _br_frz() -> list[ZoneRing]:
+    # ICA 100-40 (2026), Art. 14 and 15: the FRZ around an airport (ZEA) and an IFR heliport (ZEH)
+    # for standard, survey, agricultural, atypical and recreational flights; the FRZ is the airspace
+    # above each step, so a flight below it stays out
+    return [
+        ZoneRing(zone="yellow", inner_km=0.0, outer_km=1.74, ceiling_agl_m=None,
+                 label="0–1.74 km: FRZ from the ground (sector A): a Termo de Coordenação"),
+        ZoneRing(zone="green", inner_km=1.74, outer_km=2.35, ceiling_agl_m=30.48, ceiling_exceeded_zone="yellow",
+                 label="1.74–2.35 km: green up to 100 ft (30.48 m), FRZ above (sector B)"),
+        ZoneRing(zone="green", inner_km=2.35, outer_km=2.96, ceiling_agl_m=60.96, ceiling_exceeded_zone="yellow",
+                 label="2.35–2.96 km: green up to 200 ft (60.96 m), FRZ above (sector C)"),
+        ZoneRing(zone="green", inner_km=2.96, outer_km=3.57, ceiling_agl_m=91.44, ceiling_exceeded_zone="yellow",
+                 label="2.96–3.57 km: green up to 300 ft (91.44 m), FRZ above (sector D)"),
+    ]
+
+
+def _br_zad() -> ApproachSectors:
+    # the same article's approach and departure sectors (ZAD). The figure marks 300 m at each runway
+    # end and 20 degrees either side without saying in words where the sector's vertex is: opened
+    # from 300 m inside the end and measured from the end, which covers both ways of reading it
+    return ApproachSectors(half_angle_deg=20.0, vertex_inset_m=300.0, rings=[
+        ZoneRing(zone="yellow", inner_km=0.0, outer_km=3.55, ceiling_agl_m=None,
+                 label="Approach sector, 0–3.55 km from the runway end: FRZ from the ground (sector F): a Termo de Coordenação"),
+        ZoneRing(zone="green", inner_km=3.55, outer_km=4.48, ceiling_agl_m=30.48, ceiling_exceeded_zone="yellow",
+                 label="Approach sector, 3.55–4.48 km: green up to 100 ft (30.48 m), FRZ above (sector G)"),
+        ZoneRing(zone="green", inner_km=4.48, outer_km=5.4, ceiling_agl_m=60.96, ceiling_exceeded_zone="yellow",
+                 label="Approach sector, 4.48–5.4 km: green up to 200 ft (60.96 m), FRZ above (sector H)"),
+        ZoneRing(zone="green", inner_km=5.4, outer_km=6.32, ceiling_agl_m=91.44, ceiling_exceeded_zone="yellow",
+                 label="Approach sector, 5.4–6.32 km: green up to 300 ft (91.44 m), FRZ above (sector I)"),
+    ])
+
+
+BR_DECEA_ZONE_RULES = ZoneRules(
+    profile="br_decea",
+    jurisdiction="BR",
+    distance_from="perimeter",
+    reference=(
+        "Brazil's ICA 100-40, Aeronaves Não Tripuladas e o Acesso ao Espaço Aéreo Brasileiro (Portaria "
+        "DECEA nº 2.094/DNOR8 of 18 March 2026, in force 1 July 2026). Every flight needs DECEA's "
+        "authorisation through SARPAS, 250 g drones included (Art. 19). The open category is up to "
+        "25 kg, within sight, at most 400 ft (120 m) above ground and clear of TRA, TSA, restricted areas "
+        "and FRZ (Art. 38), so the open airspace is green up to 120 m and yellow above. Around airports "
+        "and heliports the Flight Restriction Zone (FRZ) steps up with distance (Art. 14, 15): from the "
+        "ground within 1.74 km, above 100 ft to 2.35 km, above 200 ft to 2.96 km and above 300 ft to "
+        "3.57 km; a flight into it needs a Termo de Coordenação (Art. 28): yellow bands with those "
+        "ceilings. In the approach and departure sectors (ZAD), 20 degrees either side of each runway's "
+        "extended centreline, the FRZ reaches further: from the ground to 3.55 km from the runway end, "
+        "then above 100, 200 and 300 ft out to 4.48, 5.4 and 6.32 km. Assumptions, not published values: "
+        "the surrounding distances are measured from the aerodrome's outline (the OpenStreetMap "
+        "boundary, else the hull of the OurAirports runways, else the reference point minus an assumed "
+        "radius); a sector opens from a point 300 m inside the runway end and its steps are measured "
+        "from the end, the wider reading of the figure on both counts; an airport whose runway ends the "
+        "data pack doesn't have gets the sector steps in every direction; every OurAirports airport and "
+        "heliport counts, which is more than DECEA's register; heliports take the IFR heliport "
+        "distances, the larger ones. Not modelled: the FRZ of security areas (refineries, prisons, "
+        "military areas, power and water installations and others, Art. 13), prohibited, restricted and "
+        "danger areas, helicopter routes, and the 200 ft (60 m) and 300 m limits of recreational flights "
+        "(Art. 32). Always check SARPAS before flight."
+    ),
+    default_zone="green",
+    default_ceiling_agl_m=120.0,
+    default_ceiling_exceeded_zone="yellow",
+    rules=[
+        AerodromeZoneRule(aerodrome_types=["large_airport"], assumed_radius_km=2.0, rings=_br_frz(), approach=_br_zad()),
+        AerodromeZoneRule(aerodrome_types=["medium_airport"], assumed_radius_km=1.0, rings=_br_frz(), approach=_br_zad()),
+        AerodromeZoneRule(aerodrome_types=["small_airport"], assumed_radius_km=0.5, rings=_br_frz(), approach=_br_zad()),
+        AerodromeZoneRule(aerodrome_types=["heliport"], assumed_radius_km=0.1, rings=_br_frz()),
+    ],
+)
+"""Brazil's ICA 100-40 (2026): 120 m, the FRZ height steps around airports and heliports, and the
+longer ones in the sectors off each runway end."""
+
+UK_CAA_ZONE_RULES = ZoneRules(
+    profile="uk_caa",
+    jurisdiction="GB",
+    distance_from="perimeter",
+    reference=(
+        "UK open category (UK Regulation (EU) 2019/947 as retained, UAS.OPEN.010) and the CAA Drone and "
+        "Model Aircraft Code: never more than 120 m (400 ft) from the closest point of the earth's "
+        "surface, so the open airspace is green up to 120 m and yellow above. The Air Navigation Order "
+        "sets Flight Restriction Zones around protected aerodromes: the aerodrome traffic zone plus a "
+        "Runway Protection Zone 5 km by 1 km from each threshold, up to 2,000 ft above the aerodrome, "
+        "where no drone may fly without permission from the aerodrome's air traffic control, or from "
+        "the aerodrome when ATC is not operating. Prisons and National Security "
+        "Act sites have Flight Restriction Zones too, each naming who grants permission. There are no "
+        "distances to draw: the zones, with the other restricted, danger and prohibited areas that apply "
+        "to unmanned aircraft, are the UK AIP ENR 5.1 dataset NATS publishes each AIRAC cycle, which a "
+        "UK pack fetches into its zones layer. Not modelled: temporary restrictions (NOTAM, AIP "
+        "Supplements) and each open subcategory's distances from people and built-up areas. Always "
+        "check the current restrictions (NOTAM and the UK AIP, or an app built on them) before flight."
+    ),
+    default_zone="green",
+    default_ceiling_agl_m=120.0,
+    default_ceiling_exceeded_zone="yellow",
+    rules=[],
+)
+"""The UK: 120 m, and the zones of the NATS ENR 5.1 dataset in the pack."""
+
+ZoneProfile = Literal["dgca_2021", "conservative_illustrative", "eu_open", "faa_part107", "nz_part101", "au_part101", "uk_caa", "br_decea", "custom"]
 
 ZONE_RULE_PROFILES: dict[str, ZoneRules] = {
     "dgca_2021": DGCA_2021_ZONE_RULES,
     "conservative_illustrative": CONSERVATIVE_ILLUSTRATIVE,
+    "eu_open": EU_OPEN_ZONE_RULES,
+    "faa_part107": FAA_PART_107_ZONE_RULES,
+    "nz_part101": NZ_PART_101_ZONE_RULES,
+    "au_part101": AU_PART_101_ZONE_RULES,
+    "uk_caa": UK_CAA_ZONE_RULES,
+    "br_decea": BR_DECEA_ZONE_RULES,
 }
 """Named rule sets for ``zone_profile``; ``custom`` means the analysis' own ``zone_rules``."""
 
 
+# EU Regulation 2019/947 applies in the 27 member states; Switzerland applies it too (FOCA, 2023)
+_EU_OPEN_ISO3 = frozenset(
+    "AUT BEL BGR HRV CYP CZE DNK EST FIN FRA DEU GRC HUN IRL ITA LVA LTU LUX MLT NLD POL PRT ROU SVK "
+    "SVN ESP SWE CHE".split()
+)
+_US_ISO3 = frozenset({"USA", "PRI", "GUM", "VIR", "ASM", "MNP"})
+
+
+# @relation(LLR-MOD-001, scope=function)
+def country_profile(iso3: str | None) -> str | None:
+    """The rule set a new pack in country ``iso3`` defaults to, or None when there is none yet."""
+    code = (iso3 or "").upper()
+    if code in _US_ISO3:
+        return "faa_part107"
+    if code in _EU_OPEN_ISO3:
+        return "eu_open"
+    return {"IND": "dgca_2021", "NZL": "nz_part101", "AUS": "au_part101", "GBR": "uk_caa", "BRA": "br_decea"}.get(code)
+
+
+# @relation(LLR-MOD-001, scope=function)
 def profile_rules(profile: str, custom: ZoneRules | None = None) -> ZoneRules:
     """The rules a run uses: its own ``zone_rules`` (profile ``custom``), else the named rule set."""
     return custom if custom is not None else ZONE_RULE_PROFILES[profile]
@@ -324,6 +597,12 @@ def profile_rules(profile: str, custom: ZoneRules | None = None) -> ZoneRules:
 ZONE_PROFILE_LABELS: dict[str, str] = {
     "dgca_2021": "DGCA 2021 airspace map (bands from the airport perimeter)",
     "conservative_illustrative": "Conservative illustrative (reference point, before zone profiles)",
+    "eu_open": "EU open category (120 m; zones from the pack's national zone file)",
+    "faa_part107": "FAA Part 107 (400 ft; controlled airspace from the pack's UAS Facility Map)",
+    "nz_part101": "New Zealand Part 101 (400 ft; 4 km from every aerodrome's boundary)",
+    "au_part101": "Australia CASR Part 101 (400 ft; no-fly 3 NM around controlled aerodromes)",
+    "uk_caa": "UK open category (120 m; Flight Restriction Zones from the pack's NATS dataset)",
+    "br_decea": "Brazil ICA 100-40 (120 m; FRZ height steps around airports and heliports, further off the runway ends)",
     "custom": "Custom rules",
 }
 
@@ -331,7 +610,42 @@ RED_ZONES_NOTICE = (
     "Red zones are not published as open data, so none are shown unless a data pack or your own "
     f"layers carry them: verify on Digital Sky ({DIGITAL_SKY_URL})."
 )
-"""Carried by every airspace result (``assessment_banner``)."""
+"""Carried by every airspace result under India's rules (``assessment_banner``)."""
+
+ZONES_NOTICE = (
+    "Only the zones AirBrief has are checked: the data pack's national zone file and your own "
+    "layers. Check the national authority's official map before every flight."
+)
+"""The banner under any other country's rules."""
+
+US_ZONES_NOTICE = (
+    "Only the data pack's FAA UAS Facility Map (controlled airspace) and your own layers are "
+    "checked, not temporary flight restrictions, prohibited or restricted areas or national security "
+    "UAS flight restrictions. Check a B4UFLY app before every flight."
+)
+"""The banner under US rules (Part 107)."""
+
+
+def zones_notice(jurisdiction: str | None) -> str:
+    if jurisdiction == "IN":
+        return RED_ZONES_NOTICE
+    return US_ZONES_NOTICE if jurisdiction == "US" else ZONES_NOTICE
+
+
+def official_map(jurisdiction: str | None) -> str:
+    """Where to check an area AirBrief could not assess."""
+    if jurisdiction == "IN":
+        return f"DGCA Digital Sky ({DIGITAL_SKY_URL})"
+    if jurisdiction == "US":
+        return f"the FAA UAS Facility Maps ({FAA_FACILITY_MAPS_URL}) or a B4UFLY app"
+    return "the national authority's official map"
+
+
+# @relation(LLR-MOD-002, scope=function)
+def airspace_disclaimer(jurisdiction: str | None) -> str:
+    if jurisdiction == "IN":
+        return DISCLAIMER_AIRSPACE
+    return DISCLAIMER_AIRSPACE_US if jurisdiction == "US" else DISCLAIMER_AIRSPACE_ELSEWHERE
 
 # SORA-style intrinsic ground risk class table (structure of JARUS SORA 2.5, Main Body, Table 2).
 # Columns: (max characteristic dimension m, max speed m/s). Rows: population density upper bound
@@ -387,6 +701,14 @@ SORA_ASSEMBLY_BANDS: tuple[float, float] = (40_000.0, 400_000.0)
 DISCLAIMER_AIRSPACE = (
     "Indicative only — not an official airspace map and not a substitute for DGCA Digital Sky "
     "or any other authority's authorisation."
+)
+DISCLAIMER_AIRSPACE_ELSEWHERE = (
+    "Indicative only — not an official airspace map and not a substitute for the national "
+    "authority's map or authorisation."
+)
+DISCLAIMER_AIRSPACE_US = (
+    "Indicative only — not an official airspace map and not a substitute for B4UFLY, the FAA UAS "
+    "Facility Maps or an FAA airspace authorisation."
 )
 DISCLAIMER_GROUND_RISK = (
     "Evidence for a SORA-style ground-risk assessment, not the assessment itself. Population data "

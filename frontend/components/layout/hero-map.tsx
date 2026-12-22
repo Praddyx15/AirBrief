@@ -1,3 +1,4 @@
+import { tr } from "@/lib/messages";
 import { cn } from "@/lib/utils";
 
 // Landing hero illustration. Zones are colour + hatch + label, never colour alone; the fixed
@@ -56,11 +57,8 @@ export function HeroMap({ className }: { className?: string }) {
       className={cn("block h-auto w-full", className)}
       preserveAspectRatio="xMidYMid meet"
     >
-      <title id="hero-map-title">Illustration of an AirBrief map</title>
-      <desc id="hero-map-desc">
-        An aerodrome surrounded by red, yellow and green airspace rings, a survey area with parallel flight lines, a
-        flight track, and a hexagonal flyability grid.
-      </desc>
+      <title id="hero-map-title">{tr("layout.hero.title")}</title>
+      <desc id="hero-map-desc">{tr("layout.hero.desc")}</desc>
       <defs>
         <pattern id="hero-hatch-red" width="8" height="8" patternUnits="userSpaceOnUse">
           <path d="M0,0 L8,8 M8,0 L0,8" className="stroke-zone-red" strokeWidth="1" />
@@ -123,14 +121,14 @@ export function HeroMap({ className }: { className?: string }) {
         {/* zone labels */}
         <g className="fill-fg font-mono" fontSize="11">
           <text x={AERODROME.x + 10} y={AERODROME.y + 34}>
-            RED
+            {tr("layout.hero.red")}
           </text>
           {/* upper right of the yellow ring, clear of the flight-track label below it */}
           <text x={AERODROME.x + 34} y={AERODROME.y - 62}>
-            YELLOW
+            {tr("layout.hero.yellow")}
           </text>
           <text x={AERODROME.x + 64} y={AERODROME.y + 134}>
-            GREEN
+            {tr("layout.hero.green")}
           </text>
           <text x={AERODROME.x - 26} y={AERODROME.y - 16} className="fill-fg-muted">
             VOXX
@@ -145,10 +143,10 @@ export function HeroMap({ className }: { className?: string }) {
           ))}
         </g>
         <text x="96" y="296" className="fill-fg font-mono" fontSize="11">
-          1.19 km²
+          {tr("layout.hero.area")}
         </text>
         <text x="96" y="310" className="fill-fg-muted font-mono" fontSize="10">
-          GSD 2.74 cm/px
+          {tr("layout.hero.gsd")}
         </text>
 
         {/* flight track (dashed beyond the limit) */}
@@ -170,7 +168,7 @@ export function HeroMap({ className }: { className?: string }) {
         <circle cx="232" cy="300" r="4" className="fill-bg stroke-ok" strokeWidth="2" />
         <path d="M418,206 l-7,-3 l2,7 z" className="fill-danger" />
         <text x="420" y="224" className="fill-fg font-mono" fontSize="10">
-          135 m AGL &gt; 120 m
+          {tr("layout.hero.overLimit")}
         </text>
 
         {/* flyability hex grid */}
@@ -188,13 +186,13 @@ export function HeroMap({ className }: { className?: string }) {
         <g transform="translate(28 34)" className="fill-fg-muted">
           <path d="M0,-14 L6,4 L0,0 L-6,4 Z" className="fill-fg" />
           <text x="-4" y="18" fontSize="10" className="font-mono">
-            N
+            {tr("layout.hero.north")}
           </text>
         </g>
         <g transform="translate(24 398)">
           <path d="M0,0 H80 M0,-4 V4 M40,-3 V3 M80,-4 V4" className="stroke-fg" strokeWidth="1.25" fill="none" />
           <text x="88" y="4" fontSize="10" className="fill-fg-muted font-mono">
-            1 km
+            {tr("layout.hero.scale")}
           </text>
         </g>
       </g>

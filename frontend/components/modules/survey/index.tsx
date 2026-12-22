@@ -11,6 +11,7 @@
 import type { PickingInfo } from "@deck.gl/core";
 import { categorical } from "@/lib/colors";
 import { formatDuration } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import {
   MODULE_META,
   type LegendSpec,
@@ -27,10 +28,10 @@ import { SurveyPanel } from "./panel";
 import { SurveyResults } from "./results";
 
 const LAYERS = [
-  { id: "survey:input", label: "Survey area", resultLayer: "input" },
-  { id: "survey:blocks", label: "Battery blocks", resultLayer: "blocks" },
-  { id: "survey:lines", label: "Coverage pattern (visual)", resultLayer: "lines" },
-  { id: "survey:takeoff", label: "Take-off", resultLayer: "takeoff" },
+  { id: "survey:input", label: tr("survey.layers.input"), resultLayer: "input" },
+  { id: "survey:blocks", label: tr("survey.layers.blocks"), resultLayer: "blocks" },
+  { id: "survey:lines", label: tr("survey.layers.lines"), resultLayer: "lines" },
+  { id: "survey:takeoff", label: tr("survey.layers.takeoff"), resultLayer: "takeoff" },
 ] as const;
 
 type AnyFc = FeatureCollection<Geometry | null, Record<string, unknown>>;
@@ -41,14 +42,17 @@ function buildSurveyLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Mod
   const palette = mapPalette();
   const highlight = ctx.resultHighlight;
   const spraying = result.mode === "spraying";
-  const noun = spraying ? "Sortie" : "Battery";
+  const blockName = (index: number) => (spraying ? tr("survey.sortieN", { index }) : tr("survey.batteryN", { index }));
   // `label` names the block as the table does ("Sortie 3" when spraying), for the map tooltip.
   type BlockFeature = { type: "Feature"; geometry: Geometry; properties: { index: number; label: string } };
   const blockFeatures = derived(result.blocks, "survey:block-features", (): BlockFeature[] =>
     result.blocks.map((b) => ({
       type: "Feature",
       geometry: b.polygon as unknown as Geometry,
-      properties: { index: b.index, label: `${spraying ? "Sortie" : "Battery block"} ${b.index}` },
+      properties: {
+        index: b.index,
+        label: spraying ? tr("survey.sortieN", { index: b.index }) : tr("survey.map.batteryBlockN", { index: b.index }),
+      },
     })),
   );
   const labelData = derived(result.blocks, "survey:block-labels", () =>
@@ -82,7 +86,7 @@ function buildSurveyLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Mod
       id: "survey:blocks/labels",
       data: labelData,
       getPosition: (d) => d.position,
-      getText: (d) => `${noun} ${d.index}`,
+      getText: (d) => blockName(d.index),
       size: 11,
       updateTriggers: [ctx.theme],
     }),
@@ -99,17 +103,17 @@ function buildSurveyLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Mod
   const legends: LegendSpec[] = [
     {
       id: "survey:blocks",
-      title: spraying ? "Sorties" : "Battery blocks",
+      title: spraying ? tr("survey.map.sorties") : tr("survey.map.batteryBlocks"),
       kind: "categorical",
       layerId: "survey:blocks",
       items: result.blocks.slice(0, 8).map((b) => ({
-        label: `${noun} ${b.index}`,
+        label: blockName(b.index),
         color: blockColor(b.index),
         detail: formatDuration(b.minutes * 60),
       })),
       note:
         result.blocks.length > 8
-          ? `${result.blocks.length - 8} more in the table. ${spraying ? SPRAY_NOTE : ESTIMATE_NOTE}`
+          ? tr("survey.map.moreInTable", { count: result.blocks.length - 8, note: spraying ? SPRAY_NOTE : ESTIMATE_NOTE })
           : spraying
             ? SPRAY_NOTE
             : ESTIMATE_NOTE,
@@ -133,7 +137,7 @@ function buildSurveyLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Mod
         id: "survey:takeoff/label",
         data: derived(t, "survey:takeoff-label", () => [t]),
         getPosition: (d) => [d.lon, d.lat],
-        getText: () => "Take-off",
+        getText: () => tr("survey.map.takeoff"),
         pixelOffset: [0, -18],
         size: 11,
         updateTriggers: [ctx.theme],
@@ -141,10 +145,16 @@ function buildSurveyLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Mod
     );
     legends.push({
       id: "survey:takeoff",
-      title: "Take-off",
+      title: tr("survey.map.takeoff"),
       kind: "categorical",
       layerId: "survey:takeoff",
-      items: [{ label: result.transit_km != null ? "Take-off (transit legs start here)" : "Take-off", color: "var(--accent)", shape: "point" }],
+      items: [
+        {
+          label: result.transit_km != null ? tr("survey.map.takeoffTransit") : tr("survey.map.takeoff"),
+          color: "var(--accent)",
+          shape: "point",
+        },
+      ],
     });
   }
   return { layers, legends };
@@ -152,11 +162,11 @@ function buildSurveyLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Mod
 
 function describeSurveyPick(info: PickingInfo): string | null {
   const id = info.layer?.id ?? "";
-  if (id.startsWith("survey:takeoff")) return "Take-off";
+  if (id.startsWith("survey:takeoff")) return tr("survey.map.takeoff");
   if (!id.startsWith("survey:blocks") || !info.object) return null;
   const props = (info.object as { properties?: { index?: number; label?: string } }).properties;
   if (typeof props?.label === "string") return props.label;
-  return typeof props?.index === "number" ? `Battery block ${props.index}` : null;
+  return typeof props?.index === "number" ? tr("survey.map.batteryBlockN", { index: props.index }) : null;
 }
 
 export const definition: ModuleDefinition = withBatch({

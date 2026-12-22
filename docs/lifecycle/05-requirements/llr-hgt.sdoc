@@ -1,0 +1,168 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: heights
+UID: AB-LLR-HGT
+VERSION: Issue 1
+DATE: 2026-11-21
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/heights.py`, written from the code as read on 2026-11-21 (RS-13): runs and crossings, stretches beyond a limit, the take-off point, the flight level and heights above ground. Design: `docs/lifecycle/06-design/lld-hgt.md`.
+
+Not yet covered (planned): `_height_issues`, `resolve_heights`, `height_issues`, `reference_phrase`, `dem_info`, and the line-of-sight module. The tests that appear to cover these requirements are `tests/core/test_heights.py` and `test_geoid.py`; none carries a trace tag yet and none was run. Not machine-checked.
+<<<
+
+[REQUIREMENT]
+UID: LLR-HGT-001
+STATUS: Active
+STATEMENT: >>>
+`index_runs(mask)` returns the inclusive `(start, end)` index pairs of every run of true values, in order; an all-false or empty mask gives an empty list.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-002
+
+[REQUIREMENT]
+UID: LLR-HGT-002
+STATUS: Active
+STATEMENT: >>>
+The crossing between two samples at distances `d0`, `d1` with excesses `e0`, `e1` is `d0 + f * (d1 - d0)` with `f = -e0 / (e1 - e0)` held to 0..1; when either excess is not finite or they are equal, the crossing is `d1`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-002
+
+[REQUIREMENT]
+UID: LLR-HGT-003
+STATUS: Active
+STATEMENT: >>>
+`segments(mask, distance, excess)` returns `(start_m, end_m)` per run: with `excess`, the start is the crossing with the sample before the run and the end the crossing with the sample after it; a run that begins at the first sample starts there, and one that ends at the last sample ends there; without `excess` a run spans its first to its last sample.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-002
+
+[REQUIREMENT]
+UID: LLR-HGT-004
+STATUS: Active
+STATEMENT: >>>
+`height_segments(distance, agl, limit, kind)` takes `limit` as one number or one per sample; the excess is `limit - agl` for `kind = "below"` and `agl - limit` for `"above"`, and any other kind raises `ValueError`. A sample belongs to a stretch only when its excess is finite and greater than 1e-6 m, so samples with an unknown height or no limit never do. Each stretch reports `start_m`, `end_m`, `length_m`, `peak_agl_m` (the lowest height for "below", the highest for "above") and `limit_m` (the lowest limit in the run), each rounded to 0.01 m.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-002
+
+[REQUIREMENT]
+UID: LLR-HGT-005
+STATUS: Active
+STATEMENT: >>>
+`flight_level(ref, value, takeoff_elev, geoid)` returns, in m AMSL: `value` for `amsl`; `value - N` for `ellipsoid`, with `N` the geoid height at take-off, taken as 0 when unknown; `takeoff_elev + value` for `takeoff` when the take-off elevation is known; None for `agl` and for `takeoff` with an unknown take-off elevation.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py, test_geoid.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-001
+
+[REQUIREMENT]
+UID: LLR-HGT-006
+STATUS: Active
+STATEMENT: >>>
+For `agl`, `heights_from_ground` returns a height above ground equal to the planned value at every sample and an AMSL height of ground + value, not a number where the ground is unknown.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-001
+
+[REQUIREMENT]
+UID: LLR-HGT-007
+STATUS: Active
+STATEMENT: >>>
+For a plan with a known flight level `L`, `heights_from_ground` returns AMSL = `L` at every sample and height above ground = `L - ground` where the ground is known. Where the ground is unknown the height above ground is the planned value for `takeoff`, and `L - takeoff elevation` for `amsl` and `ellipsoid`, or not a number when the take-off elevation is unknown too.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+As built: an unknown ground cell is filled with the take-off ground, which assumes flat terrain there. `terrain_gaps` is expected to report it (the issue builder was not read; to confirm).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-001
+
+[REQUIREMENT]
+UID: LLR-HGT-008
+STATUS: Active
+STATEMENT: >>>
+For `takeoff` with an unknown take-off elevation, `heights_from_ground` returns a height above ground equal to the planned value at every sample (flat ground at the take-off level) and an AMSL height that is not a number.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+As built. Over rising ground this overstates the height above ground; `takeoff_elevation_unknown` is the issue that tells the user (REQ-HGT-004). Logged as PR-005 to confirm that the verdict cannot be "pass" in this case.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-004
+
+[REQUIREMENT]
+UID: LLR-HGT-009
+STATUS: Active
+STATEMENT: >>>
+`default_takeoff(geom)` returns, with its source: the first vertex of the first line when the geometry has a line (`first_vertex`); else, for a polygon, its centroid after unwrapping across the antimeridian, replaced by a point inside the polygon when the centroid is not covered by it, with the longitude brought back to -180..180 (`centroid`); else the first point (`point`); else the centroid of whatever is left.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-003
+
+[REQUIREMENT]
+UID: LLR-HGT-010
+STATUS: Active
+STATEMENT: >>>
+`takeoff_point` uses the given position when there is one (source "given" unless named), else the default take-off of the geometry, and raises `ValueError` with neither. The elevation is the override when given (`elevation_source = "override"`), else the terrain sample when finite (`"dem"`), else None with no source. Longitude and latitude are rounded to 8 decimals, the elevation to 0.01 m and the geoid height to 0.001 m; the geoid height is None when the grid is absent or has no finite value there.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py, test_geoid.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-003
+
+[REQUIREMENT]
+UID: LLR-HGT-011
+STATUS: Active
+STATEMENT: >>>
+A single raster sample that is not finite is returned as None (unknown), never as 0.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py, test_raster.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-004

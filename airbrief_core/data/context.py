@@ -37,8 +37,8 @@ __all__ = [
     "search_places",
 ]
 
-ContextLayer = Literal["aerodromes", "rings", "zones", "obstacles", "water", "coverage"]
-CONTEXT_LAYERS: tuple[ContextLayer, ...] = ("aerodromes", "rings", "zones", "obstacles", "water", "coverage")
+ContextLayer = Literal["aerodromes", "rings", "zones", "obstacles", "power", "water", "coverage"]
+CONTEXT_LAYERS: tuple[ContextLayer, ...] = ("aerodromes", "rings", "zones", "obstacles", "power", "water", "coverage")
 """Context layer names, in drawing order from the top of the legend."""
 MAX_CONTEXT_SPAN_DEG = 2.0
 """Largest view (degrees of longitude and of latitude) one context request may cover."""
@@ -126,6 +126,7 @@ def aerodrome_detail(aero: Aerodrome) -> str:
     return " · ".join(parts)
 
 
+# @relation(LLR-API-028, scope=function)
 def search_places(pack: DataPack, query: str, limit: int = 10) -> list[PlaceMatch]:
     """Aerodromes of ``pack`` matching ``query`` (case-insensitive), best first.
 
@@ -167,6 +168,7 @@ class PackContext:
     counts: dict[str, int] = field(default_factory=dict)
 
 
+# @relation(LLR-API-027, scope=function)
 def check_context_bbox(bbox: BBox) -> None:
     """Refuse a view larger than :data:`MAX_CONTEXT_SPAN_DEG` (``area_too_large``) or one that
     is not a valid WGS84 box (``invalid_params``)."""
@@ -265,6 +267,8 @@ def _ring_features(pack: DataPack, view: BBox, profile: str = "dgca_2021") -> li
 
 
 def _zone_features(pack: DataPack, view: BBox) -> list[dict[str, Any]]:
+    from ..analyses.zones import needs_permission
+
     area = box(*view.as_list())
     out: list[dict[str, Any]] = []
     for i, zone in enumerate(pack.zones()):
@@ -281,6 +285,7 @@ def _zone_features(pack: DataPack, view: BBox) -> list[dict[str, Any]]:
                     "name": zone.name,
                     "zone": zone.zone,
                     "ceiling_agl_m": zone.ceiling_agl_m,
+                    "permission_required": needs_permission(zone),
                     "note": zone.note,
                 },
             }
@@ -299,6 +304,15 @@ def _height(value: Any) -> float:
 def _obstacle_features(pack: DataPack, view: BBox) -> list[dict[str, Any]]:
     # Tallest first, so a view cut at the limit keeps the obstacles that matter most.
     found = sorted(pack.obstacles().in_bbox(view.as_list()), key=lambda f: -_height(f.get("height_m")))
+    return [f.to_feature() for f in found]
+
+
+def _power_features(pack: DataPack, view: BBox) -> list[dict[str, Any]]:
+    # Highest voltage, then longest first: a view cut at the limit keeps the big lines.
+    found = sorted(
+        pack.power().intersecting(box(*view.as_list())),
+        key=lambda f: (-(f.voltage_kv or 0.0), -f.geometry.length),
+    )
     return [f.to_feature() for f in found]
 
 
@@ -332,11 +346,13 @@ _BUILDERS = {
     "rings": _ring_features,
     "zones": _zone_features,
     "obstacles": _obstacle_features,
+    "power": _power_features,
     "water": _water_features,
     "coverage": _coverage_features,
 }
 
 
+# @relation(LLR-API-027, scope=function)
 def build_context(
     pack: DataPack,
     bbox: BBox,

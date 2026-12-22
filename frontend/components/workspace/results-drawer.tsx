@@ -13,8 +13,10 @@ import {
   SlidersHorizontal,
   Table2,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { AnalysisExportMenu } from "@/components/report/analysis-export";
 import { formatDate, formatDuration, formatNumber, formatRelative } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import { analysisParamsSummary, type ModuleDefinition } from "@/lib/modules";
 import { useAddedByVisitor, useMeta } from "@/lib/queries";
 import { DRAWER_MIN_HEIGHT, useUnits } from "@/lib/store";
@@ -35,10 +37,10 @@ import { AnalysisStatusBadge, MeasurementStatusBadge, VisitorBadge } from "./sta
 
 export type DrawerTab = "results" | "layers" | "history";
 
-const TAB_TRIGGERS: readonly { value: DrawerTab; icon: typeof BarChart3; label: string }[] = [
-  { value: "results", icon: BarChart3, label: "Results" },
-  { value: "layers", icon: Table2, label: "Layers as table" },
-  { value: "history", icon: History, label: "History" },
+const TAB_TRIGGERS: readonly { value: DrawerTab; icon: typeof BarChart3 }[] = [
+  { value: "results", icon: BarChart3 },
+  { value: "layers", icon: Table2 },
+  { value: "history", icon: History },
 ];
 
 /** A map layer that can be shown as a table. */
@@ -121,7 +123,7 @@ const ENUM_VALUE = /^[a-z0-9]+(?:_[a-z0-9]+)+$/;
 function cellText(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "number") return formatNumber(value, { maximumFractionDigits: 4 });
-  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "boolean") return value ? tr("workspace.drawer.yes") : tr("workspace.drawer.no");
   if (typeof value === "string") return ENUM_VALUE.test(value) ? humanizeKey(value) : value;
   try {
     const s = JSON.stringify(value);
@@ -137,14 +139,15 @@ function sortable(value: unknown): string | number | boolean | null {
 }
 
 function ResultLayerTable({ source }: { source: LayerTableSource }) {
+  const t = useTranslations("workspace.drawer");
   const rows = React.useMemo<ResultRow[]>(
     () =>
       (source.collection?.features ?? []).map((f, i) => ({
         i,
-        geometry: f.geometry?.type ?? "none",
+        geometry: f.geometry?.type ?? t("none"),
         props: (f.properties ?? {}) as Record<string, unknown>,
       })),
-    [source.collection],
+    [source.collection, t],
   );
   const keys = React.useMemo(() => {
     const seen = new Set<string>();
@@ -154,7 +157,7 @@ function ResultLayerTable({ source }: { source: LayerTableSource }) {
   const columns = React.useMemo<DataTableColumn<ResultRow>[]>(
     () => [
       { id: "#", header: "#", numeric: true, width: 56, cell: (r) => r.i + 1, sortValue: (r) => r.i },
-      { id: "geometry", header: "Geometry", cell: (r) => r.geometry, sortValue: (r) => r.geometry },
+      { id: "geometry", header: t("geometry"), cell: (r) => r.geometry, sortValue: (r) => r.geometry },
       ...keys.map<DataTableColumn<ResultRow>>((k, idx) => ({
         id: `p:${k}`,
         header: columnHeader(k),
@@ -164,18 +167,18 @@ function ResultLayerTable({ source }: { source: LayerTableSource }) {
         sortValue: (r) => sortable(r.props[k]),
       })),
     ],
-    [keys, rows],
+    [keys, rows, t],
   );
   return (
     <DataTable
       data={rows}
       columns={columns}
       getRowId={(r) => r.i}
-      caption={`${source.label} as a table`}
+      caption={t("tableOf", { layer: source.label })}
       dense
       maxHeight="100%"
       className="min-h-0 flex-1"
-      emptyState={<EmptyState compact title="This layer is empty" />}
+      emptyState={<EmptyState compact title={t("emptyLayer")} />}
     />
   );
 }
@@ -193,17 +196,18 @@ function DatasetLayerTable({
   onSelect: (index: number) => void;
   onHover: (index: number | null) => void;
 }) {
+  const t = useTranslations("workspace.drawer");
   const units = useUnits();
   const rows = React.useMemo(() => featureRows(collection, repaired), [collection, repaired]);
   const columns = React.useMemo<DataTableColumn<FeatureRow>[]>(
     () => [
       { id: "index", header: "#", numeric: true, width: 56, cell: (r) => r.index, sortValue: (r) => r.index },
-      { id: "name", header: "Name", rowHeader: true, cell: (r) => <span className="block max-w-56 truncate">{r.name}</span>, sortValue: (r) => r.name },
-      { id: "layer", header: "Layer", cell: (r) => r.layer, sortValue: (r) => r.layer },
-      { id: "type", header: "Type", cell: (r) => r.type, sortValue: (r) => r.type },
+      { id: "name", header: t("name"), rowHeader: true, cell: (r) => <span className="block max-w-56 truncate">{r.name}</span>, sortValue: (r) => r.name },
+      { id: "layer", header: t("layer"), cell: (r) => r.layer, sortValue: (r) => r.layer },
+      { id: "type", header: t("type"), cell: (r) => r.type, sortValue: (r) => r.type },
       {
         id: "status",
-        header: "Status",
+        header: t("status"),
         cell: (r) => (
           <span className="inline-flex items-center gap-1.5">
             <MeasurementStatusBadge status={r.status} />
@@ -212,26 +216,26 @@ function DatasetLayerTable({
         ),
         sortValue: (r) => r.status,
       },
-      { id: "area", header: "Area", numeric: true, cell: (r) => formatAreaCell(r.area, units), sortValue: (r) => r.area },
-      { id: "length", header: "Length", numeric: true, cell: (r) => formatLengthCell(r.length, units), sortValue: (r) => r.length },
-      { id: "map", header: "On map", cell: (r) => (r.hasGeometry ? "Yes" : "No (unknown CRS)"), sortValue: (r) => r.hasGeometry },
+      { id: "area", header: t("area"), numeric: true, cell: (r) => formatAreaCell(r.area, units), sortValue: (r) => r.area },
+      { id: "length", header: t("length"), numeric: true, cell: (r) => formatLengthCell(r.length, units), sortValue: (r) => r.length },
+      { id: "map", header: t("onMap"), cell: (r) => (r.hasGeometry ? t("yes") : t("noCrs")), sortValue: (r) => r.hasGeometry },
     ],
-    [units],
+    [units, t],
   );
   return (
     <DataTable
       data={rows}
       columns={columns}
       getRowId={(r) => r.index}
-      caption="Dataset features as a table"
+      caption={t("datasetCaption")}
       onRowClick={(r) => onSelect(r.index)}
       onRowHover={(r) => onHover(r?.index ?? null)}
       selectedRowIds={selected}
-      getRowLabel={(r) => `Select ${r.name}`}
+      getRowLabel={(r) => t("selectRow", { name: r.name })}
       dense
       maxHeight="100%"
       className="min-h-0 flex-1"
-      emptyState={<EmptyState compact title="No features" />}
+      emptyState={<EmptyState compact title={t("noFeatures")} />}
     />
   );
 }
@@ -272,10 +276,11 @@ export interface ResultsDrawerProps {
 }
 
 function EditParametersButton({ onClick, className }: { onClick: () => void; className?: string }) {
+  const t = useTranslations("workspace.drawer");
   return (
     <Button size="sm" variant="secondary" onClick={onClick} className={className}>
       <SlidersHorizontal aria-hidden />
-      Edit parameters
+      {t("editParameters")}
     </Button>
   );
 }
@@ -310,6 +315,7 @@ export function ResultsDrawer({
   editParametersInBar = false,
   className,
 }: ResultsDrawerProps) {
+  const t = useTranslations("workspace.drawer");
   const sectionRef = React.useRef<HTMLElement>(null);
   const maxHeight = useMaxDrawerHeight(sectionRef);
   const h = clamp(height, DRAWER_MIN_HEIGHT, maxHeight);
@@ -351,7 +357,7 @@ export function ResultsDrawer({
 
   const Results = module.Results;
   const showsAnalysisModule = module.kinds.length > 0;
-  const activeTable = layerTables.find((t) => t.id === layerTableId) ?? layerTables[0] ?? null;
+  const activeTable = layerTables.find((table) => table.id === layerTableId) ?? layerTables[0] ?? null;
 
   let resultsBody: React.ReactNode;
   /** whether the visible results panel already shows "Edit parameters" (its empty states) */
@@ -364,8 +370,8 @@ export function ResultsDrawer({
       <EmptyState
         compact
         icon={<BarChart3 />}
-        title={`No ${module.label.toLowerCase()} results yet`}
-        description="Fill in the form in the inspector and run it. Results appear here."
+        title={t("noResults", { module: module.label.toLowerCase() })}
+        description={t("noResultsBody")}
         action={onEditParameters ? <EditParametersButton onClick={onEditParameters} /> : undefined}
       />
     );
@@ -375,15 +381,15 @@ export function ResultsDrawer({
       <EmptyState
         compact
         icon={<Ban />}
-        title="Cancelled: no results"
-        description="Change the parameters in the inspector if needed, then run it again."
+        title={t("cancelled")}
+        description={t("cancelledBody")}
         action={onEditParameters ? <EditParametersButton onClick={onEditParameters} /> : undefined}
       />
     );
   } else if (Results) {
     resultsBody = <Results analysis={analysis} datasetId={datasetId} file={file} />;
   } else {
-    resultsBody = <EmptyState compact title="This module has no results view" />;
+    resultsBody = <EmptyState compact title={t("noView")} />;
   }
 
   return (
@@ -391,7 +397,7 @@ export function ResultsDrawer({
       ref={sectionRef}
       id="results"
       tabIndex={-1}
-      aria-label="Results"
+      aria-label={t("region")}
       className={cn("relative z-drawer flex shrink-0 flex-col border-t border-border bg-surface outline-none", className)}
       style={open ? { height: h } : undefined}
     >
@@ -399,11 +405,11 @@ export function ResultsDrawer({
         <div
           role="separator"
           aria-orientation="horizontal"
-          aria-label="Resize results drawer"
+          aria-label={t("resize")}
           aria-valuemin={DRAWER_MIN_HEIGHT}
           aria-valuemax={maxHeight}
           aria-valuenow={h}
-          aria-valuetext={`${h} pixels tall`}
+          aria-valuetext={t("pixelsTall", { height: h })}
           tabIndex={0}
           onKeyDown={onSeparatorKey}
           onPointerDown={onPointerDown}
@@ -431,8 +437,8 @@ export function ResultsDrawer({
         {/* Wraps instead of pushing the drawer controls off-screen when space runs out (a
             tablet with the status badge and "Edit parameters" in the bar). */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5">
-          <TabsList aria-label="Results views" id={tabsId} className="h-8">
-            {TAB_TRIGGERS.map(({ value, icon: Icon, label }) => (
+          <TabsList aria-label={t("views")} id={tabsId} className="h-8">
+            {TAB_TRIGGERS.map(({ value, icon: Icon }) => (
               <TabsTrigger
                 key={value}
                 value={value}
@@ -447,7 +453,11 @@ export function ResultsDrawer({
                 )}
               >
                 <Icon aria-hidden />
-                {value === "results" ? (module.kinds.length > 0 ? `${module.label} results` : "Measurements") : label}
+                {value === "results"
+                  ? module.kinds.length > 0
+                    ? t("moduleResults", { module: module.label })
+                    : t("measurements")
+                  : t(`tabs.${value}`)}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -468,9 +478,9 @@ export function ResultsDrawer({
           <div className="ml-auto flex items-center gap-0.5">
             {open ? (
               <>
-                    <IconButton label="Make the drawer taller" icon={<ChevronUp />} size="icon-sm" onClick={() => setH(h + PAGE_STEP)} disabled={h >= maxHeight} />
+                    <IconButton label={t("taller")} icon={<ChevronUp />} size="icon-sm" onClick={() => setH(h + PAGE_STEP)} disabled={h >= maxHeight} />
                     <IconButton
-                      label="Make the drawer shorter"
+                      label={t("shorter")}
                       icon={<ChevronDown />}
                       size="icon-sm"
                       onClick={() => setH(h - PAGE_STEP)}
@@ -479,7 +489,7 @@ export function ResultsDrawer({
               </>
             ) : null}
             <IconButton
-              label={open ? "Hide results" : "Show results"}
+              label={open ? t("hide") : t("show")}
               icon={open ? <PanelBottomClose /> : <PanelBottomOpen />}
               size="icon-sm"
               aria-expanded={open}
@@ -496,7 +506,11 @@ export function ResultsDrawer({
               <>
                 {analysis && analysis.status !== "COMPLETED" ? (
                   analysis.status === "FAILED" ? (
-                    <ErrorState compact error={analysis.error ?? "The analysis failed."} title={`${analysisKindLabel(analysis.kind)} failed`} />
+                    <ErrorState
+                      compact
+                      error={analysis.error ?? t("analysisFailed")}
+                      title={t("failed", { kind: analysisKindLabel(analysis.kind) })}
+                    />
                   ) : (
                     <AnalysisJobProgress
                       compact
@@ -515,21 +529,24 @@ export function ResultsDrawer({
             {open ? (
               <>
                 {layerTables.length === 0 ? (
-                  <EmptyState compact icon={<Table2 />} title="No layers" description="Open a dataset or run an analysis to see its layers here." />
+                  <EmptyState compact icon={<Table2 />} title={t("noLayers")} description={t("noLayersBody")} />
                 ) : (
                   <>
                     <div className="flex items-center gap-2">
                       <Label htmlFor="drawer-layer-table" className="text-xs">
-                        Layer
+                        {t("layerLabel")}
                       </Label>
                       <Select value={activeTable?.id ?? ""} onValueChange={onLayerTableChange}>
                         <SelectTrigger id="drawer-layer-table" className="h-8 w-64 text-sm">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {layerTables.map((t) => (
-                            <SelectItem key={t.id} value={t.id}>
-                              {t.label} ({formatNumber(t.collection?.features.length ?? 0)})
+                          {layerTables.map((table) => (
+                            <SelectItem key={table.id} value={table.id}>
+                              {t("layerOption", {
+                                layer: table.label,
+                                count: formatNumber(table.collection?.features.length ?? 0),
+                              })}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -578,6 +595,7 @@ function HistoryTable({
   current: string | null;
   onOpen: (analysis: AnalysisInfo) => void;
 }) {
+  const t = useTranslations("workspace.drawer");
   const units = useUnits();
   const cameras = useMeta().data?.cameras;
   const addedByVisitor = useAddedByVisitor();
@@ -585,7 +603,7 @@ function HistoryTable({
     () => [
       {
         id: "kind",
-        header: "Analysis",
+        header: t("analysis"),
         rowHeader: true,
         // the badge wraps under the name w/ a narrow column (tablet drawer)
         cell: (a) =>
@@ -602,7 +620,7 @@ function HistoryTable({
       {
         // What tells repeated runs apart (height, camera, end points…).
         id: "params",
-        header: "Parameters",
+        header: t("parameters"),
         cell: (a) => {
           const summary = analysisParamsSummary(a, units, cameras);
           return summary ? (
@@ -615,10 +633,10 @@ function HistoryTable({
         },
         sortValue: (a) => analysisParamsSummary(a, units, cameras),
       },
-      { id: "status", header: "Status", cell: (a) => <AnalysisStatusBadge status={a.status} />, sortValue: (a) => a.status },
+      { id: "status", header: t("status"), cell: (a) => <AnalysisStatusBadge status={a.status} />, sortValue: (a) => a.status },
       {
         id: "created",
-        header: "Started",
+        header: t("started"),
         cell: (a) => (
           <time dateTime={a.created_at} title={formatDate(a.created_at)}>
             {formatRelative(a.created_at)}
@@ -628,40 +646,49 @@ function HistoryTable({
       },
       {
         id: "duration",
-        header: "Duration",
+        header: t("duration"),
         numeric: true,
         cell: (a) => (a.duration_ms !== null ? formatDuration(a.duration_ms / 1000, { precise: true }) : "—"),
         sortValue: (a) => a.duration_ms,
       },
       {
         id: "features",
-        header: "Features",
+        header: t("features"),
         numeric: true,
-        cell: (a) => (a.feature_indices && a.feature_indices.length > 0 ? formatNumber(a.feature_indices.length) : "All"),
+        cell: (a) => (a.feature_indices && a.feature_indices.length > 0 ? formatNumber(a.feature_indices.length) : t("all")),
         sortValue: (a) => a.feature_indices?.length ?? null,
       },
     ],
-    [addedByVisitor, cameras, units],
+    [addedByVisitor, cameras, units, t],
   );
   return (
     <DataTable
       data={history}
       columns={columns}
       getRowId={(a) => a.id}
-      caption="Analyses run on this dataset. Activate a row to open it."
+      caption={t("historyCaption")}
       onRowClick={(a) => onOpen(a)}
       selectedRowIds={current ? [current] : []}
       getRowLabel={(a) => {
         const summary = analysisParamsSummary(a, units, cameras);
-        const visitor = addedByVisitor(a) ? ", added by another visitor" : "";
-        return `Open ${analysisKindLabel(a.kind)}${summary ? ` (${summary})` : ""} from ${formatRelative(a.created_at)}${visitor}`;
+        const kind = analysisKindLabel(a.kind);
+        const when = formatRelative(a.created_at);
+        if (addedByVisitor(a)) {
+          return summary ? t("openRowSummaryVisitor", { kind, summary, when }) : t("openRowVisitor", { kind, when });
+        }
+        return summary ? t("openRowSummary", { kind, summary, when }) : t("openRow", { kind, when });
       }}
       initialSort={{ columnId: "created", direction: "desc" }}
       dense
       maxHeight="100%"
       className="min-h-0 flex-1"
       emptyState={
-        <EmptyState compact icon={<History />} title={loading ? "Loading analyses" : "No analyses yet"} description={loading ? undefined : "Run a module to see it here."} />
+        <EmptyState
+          compact
+          icon={<History />}
+          title={loading ? t("loadingAnalyses") : t("noAnalyses")}
+          description={loading ? undefined : t("noAnalysesBody")}
+        />
       }
     />
   );

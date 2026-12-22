@@ -146,6 +146,34 @@ npm run verify -- teaser              # or teaser-4x5; length must be 28–42 s
 
 - Its own settings are in `config.mjs` under `teaser` (voice `am_michael` at 1.05, length bounds). `VOICE` and `VOICE_SPEED` still override them.
 - `--format 4x5` records a 1080×1350 viewport at 1×: narrower than 1024 px, the app switches to its tablet layout and the scenes no longer fit.
+
+### The feature teasers
+
+Eleven more stories of 30 to 40 s, one feature each, all ending like every other video (`ending()` in `scenes.mjs`):
+
+| Story | File | Shows | Needs |
+|---|---|---|---|
+| `rules` | [`teaser-rules.mjs`](teaser-rules.mjs) | the same check under India's rules in Bengaluru and the EU's in Zurich | the bengaluru and zurich packs, zurich sealed with `--rule-profile eu_open` |
+| `us` | [`teaser-us.mjs`](teaser-us.mjs) | FAA facility map cells as zones, in feet | a US pack (`--bbox=-122.52,37.60,-122.36,37.82 --name sanfrancisco --iso3 USA`) with its basemap |
+| `landing` | [`teaser-landing.mjs`](teaser-landing.mjs) | landing candidates and the brief's containment section | bengaluru with its land cover |
+| `offline` | [`teaser-offline.mjs`](teaser-offline.mjs) | the map, the check and the geoid with every outside host blocked | bengaluru with its basemap and geoid |
+| `places` | [`teaser-places.mjs`](teaser-places.mjs) | place names on the offline map (1.1), internet blocked | bengaluru with its basemap, and the label fonts (`seed.datapack --label-assets`) |
+| `packs` | [`teaser-packs.mjs`](teaser-packs.mjs) | a data pack built from the app for Mysuru, where there was none: a real build, its wait sped up to 3 s | an API that builds packs (development, or `ALLOW_PACK_BUILDS=true`), the internet, and no pack named `mysuru` yet |
+| `nz` | [`teaser-nz.mjs`](teaser-nz.mjs) | New Zealand's rules: a survey in Frankton inside the 4 km band of Queenstown airport | a Queenstown pack (`--bbox=168.60,-45.08,168.82,-44.95 --name queenstown --iso3 NZL`) |
+| `au` | [`teaser-au.mjs`](teaser-au.mjs) | Australia's rules: a survey in Tempe inside Sydney airport's 3 NM no-fly zone | a Sydney pack (`--bbox=151.05,-34.02,151.25,-33.88 --name sydney --iso3 AUS`) |
+| `uk` | [`teaser-uk.mjs`](teaser-uk.mjs) | the UK's rules: a survey in Hounslow under a Heathrow runway protection zone, from the NATS dataset | a Heathrow pack (`--bbox=-0.55,51.42,-0.30,51.52 --name heathrow --iso3 GBR`) |
+| `br` | [`teaser-br.mjs`](teaser-br.mjs) | Brazil's rules: the FRZ's height steps around Natal's airport, the sectors off its runway ends, and a survey in line with the runway | a Natal pack (`--bbox=-35.52,-6.07,-35.22,-5.47 --name natal --iso3 BRA --skip population`) |
+| `mcp` | [`teaser-mcp.mjs`](teaser-mcp.mjs) | the MCP servers: one flight through AirBrief's and FlightMD's, as an assistant runs them, in a terminal | the zurich pack, the `mcp` extra installed here and in FlightMD's own `.venv`, and `FLIGHTMD_DIR` set to FlightMD's folder |
+
+```bash
+OFFSCREEN=1 node record.mjs --story rules --format 4x5    # → out/rules-4x5.mp4
+npm run verify -- rules-4x5
+```
+
+Their settings are in `config.mjs` (`featureTeaser()`): `us` sets imperial units, and `offline` uses the pack's basemap and blocks every host but this machine.
+
+`mcp` shows no app screen. Before recording, `mcp_session.py` starts both MCP servers over stdio and calls their tools (the flight is the `flightmd` story's log), and the scenes print what came back, so every number on screen is a server's own. `FLIGHTMD_PYTHON` names FlightMD's Python when it isn't the `.venv` in its folder.
+
 ## FlightMD and AirBrief together
 
 Two stories run both apps side by side on one real flight:
@@ -166,7 +194,7 @@ Before recording:
 
    ```bash
    python -m seed.datapack --bbox 8.45,47.33,8.65,47.50 --name zurich --iso3 CHE
-   python -m seed.datapack --seal data/datapacks/zurich      --zones https://data.geo.admin.ch/ch.bazl.einschraenkungen-drohnen/einschraenkungen-drohnen/einschraenkungen-drohnen_4326.json      --zones-credit "Federal Office of Civil Aviation FOCA, open use with source"
+   python -m seed.datapack --seal data/datapacks/zurich      --zones https://data.geo.admin.ch/ch.bazl.einschraenkungen-drohnen/einschraenkungen-drohnen/einschraenkungen-drohnen_4326.json      --zones-credit "Federal Office of Civil Aviation FOCA, open use with source" --rule-profile eu_open
    ```
 
    If Overpass is busy, finish with `python -m seed.datapack --refetch data/datapacks/zurich`.
@@ -182,10 +210,30 @@ OFFSCREEN=1 node record.mjs --story rollout [--draft] [--format 4x5]
 npm run verify -- flightmd            # or rollout, rollout-4x5
 ```
 
-- The scenes set the airspace check and the audit to custom rules for Switzerland (120 m, no
-  rings around airports: those are FOCA zones in the pack).
+- The Zurich pack names its rules (`--rule-profile eu_open`), so the check and the audit use the
+  EU open category with the FOCA zones without anyone picking them.
 - `FLIGHTMD_URL` and `FLIGHTMD_REPO_URL` override FlightMD's address and its repository link.
 - A story's `PACKS` names the data packs it shows; only their sources go on the end card.
+
+## The full demo on real areas
+
+`eyrie-airbrief-demo.mjs` is a 70 s story on three places that differ on purpose, each with its own
+data pack: line of sight in the hills above Munnar, ground risk over Dharavi in Mumbai, and a block
+6 km from the boundary of Delhi's airport with its daylight and the brief. The map is the packs' own
+and every outside host is blocked while it records.
+
+```bash
+python -m seed.datapack --bbox 77.00,28.48,77.22,28.66 --name delhi --iso3 IND
+python -m seed.datapack --bbox 72.80,18.98,72.92,19.14 --name mumbai --iso3 IND
+python -m seed.datapack --bbox 76.98,10.02,77.14,10.20 --name munnar --iso3 IND
+OFFSCREEN=1 node record.mjs --story eyrie-airbrief-demo [--draft] [--format 4x5]
+npm run verify -- eyrie-airbrief-demo        # or eyrie-airbrief-demo-4x5
+```
+
+- The Delhi pack needs its `aerodrome_perimeters` layer: the band is measured from the airport's
+  boundary. `--refetch` does not fetch that layer, so if Overpass failed during the build, build the
+  pack again.
+- The brief holds the airspace check and the daylight only: two analyses fit one A4 page.
 
 ## The tutorial and the README screenshots
 

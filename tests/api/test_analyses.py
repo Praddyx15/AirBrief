@@ -157,12 +157,14 @@ def test_airspace_on_survey_area(api_client: TestClient, helpers: SimpleNamespac
     assert result["nearest_aerodromes"]
 
 
+# covers: LLR-API-016, LLR-API-020
 def test_invalid_kind_is_422(api_client: TestClient) -> None:
     response = api_client.post("/api/analyses/", json={"kind": "teleport", "params": {}})
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_params"
 
 
+# covers: LLR-API-016
 def test_invalid_params_are_422(api_client: TestClient, helpers: SimpleNamespace) -> None:
     dataset = helpers.load_sample(api_client, "bengaluru_survey")
     response = api_client.post(
@@ -181,6 +183,7 @@ def test_invalid_params_are_422(api_client: TestClient, helpers: SimpleNamespace
     assert unknown_field.status_code == 422
 
 
+# covers: LLR-API-020
 def test_missing_inputs_and_bad_references(api_client: TestClient, helpers: SimpleNamespace) -> None:
     no_geometry = api_client.post("/api/analyses/", json={"kind": "airspace", "params": {}})
     assert no_geometry.status_code == 422
@@ -221,6 +224,7 @@ def test_missing_inputs_and_bad_references(api_client: TestClient, helpers: Simp
     assert no_tracks.json()["error"]["code"] == "no_tracks"
 
 
+# covers: LLR-API-016
 def test_unknown_analysis_is_404(api_client: TestClient) -> None:
     for response in (
         api_client.get("/api/analyses/nope/"),
@@ -232,6 +236,7 @@ def test_unknown_analysis_is_404(api_client: TestClient) -> None:
         assert response.json()["error"]["code"] == "not_found"
 
 
+# covers: LLR-API-021, LLR-API-026
 def test_cancel_pending_and_delete(make_client: Callable[..., TestClient], helpers: SimpleNamespace) -> None:
     client = make_client(job_mode="external")  # nothing runs the queue, so it stays PENDING
     dataset = helpers.load_sample(client, "bengaluru_survey")
@@ -263,6 +268,7 @@ def test_deleting_dataset_removes_its_analyses(api_client: TestClient, helpers: 
     assert api_client.get(f"/api/analyses/{info['id']}/").status_code == 404
 
 
+# covers: LLR-API-020
 def test_pending_dataset_is_not_ready(make_client: Callable[..., TestClient], helpers: SimpleNamespace,
                                       sample_bytes: Callable[[str], bytes]) -> None:
     client = make_client(job_mode="external", inline_process_max_mb=0)

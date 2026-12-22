@@ -1,4 +1,7 @@
-"""Tests for CRS resolution, labels, UTM helpers, transforms and GeoJSON conversion."""
+"""Tests for CRS resolution, labels, UTM helpers, transforms and GeoJSON conversion.
+
+covers: REQ-ING-003
+"""
 
 from __future__ import annotations
 
@@ -53,6 +56,7 @@ ESRI_UTM43N = (
 )
 
 
+# covers: LLR-GEO-001
 def test_resolve_crs_variants() -> None:
     assert resolve_crs(None) is None
     assert resolve_crs("") is None
@@ -66,6 +70,7 @@ def test_resolve_crs_variants() -> None:
 
 
 @pytest.mark.parametrize("bad", ["not a crs", "EPSG:999999", "+proj=nonsense"])
+# covers: LLR-GEO-001
 def test_resolve_crs_invalid(bad: str) -> None:
     with pytest.raises(IngestError) as info:
         resolve_crs(bad)
@@ -73,6 +78,7 @@ def test_resolve_crs_invalid(bad: str) -> None:
     assert try_resolve_crs(bad) is None
 
 
+# covers: LLR-GEO-003
 def test_crs_label() -> None:
     assert crs_label(None) is None
     assert crs_label(WGS84) == "EPSG:4326"
@@ -84,6 +90,7 @@ def test_crs_label() -> None:
     assert isinstance(label, str) and label
 
 
+# covers: LLR-GEO-004
 def test_is_geographic_and_unit_factor() -> None:
     assert is_geographic(WGS84)
     assert not is_geographic(CRS.from_epsg(32643))
@@ -108,10 +115,12 @@ def test_is_geographic_and_unit_factor() -> None:
         (0.0, 0.0, 32631),
     ],
 )
+# covers: LLR-GEO-005
 def test_utm_epsg_for(lon: float, lat: float, epsg: int) -> None:
     assert utm_epsg_for(lon, lat) == epsg
 
 
+# covers: LLR-GEO-005
 def test_utm_zone_label() -> None:
     assert utm_zone_label(32643) == "43N"
     assert utm_zone_label(32719) == "19S"
@@ -120,6 +129,7 @@ def test_utm_zone_label() -> None:
         utm_zone_label(4326)
 
 
+# covers: LLR-GEO-006
 def test_local_crs_strings() -> None:
     area = local_area_proj4(77.5, 12.25)
     assert area == "+proj=laea +lat_0=12.25 +lon_0=77.5 +x_0=0 +y_0=0 +ellps=WGS84 +units=m +no_defs"
@@ -130,6 +140,7 @@ def test_local_crs_strings() -> None:
     assert local_area_crs(77.5, 12.25) is local_area_crs(77.5, 12.25)  # cached
 
 
+# covers: LLR-GEO-011
 def test_transform_round_trip_preserves_z() -> None:
     utm = CRS.from_epsg(32643)
     line = LineString([(777_000.0, 1_435_000.0, 12.5), (777_500.0, 1_435_500.0, 40.0)])
@@ -145,17 +156,20 @@ def test_transform_round_trip_preserves_z() -> None:
         assert z1 == z2
 
 
+# covers: LLR-GEO-011
 def test_transform_same_crs_is_identity() -> None:
     poly = box(0, 0, 1, 1)
     assert transform_geom(poly, WGS84, CRS.from_epsg(4326)) is poly
     assert transform_geom(Polygon(), WGS84, CRS.from_epsg(32643)).is_empty
 
 
+# covers: LLR-GEO-011
 def test_transform_2d_stays_2d() -> None:
     wgs = to_wgs84(box(777_000.0, 1_435_000.0, 777_100.0, 1_435_100.0), CRS.from_epsg(32643))
     assert not wgs.has_z
 
 
+# covers: LLR-GEO-012
 def test_unwrap_antimeridian() -> None:
     crossing = Polygon([(179.9, 0.0), (-179.9, 0.0), (-179.9, 0.1), (179.9, 0.1)])
     unwrapped = unwrap_antimeridian(crossing)
@@ -168,6 +182,7 @@ def test_unwrap_antimeridian() -> None:
     assert unwrap_antimeridian(wide) is wide  # shifting would not reduce the span
 
 
+# covers: LLR-GEO-013
 def test_geometry_to_geojson_plain_lists_and_rounding() -> None:
     poly = Polygon([(77.123456789123, 12.987654321987), (77.2, 12.9), (77.2, 13.0), (77.123456789123, 12.987654321987)])
     gj = geometry_to_geojson(poly)
@@ -181,6 +196,7 @@ def test_geometry_to_geojson_plain_lists_and_rounding() -> None:
     json.dumps(gj)
 
 
+# covers: LLR-GEO-013
 def test_geometry_to_geojson_z_and_types() -> None:
     gj = geometry_to_geojson(LineString([(1.0, 2.0, 3.0), (4.0, 5.0, 6.0)]))
     assert gj == {"type": "LineString", "coordinates": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]}
@@ -192,6 +208,7 @@ def test_geometry_to_geojson_z_and_types() -> None:
     assert [g["type"] for g in gc["geometries"]] == ["Point", "LineString"]
 
 
+# covers: LLR-GEO-013, LLR-GEO-014
 def test_geojson_round_trip() -> None:
     poly = Polygon([(0, 0), (10, 0), (10, 10), (0, 10)], [[(2, 2), (2, 4), (4, 4), (4, 2)]])
     back = geojson_to_geometry(geometry_to_geojson(poly))
@@ -214,6 +231,7 @@ def test_geojson_round_trip() -> None:
         {"type": "Point", "coordinates": [float("nan"), 1.0]},
     ],
 )
+# covers: LLR-GEO-014
 def test_geojson_to_geometry_invalid(bad: dict) -> None:
     with pytest.raises(AnalysisError) as info:
         geojson_to_geometry(bad)
@@ -244,6 +262,7 @@ def test_geojson_to_geometry_invalid(bad: dict) -> None:
         'ABRIDGEDTRANSFORMATION["t",METHOD["NTv2"],PARAMETERFILE["Latitude and longitude difference file","/etc/passwd"]]]',
     ],
 )
+# covers: LLR-GEO-002
 def test_crs_text_with_files_is_refused(text: str) -> None:
     with pytest.raises(IngestError) as info:
         resolve_crs(text)
@@ -252,6 +271,7 @@ def test_crs_text_with_files_is_refused(text: str) -> None:
     assert "reason" not in info.value.details
 
 
+# covers: LLR-GEO-002
 def test_parsed_crs_that_carries_a_grid_file_is_refused() -> None:
     # PROJJSON names its grid file in a parameter value: only the parsed CRS shows it.
     bound = CRS.from_user_input("+proj=longlat +ellps=WGS84 +nadgrids=foo.gsb +type=crs").to_json()
@@ -275,11 +295,13 @@ def test_parsed_crs_that_carries_a_grid_file_is_refused() -> None:
         (CRS.from_epsg(3857).to_wkt("WKT1_GDAL"), 3857),
     ],
 )
+# covers: LLR-GEO-001, LLR-GEO-002
 def test_ordinary_crs_text_still_resolves(text: str, epsg: int) -> None:
     crs = resolve_crs(text)
     assert crs is not None and crs.to_epsg() == epsg
 
 
+# covers: LLR-GEO-001
 def test_proj_error_text_is_not_echoed() -> None:
     with pytest.raises(IngestError) as info:
         resolve_crs("+proj=nonsense")
@@ -287,6 +309,7 @@ def test_proj_error_text_is_not_echoed() -> None:
     assert "proj_create" not in info.value.message
 
 
+# covers: LLR-GEO-002
 def test_proj_networking_is_off_even_when_the_environment_asks_for_it() -> None:
     code = "import airbrief_core.geo.crs, pyproj; print(pyproj.network.is_network_enabled())"
     env = {**os.environ, "PROJ_NETWORK": "ON"}
@@ -296,6 +319,7 @@ def test_proj_networking_is_off_even_when_the_environment_asks_for_it() -> None:
     assert done.stdout.strip() == "False"
 
 
+# covers: LLR-IO-012
 def test_shapefile_prj_with_a_grid_file_leaves_the_crs_unknown(tmp_path: Path) -> None:
     from airbrief_core.io.shapefile import read_prj
 
@@ -326,6 +350,7 @@ def test_sample_shapefile_prj_still_loads(tmp_path: Path) -> None:
     assert result.layers[0].crs == "EPSG:32643"
 
 
+# covers: LLR-IO-017
 def test_geojson_legacy_crs_with_an_init_file_is_not_used(tmp_path: Path) -> None:
     from airbrief_core.processing import process_file
 

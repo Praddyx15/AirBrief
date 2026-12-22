@@ -1,7 +1,7 @@
 name: CI
 
 on:
-  # other branches are checked by their pull request, so a Dependabot branch runs once, not twice
+  # other branches are checked by their pull request, so they run once, not twice
   push:
     branches: [main]
     tags-ignore: ["v*"]
@@ -171,7 +171,7 @@ jobs:
       - name: Audit Python dependencies (pip-audit)
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[api]" pip-audit -c requirements/constraints.txt
+          pip install -e ".[api,mcp]" pip-audit -c requirements/constraints.txt
           pip-audit --skip-editable
 
       - name: Static analysis (bandit, medium and high)
@@ -187,7 +187,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
-          npm audit --omit=dev --audit-level=moderate
+          node scripts/audit-prod.mjs
 
   # Secret scan: a secret in any commit fails the build (gitleaks CLI, MIT; the download is
   # checked against the SHA-256 in that release's checksums file)
@@ -212,7 +212,7 @@ jobs:
       - name: Scan every commit
         run: $RUNNER_TEMP/gitleaks git --redact --verbose --no-banner .
 
-  # Frontend: lint, type check, production build
+  # Frontend: lint, type check, unit tests, production build
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -238,14 +238,25 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      - name: Unit tests (Vitest)
+        run: npm test
+
       - name: Build
         run: npm run build
 
-  # End to end: real API (SQLite + synthetic data pack) + production web build + Playwright/axe
+  # End to end: real API (SQLite + synthetic data pack) + production web build + Playwright/axe.
+  # Two halves side by side, each with its own API, database and web app: one test at a time, the
+  # whole suite took 33 to 45 minutes on one runner. playwright.config.ts says which files are in
+  # which half
   e2e:
+    name: e2e (${{ matrix.half }}/2)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     needs: [python, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     env:
       APP_ENV: development
       DATABASE_URL: sqlite:///./data/airbrief.db
@@ -320,13 +331,15 @@ jobs:
 
       - name: Run end-to-end tests
         working-directory: frontend
+        env:
+          E2E_HALF: ${{ matrix.half }}
         run: npm run e2e
 
       - name: Upload Playwright report and server logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.half }}
           path: |
             frontend/playwright-report/
             frontend/test-results/

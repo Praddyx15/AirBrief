@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useRef, useState, type DragEvent } from 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, FileUp, FolderOpen, Info, RotateCw, Upload, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -23,6 +24,7 @@ import { Stepper, type StepperStep } from "@/components/ui/stepper";
 import { DEMO_MODE, describeError, isApiError } from "@/lib/api";
 import { needsCrs } from "@/lib/datasets";
 import { formatBytes, formatNumber } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import { useDeleteFile, useFile, useMeta, useUpload } from "@/lib/queries";
 import type { FileInfo } from "@/lib/types";
 import { workspaceHref } from "@/lib/url-state";
@@ -32,11 +34,11 @@ import { cn } from "@/lib/utils";
 export const ACCEPTED_EXTENSIONS = [".zip", ".kml", ".kmz", ".geojson", ".json", ".gpx", ".csv"] as const;
 
 const ACCEPTED_LABEL: readonly { ext: string; what: string }[] = [
-  { ext: ".zip", what: "Shapefile (.shp, .shx, .dbf, .prj), or several KML/GeoJSON/GPX/CSV files" },
-  { ext: ".kml / .kmz", what: "Google Earth" },
-  { ext: ".geojson / .json", what: "GeoJSON" },
-  { ext: ".gpx", what: "GPS waypoints, routes and tracks" },
-  { ext: ".csv", what: "Tracks or point lists (towers, sites), extra columns kept" },
+  { ext: ".zip", what: tr("upload.accepted.zip") },
+  { ext: ".kml / .kmz", what: tr("upload.accepted.kml") },
+  { ext: ".geojson / .json", what: tr("upload.accepted.geojson") },
+  { ext: ".gpx", what: tr("upload.accepted.gpx") },
+  { ext: ".csv", what: tr("upload.accepted.csv") },
 ];
 
 const SHAPEFILE_PARTS = new Set([".shp", ".shx", ".dbf", ".prj", ".cpg", ".sbn", ".sbx", ".qix", ".qmd"]);
@@ -46,11 +48,11 @@ const ACCEPT_ATTR = ACCEPTED_EXTENSIONS.join(",");
 type Stage = "idle" | "uploading" | "reading" | "measuring" | "done" | "error" | "needs_crs";
 
 const STEPS: StepperStep[] = [
-  { id: "validating", label: "Validating" },
-  { id: "uploading", label: "Uploading" },
-  { id: "reading", label: "Reading" },
-  { id: "measuring", label: "Measuring" },
-  { id: "done", label: "Done" },
+  { id: "validating", label: tr("upload.steps.validating") },
+  { id: "uploading", label: tr("upload.steps.uploading") },
+  { id: "reading", label: tr("upload.steps.reading") },
+  { id: "measuring", label: tr("upload.steps.measuring") },
+  { id: "done", label: tr("upload.steps.done") },
 ];
 
 const STAGE_STEP: Record<Exclude<Stage, "idle" | "error" | "needs_crs">, number> = {
@@ -67,20 +69,24 @@ function extensionOf(name: string): string {
 
 /** Client-side checks. Returns a message, or null when the file can be uploaded. */
 export function validateFiles(files: readonly File[], maxUploadMb: number | null): string | null {
-  if (files.length === 0) return "No file was selected.";
+  if (files.length === 0) return tr("upload.validate.none");
   const exts = files.map((f) => extensionOf(f.name));
   if (exts.some((e) => SHAPEFILE_PARTS.has(e))) {
-    return "Shapefile parts cannot be uploaded one by one. Put the .shp, .shx, .dbf and .prj files into one .zip and upload that.";
+    return tr("upload.validate.shapefileParts");
   }
-  if (files.length > 1) return "Drop one file at a time.";
+  if (files.length > 1) return tr("upload.validate.oneFile");
   const file = files[0] as File;
   const ext = exts[0] as string;
   if (!(ACCEPTED_EXTENSIONS as readonly string[]).includes(ext)) {
-    return `"${file.name}" is not a supported file type. Accepted types: ${ACCEPTED_EXTENSIONS.join(", ")}.`;
+    return tr("upload.validate.unsupported", { name: file.name, types: ACCEPTED_EXTENSIONS.join(", ") });
   }
-  if (file.size === 0) return `"${file.name}" is empty. Check that it was exported completely.`;
+  if (file.size === 0) return tr("upload.validate.empty", { name: file.name });
   if (maxUploadMb !== null && file.size > maxUploadMb * 1024 * 1024) {
-    return `"${file.name}" is ${formatBytes(file.size)}, above the ${formatNumber(maxUploadMb)} MB limit. Split the file or simplify its geometry.`;
+    return tr("upload.validate.tooBig", {
+      name: file.name,
+      size: formatBytes(file.size),
+      limit: formatNumber(maxUploadMb),
+    });
   }
   return null;
 }
@@ -115,9 +121,9 @@ export function parseCrsOverride(raw: string): { value: string | null; error: st
   if (/^\d{4,6}$/.test(v)) return { value: `EPSG:${v}`, error: null };
   if (/^epsg\s*:/i.test(v)) {
     const m = /^epsg\s*:\s*(\d{4,6})$/i.exec(v);
-    return m ? { value: `EPSG:${m[1]}`, error: null } : { value: null, error: "Use the form EPSG:32643 (4 to 6 digits)." };
+    return m ? { value: `EPSG:${m[1]}`, error: null } : { value: null, error: tr("upload.validate.crsForm") };
   }
-  if (v.length < 8) return { value: null, error: "Enter an EPSG code such as EPSG:32643, or a full WKT / PROJ string." };
+  if (v.length < 8) return { value: null, error: tr("upload.validate.crsShort") };
   return { value: v, error: null };
 }
 
@@ -127,11 +133,11 @@ export function parseOrigin(raw: string): { value: [number, number, number] | nu
   if (!v) return { value: null, error: null };
   const parts = v.split(/[\s,;]+/).filter(Boolean).map(Number);
   if (parts.length < 2 || parts.length > 3 || parts.some((n) => !Number.isFinite(n))) {
-    return { value: null, error: "Enter longitude, latitude and optionally altitude, e.g. 77.5920, 13.0005, 0." };
+    return { value: null, error: tr("upload.validate.originForm") };
   }
   const [lon, lat, alt = 0] = parts as [number, number, number?];
-  if (lon < -180 || lon > 180) return { value: null, error: "Longitude must be between -180 and 180." };
-  if (lat < -90 || lat > 90) return { value: null, error: "Latitude must be between -90 and 90." };
+  if (lon < -180 || lon > 180) return { value: null, error: tr("upload.validate.longitude") };
+  if (lat < -90 || lat > 90) return { value: null, error: tr("upload.validate.latitude") };
   return { value: [lon, lat, alt], error: null };
 }
 
@@ -164,6 +170,7 @@ const INITIAL: State = {
 type FocusTarget = "browse" | "progress" | "error" | "crs" | "flightmd";
 
 export function Dropzone({ className }: { className?: string }) {
+  const t = useTranslations("upload");
   const router = useRouter();
   const meta = useMeta();
   const upload = useUpload();
@@ -223,7 +230,11 @@ export function Dropzone({ className }: { className?: string }) {
       if (info.status === "FAILED") {
         replacesRef.current = null;
         setState((s) => ({ ...s, stage: "error", failed: info, datasetId: info.id, error: info.error }));
-        setAnnouncement(`Processing ${info.filename} failed${info.error?.message ? `: ${info.error.message}` : "."}`);
+        setAnnouncement(
+          info.error?.message
+            ? t("announce.processFailedWith", { name: info.filename, message: info.error.message })
+            : t("announce.processFailed", { name: info.filename }),
+        );
         pendingFocus.current = "error";
         return;
       }
@@ -231,9 +242,7 @@ export function Dropzone({ className }: { className?: string }) {
         replacesRef.current = null;
         setState((s) => ({ ...s, stage: "needs_crs", datasetId: info.id, noCrs: info }));
         setAdvancedOpen(true);
-        setAnnouncement(
-          `No coordinate system found in ${info.filename}, so nothing could be measured. Enter one under Advanced options and process the file again.`,
-        );
+        setAnnouncement(t("announce.noCrs", { name: info.filename }));
         pendingFocus.current = "crs";
         return;
       }
@@ -241,10 +250,10 @@ export function Dropzone({ className }: { className?: string }) {
       replacesRef.current = null;
       if (replaced && replaced !== info.id) removeDataset(replaced);
       setState((s) => ({ ...s, stage: "done", datasetId: info.id, percent: 100 }));
-      setAnnouncement(`${info.filename} is ready: ${info.feature_count} features. Opening the workspace.`);
+      setAnnouncement(t("announce.ready", { name: info.filename, count: info.feature_count }));
       router.push(workspaceHref({ datasetId: info.id }));
     },
-    [router, removeDataset],
+    [router, removeDataset, t],
   );
 
   useEffect(() => {
@@ -267,7 +276,7 @@ export function Dropzone({ className }: { className?: string }) {
       setOriginError(origin.error);
       if (crs.error || origin.error) {
         setAdvancedOpen(true);
-        setClientError("Fix the advanced options below, then try again.");
+        setClientError(t("validate.fixAdvanced"));
         window.setTimeout(() => {
           document.getElementById(crs.error ? `${ids}-crs` : `${ids}-origin`)?.focus();
         }, 0);
@@ -280,7 +289,7 @@ export function Dropzone({ className }: { className?: string }) {
       setClientError(null);
       setFlightmdName(null);
       setState({ ...INITIAL, stage: "uploading", file, percent: 0 });
-      setAnnouncement(`Uploading ${file.name}.`);
+      setAnnouncement(t("announce.uploading", { name: file.name }));
       // The control that started the upload (Browse, Retry…) is replaced by the progress panel.
       pendingFocus.current = "progress";
 
@@ -293,7 +302,7 @@ export function Dropzone({ className }: { className?: string }) {
           onProgress: (p) => {
             if (p.phase === "processing") {
               setState((s) => (s.stage === "uploading" ? { ...s, stage: "reading", percent: 100, loaded: p.loaded } : s));
-              setAnnouncement(`Upload complete. Reading ${file.name}.`);
+              setAnnouncement(t("announce.uploaded", { name: file.name }));
             } else {
               setState((s) =>
                 s.stage === "uploading"
@@ -319,18 +328,20 @@ export function Dropzone({ className }: { className?: string }) {
             replacesRef.current = null;
             if (isApiError(error) && error.code === "aborted") {
               setState(INITIAL);
-              setAnnouncement("Upload cancelled.");
+              setAnnouncement(t("announce.cancelled"));
               pendingFocus.current = "browse";
               return;
             }
             setState((s) => ({ ...s, stage: "error", error }));
-            setAnnouncement(`The upload failed${error.message ? `: ${error.message}` : "."}`);
+            setAnnouncement(
+              error.message ? t("announce.failedWith", { message: error.message }) : t("announce.failed"),
+            );
             pendingFocus.current = "error";
           },
         },
       );
     },
-    [crsRaw, originRaw, finish, ids, upload],
+    [crsRaw, originRaw, finish, ids, upload, t],
   );
 
   const accept = useCallback(
@@ -351,13 +362,13 @@ export function Dropzone({ className }: { className?: string }) {
         setClientError(null);
         setState(INITIAL);
         setFlightmdName(file.name);
-        setAnnouncement(`${file.name} is a FlightMD report, not map data. Open it in the Flight audit module.`);
+        setAnnouncement(t("announce.flightmd", { name: file.name }));
         pendingFocus.current = "flightmd";
         return;
       }
       start(file);
     },
-    [maxUploadMb, start],
+    [maxUploadMb, start, t],
   );
 
   const onDragEnter = (e: DragEvent<HTMLDivElement>) => {
@@ -405,7 +416,7 @@ export function Dropzone({ className }: { className?: string }) {
     if (!state.file) return;
     const crs = parseCrsOverride(crsRaw);
     if (!crs.value) {
-      setCrsError(crs.error ?? "Enter the coordinate system of the file, e.g. EPSG:32643.");
+      setCrsError(crs.error ?? t("validate.crsMissing"));
       document.getElementById(`${ids}-crs`)?.focus();
       return;
     }
@@ -423,13 +434,13 @@ export function Dropzone({ className }: { className?: string }) {
   return (
     <section aria-labelledby={`${ids}-title`} className={cn("space-y-3", className)}>
       <h2 id={`${ids}-title`} className="text-base font-semibold">
-        Upload a file
+        {t("dropzone.title")}
       </h2>
 
       {DEMO_MODE ? (
         <Alert variant="info">
-          <AlertTitle>Uploading is switched off in the demo</AlertTitle>
-          <AlertDescription>Open one of the samples below to explore pre-computed results.</AlertDescription>
+          <AlertTitle>{t("dropzone.demoTitle")}</AlertTitle>
+          <AlertDescription>{t("dropzone.demoBody")}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -450,7 +461,7 @@ export function Dropzone({ className }: { className?: string }) {
             ref={progressRef}
             tabIndex={-1}
             role="group"
-            aria-label={`Upload of ${state.file.name}`}
+            aria-label={t("dropzone.uploadOf", { name: state.file.name })}
             aria-busy={busy}
             className="min-w-0 space-y-4 rounded-sm"
           >
@@ -463,39 +474,37 @@ export function Dropzone({ className }: { className?: string }) {
               {state.stage === "uploading" ? (
                 <Button size="sm" variant="secondary" onClick={cancel}>
                   <X aria-hidden />
-                  Cancel upload
+                  {t("dropzone.cancel")}
                 </Button>
               ) : state.datasetId && state.stage !== "done" ? (
                 <Button size="sm" variant="secondary" asChild>
-                  <Link href={workspaceHref({ datasetId: state.datasetId })}>Open now</Link>
+                  <Link href={workspaceHref({ datasetId: state.datasetId })}>{t("dropzone.openNow")}</Link>
                 </Button>
               ) : null}
             </div>
             {/* Narrow screens: one line instead of five squeezed steps. */}
             <p className="text-xs font-medium sm:hidden">
               <span className="num text-fg-muted">
-                Step {Math.min(currentStep + 1, STEPS.length)} of {STEPS.length}:
+                {t("dropzone.step", { current: Math.min(currentStep + 1, STEPS.length), total: STEPS.length })}
               </span>{" "}
               {currentLabel}
             </p>
-            <Stepper steps={STEPS} current={currentStep} label="Upload progress" className="hidden sm:block" />
+            <Stepper steps={STEPS} current={currentStep} label={t("dropzone.progress")} className="hidden sm:block" />
             {state.stage === "uploading" ? (
               <div className="space-y-1">
-                <Progress value={state.percent} label="Upload progress" />
+                <Progress value={state.percent} label={t("dropzone.progress")} />
                 <p className="num text-xs text-fg-muted">
-                  {state.percent === null ? "Uploading…" : `${state.percent}%`} · {formatBytes(state.loaded)} of{" "}
-                  {formatBytes(state.file.size)}
+                  {state.percent === null ? t("dropzone.uploading") : `${state.percent}%`} ·{" "}
+                  {t("dropzone.bytesOf", { loaded: formatBytes(state.loaded), total: formatBytes(state.file.size) })}
                 </p>
               </div>
             ) : state.stage === "done" ? (
-              <Progress value={100} label="Processing complete" tone="ok" />
+              <Progress value={100} label={t("dropzone.complete")} tone="ok" />
             ) : (
               <div className="space-y-1">
-                <Progress value={null} label="Processing" />
+                <Progress value={null} label={t("dropzone.processing")} />
                 <p className="text-xs text-fg-muted">
-                  {state.stage === "reading"
-                    ? "Reading layers, features and the coordinate system…"
-                    : "Measuring every feature in a local projection…"}
+                  {state.stage === "reading" ? t("dropzone.reading") : t("dropzone.measuring")}
                 </p>
               </div>
             )}
@@ -508,10 +517,10 @@ export function Dropzone({ className }: { className?: string }) {
             >
               <Upload className="size-5" />
             </span>
-            <p className="text-sm font-medium">Drag and drop a file here, or browse for one</p>
+            <p className="text-sm font-medium">{t("dropzone.drop")}</p>
             <Button ref={browseRef} onClick={() => inputRef.current?.click()} disabled={disabled}>
               <FolderOpen aria-hidden />
-              Browse…
+              {t("dropzone.browse")}
             </Button>
             <input
               ref={inputRef}
@@ -520,7 +529,7 @@ export function Dropzone({ className }: { className?: string }) {
               accept={ACCEPT_ATTR}
               className="sr-only"
               tabIndex={-1}
-              aria-label="Choose a file to upload"
+              aria-label={t("dropzone.choose")}
               disabled={disabled}
               onChange={(e) => {
                 void accept(e.currentTarget.files);
@@ -537,22 +546,24 @@ export function Dropzone({ className }: { className?: string }) {
                 ))}
               </p>
               <p>
-                FlightMD report JSON? Use the{" "}
-                <Link href={workspaceHref({ module: "flight-audit" })} className="text-accent-text underline underline-offset-4">
-                  Flight audit
-                </Link>{" "}
-                module.
+                {t.rich("dropzone.flightmdHint", {
+                  link: (chunks) => (
+                    <Link href={workspaceHref({ module: "flight-audit" })} className="text-accent-text underline underline-offset-4">
+                      {chunks}
+                    </Link>
+                  ),
+                })}
               </p>
               <p className="flex items-center justify-center gap-1">
                 {meta.isPending ? (
                   <>
-                    <span className="sr-only">Loading the size limit</span>
+                    <span className="sr-only">{t("dropzone.limitLoading")}</span>
                     <Skeleton className="h-3.5 w-28" />
                   </>
                 ) : maxUploadMb !== null ? (
-                  <span className="num">Up to {formatNumber(maxUploadMb)} MB per file. One file at a time.</span>
+                  <span className="num">{t("dropzone.limit", { limit: formatNumber(maxUploadMb) })}</span>
                 ) : (
-                  <span>The size limit is set by the server. One file at a time.</span>
+                  <span>{t("dropzone.limitServer")}</span>
                 )}
               </p>
             </div>
@@ -562,7 +573,7 @@ export function Dropzone({ className }: { className?: string }) {
 
       {clientError ? (
         <Alert variant="danger">
-          <AlertTitle>File not accepted</AlertTitle>
+          <AlertTitle>{t("dropzone.notAccepted")}</AlertTitle>
           <AlertDescription>
             <p>{clientError}</p>
           </AlertDescription>
@@ -571,21 +582,23 @@ export function Dropzone({ className }: { className?: string }) {
 
       {flightmdName ? (
         <Alert variant="info">
-          <AlertTitle>This is a FlightMD report</AlertTitle>
+          <AlertTitle>{t("dropzone.flightmdTitle")}</AlertTitle>
           <AlertDescription>
             <p>
-              <span className="break-all font-medium text-fg">{flightmdName}</span> is a flight log, not map data. The
-              Flight audit module checks it against the 120 m limit, the terrain and the zones it crossed.
+              {t.rich("dropzone.flightmdBody", {
+                name: flightmdName,
+                strong: (chunks) => <span className="break-all font-medium text-fg">{chunks}</span>,
+              })}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Button size="sm" asChild>
                 <Link ref={flightmdRef} href={workspaceHref({ module: "flight-audit" })}>
-                  Open Flight audit
+                  {t("dropzone.openFlightAudit")}
                   <ArrowRight aria-hidden />
                 </Link>
               </Button>
               <Button size="sm" variant="ghost" onClick={reset}>
-                Choose another file
+                {t("dropzone.chooseAnother")}
               </Button>
             </div>
           </AlertDescription>
@@ -594,20 +607,17 @@ export function Dropzone({ className }: { className?: string }) {
 
       {state.stage === "needs_crs" && state.noCrs ? (
         <Alert variant="warn">
-          <AlertTitle>No coordinate system in {state.noCrs.filename}</AlertTitle>
+          <AlertTitle>{t("dropzone.noCrsTitle", { name: state.noCrs.filename })}</AlertTitle>
           <AlertDescription>
             <p>
-              {formatNumber(state.noCrs.feature_count)} {state.noCrs.feature_count === 1 ? "feature was" : "features were"} read,
-              but without a coordinate system (a shapefile&apos;s .prj file) none can be measured or drawn. Enter it in
-              CRS override below, for example EPSG:32643 for UTM zone 43N, and process the file again. That replaces
-              the dataset just created.
+              {t("dropzone.noCrsBody", { count: state.noCrs.feature_count })}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Button size="sm" variant="ghost" asChild>
-                <Link href={workspaceHref({ datasetId: state.noCrs.id })}>Open it without a CRS</Link>
+                <Link href={workspaceHref({ datasetId: state.noCrs.id })}>{t("dropzone.openWithoutCrs")}</Link>
               </Button>
               <Button size="sm" variant="ghost" onClick={reset}>
-                Choose another file
+                {t("dropzone.chooseAnother")}
               </Button>
             </div>
           </AlertDescription>
@@ -617,26 +627,26 @@ export function Dropzone({ className }: { className?: string }) {
       {state.stage === "error" ? (
         <ErrorState
           error={state.error}
-          title={state.failed ? `Could not process ${state.failed.filename}` : undefined}
+          title={state.failed ? t("dropzone.processFailed", { name: state.failed.filename }) : undefined}
           // A FlightMD report the browser check missed: uploading it again cannot help.
           onRetry={state.file && !flightmdError ? () => start(state.file as File) : undefined}
-          retryLabel="Retry upload"
+          retryLabel={t("dropzone.retry")}
           actions={
             <>
               {flightmdError ? (
                 <Button size="sm" asChild>
                   <Link href={workspaceHref({ module: "flight-audit" })}>
-                    Open Flight audit
+                    {t("dropzone.openFlightAudit")}
                     <ArrowRight aria-hidden />
                   </Link>
                 </Button>
               ) : null}
               <Button ref={chooseAnotherRef} size="sm" variant="ghost" onClick={reset}>
-                Choose another file
+                {t("dropzone.chooseAnother")}
               </Button>
               {state.failed ? (
                 <Button size="sm" variant="link" asChild>
-                  <Link href={workspaceHref({ datasetId: state.failed.id })}>View details</Link>
+                  <Link href={workspaceHref({ datasetId: state.failed.id })}>{t("dropzone.viewDetails")}</Link>
                 </Button>
               ) : null}
             </>
@@ -646,20 +656,20 @@ export function Dropzone({ className }: { className?: string }) {
 
       {!DEMO_MODE ? (
         <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-          <CollapsibleTrigger className="w-auto text-fg-muted">Advanced options</CollapsibleTrigger>
+          <CollapsibleTrigger className="w-auto text-fg-muted">{t("dropzone.advanced")}</CollapsibleTrigger>
           <CollapsibleContent>
             <div className="mt-2 grid gap-4 rounded border border-border bg-surface p-4 md:grid-cols-2">
               <Field
                 id={`${ids}-crs`}
-                label="CRS override"
-                hint="Only when the file has no .prj or the wrong one, e.g. EPSG:32643 (UTM 43N)."
+                label={t("dropzone.crs")}
+                hint={t("dropzone.crsHint")}
                 error={crsError}
               >
                 {(p) => (
                   <Input
                     {...p}
                     value={crsRaw}
-                    placeholder="EPSG:32643"
+                    placeholder={t("dropzone.crsPlaceholder")}
                     autoComplete="off"
                     spellCheck={false}
                     disabled={busy}
@@ -676,16 +686,16 @@ export function Dropzone({ className }: { className?: string }) {
               </Field>
               <Field
                 id={`${ids}-origin`}
-                label="Track origin"
-                unit="lon, lat, alt m"
-                hint="For CSV tracks (or a zip of per-drone CSVs) in local metres without an origin header."
+                label={t("dropzone.origin")}
+                unit={t("dropzone.originUnit")}
+                hint={t("dropzone.originHint")}
                 error={originError}
               >
                 {(p) => (
                   <Input
                     {...p}
                     value={originRaw}
-                    placeholder="77.5920, 13.0005, 0"
+                    placeholder={t("dropzone.originPlaceholder")}
                     inputMode="decimal"
                     autoComplete="off"
                     spellCheck={false}
@@ -699,13 +709,13 @@ export function Dropzone({ className }: { className?: string }) {
                 <div className="md:col-span-2">
                   <Button size="sm" onClick={reprocess}>
                     <RotateCw aria-hidden />
-                    Process {state.file.name} again with this CRS
+                    {t("dropzone.reprocess", { name: state.file.name })}
                   </Button>
                 </div>
               ) : null}
               <p className="flex items-start gap-1.5 text-xs text-fg-muted md:col-span-2">
                 <Info className="mt-px size-3.5 shrink-0" aria-hidden />
-                These options apply to the next upload.
+                {t("dropzone.nextUpload")}
               </p>
             </div>
           </CollapsibleContent>

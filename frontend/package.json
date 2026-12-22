@@ -1,6 +1,6 @@
 {
   "name": "airbrief-frontend",
-  "version": "0.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "AirBrief web app: geospatial pre-flight evidence workspace for drones and eVTOL (Next.js 15).",
   "license": "MIT",
@@ -12,6 +12,7 @@
     "start": "cross-env NEXT_TELEMETRY_DISABLED=1 next start",
     "lint": "eslint . --ext .ts,.tsx,.js,.mjs --max-warnings=0",
     "typecheck": "cross-env NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
+    "test": "vitest run",
     "e2e": "playwright test",
     "preexport": "node scripts/copy-maplibre-worker.mjs",
     "export": "cross-env NEXT_OUTPUT=export NEXT_TELEMETRY_DISABLED=1 next build"
@@ -22,6 +23,7 @@
     "@deck.gl/geo-layers": "^9.4.0",
     "@deck.gl/layers": "^9.4.0",
     "@deck.gl/mapbox": "^9.4.0",
+    "@protomaps/basemaps": "5.7.2",
     "@radix-ui/react-collapsible": "^1.1.1",
     "@radix-ui/react-dialog": "^1.1.2",
     "@radix-ui/react-label": "^2.1.0",
@@ -46,8 +48,10 @@
     "h3-js": "^4.1.0",
     "lucide-react": "^0.453.0",
     "maplibre-gl": "^6.13.0",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
+    "next-intl": "4.15.1",
     "next-themes": "^0.4.6",
+    "pmtiles": "4.5.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "recharts": "^2.12.7",
@@ -64,14 +68,15 @@
     "autoprefixer": "^10.4.20",
     "cross-env": "^7.0.3",
     "eslint": "^8.57.1",
-    "eslint-config-next": "^15.5.28",
+    "eslint-config-next": "^15.5.29",
     "postcss": "^8.5.29",
     "tailwindcss": "^3.4.14",
     "tailwindcss-animate": "^1.0.7",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vitest": "3.2.4"
   },
   "engines": {
-    "node": ">=18.18"
+    "node": ">=20.19"
   },
   "overrides": {
     "postcss": "$postcss",

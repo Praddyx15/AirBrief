@@ -12,6 +12,9 @@ Reference values
   (``WMM2025_TestValues.txt`` / ``WMM2025_TestValues.pdf`` in ``WMM2025COF.zip``, the archive whose
   ``WMM.COF`` this repository ships byte for byte as ``WMM2025.COF``), plus a table in the layout
   of the WMM technical report's test values (80° N 0° E, 0° 120° E, 80° S 240° E at 0 and 100 km).
+
+covers: REQ-ENV-001, REQ-ENV-002
+covers: LLR-ENV-001, LLR-ENV-002, LLR-ENV-003, LLR-ENV-004, LLR-ENV-005, LLR-ENV-006
 """
 
 from __future__ import annotations
@@ -458,6 +461,7 @@ def test_power_law_gust_lower_height_and_zero_shear() -> None:
         (True, None),
     ],
 )
+# covers: LLR-RAS-013
 def test_voltage_tag_parsing(tag: object, expected: float | None) -> None:
     assert parse_voltage_kv(tag) == expected
 
@@ -501,7 +505,10 @@ def test_power_overpass_conversion() -> None:
 
 
 def test_emi_distance_to_a_synthetic_line() -> None:
-    """A north–south line 0.001° east of a square: distance = 0.001° × 111 320 × cos φ ≈ 108.5 m."""
+    """A north–south line 0.001° east of a square: distance = 0.001° × 111 320 × cos φ ≈ 108.5 m.
+
+    covers: LLR-RAS-014
+    """
     square = box(77.0, 12.9, 77.002, 12.902)
     lon_line = 77.003
     line = LineString([(lon_line, 12.89), (lon_line, 12.91)])
@@ -643,6 +650,7 @@ def test_run_on_the_survey_area(synthetic_pack: DataPack) -> None:
     assert result.magnetic.model == "WMM2025" and result.magnetic.valid_until == "2029-12-31"
     assert -2.0 < result.magnetic.declination_deg < 0.0  # Bengaluru 2026: about −1.1°
     assert 900.0 < result.magnetic.altitude_m < 1100.0  # synthetic DEM ground ≈ 918 m + 100 m
+    assert result.dem is not None and result.dem.synthetic
     assert result.wind is not None and result.wind.margin_ms == pytest.approx(-1.895, abs=0.01)
     assert result.emi_assessed and result.emi_radius_m == 300.0
     assert result.emi[0].distance_m == 0.0
@@ -666,6 +674,7 @@ def test_run_without_a_data_pack_or_wind() -> None:
     assert not result.emi_assessed and result.emi == [] and result.wind is None
     assert result.daylight.window is None and result.daylight.minutes_outside is None
     assert result.magnetic.altitude_m == 120.0
+    assert result.dem is None
     disabled = REGISTRY["environment"].run(
         params.model_copy(update={"include_emi": False}), AnalysisContext(datapack=None)
     )

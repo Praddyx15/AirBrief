@@ -1,0 +1,46 @@
+{
+  "root": {
+    "title": "AirBrief",
+    "titleTemplate": "%s · AirBrief",
+    "description": "Open-source geospatial workspace for drone and eVTOL planning: measure uploaded geometry, check indicative airspace, ground risk, survey effort, drone shows and flight logs.",
+    "skipToMain": "Skip to main content",
+    "loading": "Loading…"
+  },
+  "landing": {
+    "title": "AirBrief — geospatial checks for drone and eVTOL planning",
+    "description": "Upload a Shapefile, KML, GeoJSON, GPX or CSV, or drop a pin, and get accurate measurements and evidence for planning: indicative airspace, SORA 2.5 ground risk, daylight and magnetic declination, line of sight, survey and spraying effort, drone-show checks and flight audits. Open source, runs offline."
+  },
+  "error": {
+    "title": "This page hit a problem",
+    "fix": "Retry. If it keeps happening, reload the page or go back to the workspace.",
+    "reference": "Reference: {digest}"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "This address does not exist. Links to datasets use the form /w/view?d='<id>'; the dataset may also have been deleted.",
+    "home": "Home"
+  },
+  "goToWorkspace": "Go to the workspace",
+  "workspace": {
+    "title": "Workspace",
+    "description": "Upload a Shapefile, KML, GeoJSON or CSV, open a sample, or continue with a recent dataset.",
+    "heading": "Open a dataset",
+    "lead": "Upload geometry to measure it and run the modules on it, start from a sample with a known answer, or pick up where you left off.",
+    "loading": "Loading the workspace…"
+  },
+  "workspaceView": {
+    "title": "Workspace",
+    "description": "Map, measurements and planning modules for one dataset. All state is in the URL."
+  },
+  "report": {
+    "title": "Report",
+    "description": "Print-friendly report of a dataset and its analysis, with exports, and the one-page operation evidence brief with its bundle.",
+    "loading": "Loading the report…"
+  },
+  "settings": {
+    "title": "Settings",
+    "description": "Units, theme, motion, basemap, assessment choices, FlightMD URL, data packs and server status.",
+    "heading": "Settings",
+    "lead": "Preferences are saved in this browser. There are no accounts and nothing is sent to the server."
+  }
+}

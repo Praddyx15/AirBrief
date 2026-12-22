@@ -1,3 +1,4 @@
+import { tr } from "@/lib/messages";
 import { cn } from "@/lib/utils";
 
 export function Wordmark({ className }: { className?: string }) {
@@ -21,7 +22,7 @@ export function Wordmark({ className }: { className?: string }) {
         <path d="M12 7.5l2.25 6.5L12 12.75 9.75 14z" fill="currentColor" />
       </svg>
       <span className="text-[15px] font-semibold tracking-tight text-fg">
-        Air<span className="text-accent-text">Brief</span>
+        {tr.rich("layout.wordmark", { accent: (chunks) => <span className="text-accent-text">{chunks}</span> })}
       </span>
     </span>
   );

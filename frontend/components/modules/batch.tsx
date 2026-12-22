@@ -10,10 +10,12 @@
 import * as React from "react";
 import type { PickingInfo } from "@deck.gl/core";
 import { ListChecks } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useLocalAreaUnit } from "@/lib/area-units";
 import { BATCH_COLUMNS, attributeNames, batchLimit, batchResult, batchVerdictColors, isBatchAnalysis, type BatchColumnContext } from "@/lib/batch";
 import { hexToRgba, toneRgba, type RGBA, type Tone } from "@/lib/colors";
 import { areaParts, formatLocalArea, formatMethod, formatNumber, localizeUnits } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import type { LegendItem, ModuleDefinition, ModuleLayerContext, ModuleLayerOutput, ModuleResultsProps } from "@/lib/modules";
 import { useUi, useUnits } from "@/lib/store";
 import type {
@@ -61,40 +63,35 @@ export interface BatchToggleProps {
  * key column for the table and the exports can be picked from the dataset's attributes.
  */
 export function BatchToggle({ kind, on, onChange, keyProperty, onKeyProperty, features, count, selection, disabled }: BatchToggleProps) {
+  const t = useTranslations("modules");
   const id = React.useId();
   const names = React.useMemo(() => {
     const found = attributeNames(features);
     return keyProperty && !found.includes(keyProperty) ? [keyProperty, ...found] : found;
   }, [features, keyProperty]);
   const limit = batchLimit(kind);
-  const scope = selection ? `${formatNumber(count)} selected` : `all ${formatNumber(count)}`;
+  const scope = selection ? t("batch.scopeSelected", { count: formatNumber(count) }) : t("batch.scopeAll", { count: formatNumber(count) });
   return (
     <div className="space-y-3">
       <SwitchField
-        label={`One result per feature (${scope})`}
+        label={t("batch.toggle", { scope })}
         checked={on}
         onChange={onChange}
         disabled={disabled}
-        hint={
-          on
-            ? "Each feature is assessed on its own with these settings: a result table, the features coloured by result on the map, and a CSV with each feature's attributes."
-            : "Off: the features are assessed together, as one operation."
-        }
+        hint={on ? t("batch.hintOn") : t("batch.hintOff")}
       />
       {on && count > limit ? (
-        <p className="text-xs text-danger">
-          At most {formatNumber(limit)} features in one run: select fewer and run the rest as another batch.
-        </p>
+        <p className="text-xs text-danger">{t("batch.tooMany", { limit: formatNumber(limit) })}</p>
       ) : null}
       {on ? (
         <div className="space-y-1.5">
-          <Label htmlFor={id}>Name each result by</Label>
+          <Label htmlFor={id}>{t("batch.nameBy")}</Label>
           <Select value={keyProperty ?? NAME_KEY} onValueChange={(v) => onKeyProperty(v === NAME_KEY ? null : v)} disabled={disabled}>
             <SelectTrigger id={id}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NAME_KEY}>Feature name (or number)</SelectItem>
+              <SelectItem value={NAME_KEY}>{t("batch.featureName")}</SelectItem>
               {names.map((n) => (
                 <SelectItem key={n} value={n}>
                   {n}
@@ -102,7 +99,7 @@ export function BatchToggle({ kind, on, onChange, keyProperty, onKeyProperty, fe
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-fg-muted">The key in the table, on the map and in the exports. Every row of the CSV also keeps the feature&apos;s attributes.</p>
+          <p className="text-xs text-fg-muted">{t("batch.keyHint")}</p>
         </div>
       ) : null}
     </div>
@@ -112,9 +109,9 @@ export function BatchToggle({ kind, on, onChange, keyProperty, onKeyProperty, fe
 /** The Run button's reason to stay off with the toggle on (none: null). */
 export function batchDisabledReason(kind: AnalysisKind, on: boolean, count: number): string | null {
   if (!on) return null;
-  if (count === 0) return "No features to assess one by one: select some, or switch One result per feature off.";
+  if (count === 0) return tr("modules.batch.noFeatures");
   const limit = batchLimit(kind);
-  return count > limit ? `One result per feature takes at most ${formatNumber(limit)} features: select fewer.` : null;
+  return count > limit ? tr("modules.batch.overLimit", { limit: formatNumber(limit) }) : null;
 }
 
 function verdictColours(result: BatchResult): Map<string, { rgba: RGBA; css: string }> {
@@ -142,6 +139,7 @@ function BatchSummaryBar({
   shown: string | null;
   onShown: (value: string | null) => void;
 }) {
+  const t = useTranslations("modules");
   const colours = verdictColours(result);
   const failed = result.errors + result.skipped;
   return (
@@ -149,7 +147,7 @@ function BatchSummaryBar({
       type="single"
       value={shown ?? ""}
       onValueChange={(v) => onShown(v || null)}
-      aria-label="Show only features with this result"
+      aria-label={t("batch.showOnly")}
       className="flex-wrap justify-start"
     >
       {result.counts.map((c) => (
@@ -161,7 +159,7 @@ function BatchSummaryBar({
       {failed > 0 ? (
         <ToggleGroupItem value={ERRORS} className="gap-1.5">
           <span aria-hidden className="inline-block size-2.5 rounded-sm border border-fg-muted" />
-          Not assessed: {formatNumber(failed)}
+          {t("batch.notAssessedCount", { count: formatNumber(failed) })}
         </ToggleGroupItem>
       ) : null}
     </ToggleGroup>
@@ -170,6 +168,7 @@ function BatchSummaryBar({
 
 /** The per-feature results in the drawer: summary bar, filters, the feature table and the notes. */
 export function BatchResults({ analysis, extra }: { analysis: AnalysisInfo | null; extra?: React.ReactNode }) {
+  const t = useTranslations("modules");
   const units = useUnits();
   const { unit: areaUnit, bighaM2 } = useLocalAreaUnit();
   const focus = useFocusMap();
@@ -198,7 +197,7 @@ export function BatchResults({ analysis, extra }: { analysis: AnalysisInfo | nul
     return [
       {
         id: "key",
-        header: "Feature",
+        header: t("batch.feature"),
         rowHeader: true,
         cell: (i) => (
           <>
@@ -210,12 +209,12 @@ export function BatchResults({ analysis, extra }: { analysis: AnalysisInfo | nul
       },
       {
         id: "result",
-        header: "Result",
+        header: t("batch.result"),
         cell: (i) =>
           i.status === "ok" ? (
             <ToneBadge tone={itemTone(i, tones)} label={labels.get(i.verdict ?? "") ?? i.verdict ?? "—"} />
           ) : (
-            <ToneBadge tone="neutral" label={i.status === "skipped" ? "Not run" : "Not assessed"} />
+            <ToneBadge tone="neutral" label={i.status === "skipped" ? t("batch.notRun") : t("batch.notAssessed")} />
           ),
         sortValue: (i) => (i.status === "ok" ? (rank.get(i.verdict ?? "") ?? 50) : 100),
       },
@@ -228,12 +227,12 @@ export function BatchResults({ analysis, extra }: { analysis: AnalysisInfo | nul
       })),
       {
         id: "notes",
-        header: "Notes",
+        header: t("batch.notes"),
         cell: (i) => (i.error ? <span className="text-fg-muted">{localizeUnits(i.error, units)}</span> : i.issues.length > 0 ? i.issues.length : "—"),
         sortValue: (i) => (i.error ? 1000 : i.issues.length),
       },
     ];
-  }, [analysis, units, areaUnit, bighaM2, tones, labels, rank]);
+  }, [analysis, units, areaUnit, bighaM2, tones, labels, rank, t]);
 
   const items = result?.items;
   const filtered = React.useMemo(() => {
@@ -246,28 +245,28 @@ export function BatchResults({ analysis, extra }: { analysis: AnalysisInfo | nul
 
   if (!analysis || !result) {
     return analysis?.status === "COMPLETED" ? (
-      <EmptyState compact icon={<ListChecks />} title="No result" description="The analysis finished without a result." />
+      <EmptyState compact icon={<ListChecks />} title={t("batch.noResult")} description={t("batch.noResultDescription")} />
     ) : null;
   }
 
   const selectedRow = highlight?.startsWith("batch-") ? Number(highlight.slice(6)) : null;
-  const filterLabel = shown === ERRORS ? "not assessed" : shown ? labels.get(shown) : null;
+  const filterLabel = shown === ERRORS ? t("batch.notAssessedFilter") : shown ? labels.get(shown) : null;
   const filtering = shown !== null || query.trim() !== "";
 
   return (
     <div className="space-y-4">
       <Alert variant="info" role="status">
-        <AlertTitle>One result per feature</AlertTitle>
+        <AlertTitle>{t("batch.title")}</AlertTitle>
         <AlertDescription>{localizeUnits(result.summary, units)}</AlertDescription>
       </Alert>
       <SyntheticNote synthetic={analysis.datapack_synthetic} />
 
-      <ModuleSection title="Results">
+      <ModuleSection title={t("batch.results")}>
         <BatchSummaryBar result={result} shown={shown} onShown={setShown} />
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-48 flex-1 space-y-1">
-            <Label htmlFor={queryId}>Find a feature</Label>
-            <Input id={queryId} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Key or name" />
+            <Label htmlFor={queryId}>{t("batch.find")}</Label>
+            <Input id={queryId} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("batch.findPlaceholder")} />
           </div>
           {filtering ? (
             <Button
@@ -279,26 +278,28 @@ export function BatchResults({ analysis, extra }: { analysis: AnalysisInfo | nul
                 setQuery("");
               }}
             >
-              Show all
+              {t("batch.showAll")}
             </Button>
           ) : null}
         </div>
         <p role="status" className="text-xs text-fg-muted">
-          {filtering
-            ? `Showing ${formatNumber(filtered.length)} of ${formatNumber(result.items.length)} features${filterLabel ? ` (${filterLabel})` : ""}.`
-            : `${formatNumber(result.items.length)} features. Click a row to show it on the map.`}
+          {!filtering
+            ? t("batch.total", { count: formatNumber(result.items.length) })
+            : filterLabel
+              ? t("batch.showingFiltered", { shown: formatNumber(filtered.length), total: formatNumber(result.items.length), filter: filterLabel })
+              : t("batch.showing", { shown: formatNumber(filtered.length), total: formatNumber(result.items.length) })}
         </p>
         <DataTable
           data={filtered}
           columns={columns}
           getRowId={(i) => rowOf.get(i) ?? -1}
-          caption="One result per feature"
+          caption={t("batch.title")}
           onRowClick={(i) => {
             const row = rowOf.get(i) ?? -1;
             setHighlight(`batch-${row}`);
             focus(geometryOf.get(row));
           }}
-          getRowLabel={(i) => `Show ${i.key} on the map`}
+          getRowLabel={(i) => t("batch.showRow", { key: i.key })}
           selectedRowIds={selectedRow === null ? [] : [selectedRow]}
           initialSort={{ columnId: "result", direction: "asc" }}
           maxHeight={420}
@@ -306,18 +307,18 @@ export function BatchResults({ analysis, extra }: { analysis: AnalysisInfo | nul
           emptyState={
             <EmptyState
               compact
-              title="No feature matches"
-              description="Change the filter or the search."
+              title={t("batch.noMatch")}
+              description={t("batch.noMatchDescription")}
               action={
                 <Button type="button" variant="outline" size="sm" onClick={() => { setShown(null); setQuery(""); }}>
-                  Show all
+                  {t("batch.showAll")}
                 </Button>
               }
             />
           }
         />
         {result.points_only > 0 ? (
-          <p className="text-xs text-fg-muted">{formatNumber(result.points_only)} features are drawn as a point on the map (the layer&apos;s size limit).</p>
+          <p className="text-xs text-fg-muted">{t("batch.pointsOnly", { count: formatNumber(result.points_only) })}</p>
         ) : null}
       </ModuleSection>
 
@@ -387,11 +388,11 @@ export function buildBatchLayers(prefix: string, analysis: AnalysisInfo, ctx: Mo
     detail: formatNumber(c.count),
   }));
   if (result.errors + result.skipped > 0) {
-    items.push({ label: "Not assessed", color: "var(--text-muted)", detail: formatNumber(result.errors + result.skipped) });
+    items.push({ label: tr("modules.batch.notAssessed"), color: "var(--text-muted)", detail: formatNumber(result.errors + result.skipped) });
   }
   return {
     layers: [layer],
-    legends: [{ id, title: "Result per feature", kind: "categorical", layerId: id, items, note: "Evidence for each feature, not a go/no-go." }],
+    legends: [{ id, title: tr("modules.batch.layer"), kind: "categorical", layerId: id, items, note: tr("modules.batch.legendNote") }],
   };
 }
 
@@ -416,7 +417,7 @@ export function withBatch(def: ModuleDefinition, extra?: React.ReactNode): Modul
   return {
     ...def,
     Results,
-    layers: [...(def.layers ?? []), { id: `${def.id}:batch`, label: "Result per feature", resultLayer: "features", batch: true }],
+    layers: [...(def.layers ?? []), { id: `${def.id}:batch`, label: tr("modules.batch.layer"), resultLayer: "features", batch: true }],
     buildLayers: (analysis, ctx) =>
       isBatchAnalysis(analysis) ? buildBatchLayers(def.id, analysis, ctx) : (def.buildLayers?.(analysis, ctx) ?? { layers: [], legends: [] }),
     derivedLayers: def.derivedLayers ? (analysis) => (isBatchAnalysis(analysis) ? {} : (def.derivedLayers?.(analysis) ?? {})) : undefined,

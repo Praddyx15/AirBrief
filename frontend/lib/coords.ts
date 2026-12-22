@@ -1,8 +1,8 @@
 /**
  * Typed coordinates → points, in the browser. The same rules as the API's parser
- * (`airbrief_core/geo/parse.py`, tested in `tests/core/test_geo_parse.py`), so the coordinates
- * dialog and the "Go to" search answer as you type and work in the static demo too. The server
- * remains the authority: a saved operation is re-read when it is uploaded.
+ * (`airbrief_core/geo/parse.py`; both are tested against `tests/fixtures/coords.json`), so the
+ * coordinates dialog and the "Go to" search answer as you type and work in the static demo too.
+ * The server remains the authority: a saved operation is re-read when it is uploaded.
  *
  * One point per line (or per `;`-separated part). Accepted:
  * - decimal degrees: `12.9716, 77.5946` · `12.9716 77.5946` · `-33.8688 151.2093`
@@ -199,6 +199,7 @@ function orderVote(p: RawPoint): "latlon" | "lonlat" | null {
 }
 
 /** Points typed as text, as `[lon, lat]`, with notes on how they were read. */
+// @relation(LLR-WEB-001, scope=function)
 export function parseCoordinateText(text: string): CoordinateParse {
   try {
     const parts: [number, string][] = [];
@@ -279,6 +280,7 @@ export function parseCoordinateText(text: string): CoordinateParse {
 }
 
 /** Swap the two values of every typed point (for "Swap latitude and longitude"). */
+// @relation(LLR-WEB-001, scope=function)
 export function swapCoordinateText(text: string): string {
   return text
     .split(/\r\n|\r|\n/)

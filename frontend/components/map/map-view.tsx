@@ -5,9 +5,10 @@
  *
  * Client-only: import it through `map-loader.tsx` (`next/dynamic`, `ssr: false`).
  *
- * - Basemap: OpenFreeMap "dark" / "positron" per theme, or an offline blank style whose
+ * - Basemap: OpenFreeMap "dark" / "positron" per theme; "pmtiles", the data packs' own tiles
+ *   served by the API (`pmtiles-basemap.ts`, no internet needed); or an offline blank style whose
  *   background is the theme's `--bg` when the basemap setting is "none" (or when the
- *   OpenFreeMap style cannot be loaded, e.g. offline).
+ *   OpenFreeMap style cannot be loaded, e.g. offline, or no pack has a basemap).
  * - Camera: fits `bbox` whenever `fitKey` (or the bbox) changes; jumps instead of animating
  *   under reduced motion. Until the user moves the camera, the last fit is redone when the map
  *   or an overlay changes size (side panels, results drawer, legend). 3D mode pitches to 50° and
@@ -39,13 +40,16 @@ import {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { Layer, PickingInfo } from "@deck.gl/core";
+import { useTranslations } from "next-intl";
 import { readCssVar } from "@/lib/colors";
+import { tr } from "@/lib/messages";
 import type { BasemapId, Units } from "@/lib/store";
 import type { BBoxList } from "@/lib/types";
 import { BASE_PATH, cn } from "@/lib/utils";
 import { useMediaQuery } from "@/components/workspace/use-media-query";
-import { CoordinateReadout } from "./coordinate-readout";
+import { CoordinateReadout, createReadoutStore } from "./coordinate-readout";
 import { MapAttribution, parseAttributions } from "./map-attribution";
+import { pmtilesStyle, registerPmtiles, usePackBasemaps, usePackLabels } from "./pmtiles-basemap";
 import {
   ATTRIBUTION_INLINE_MIN_WIDTH,
   MapOverlayContext,
@@ -60,7 +64,10 @@ import {
 
 // MapLibre 6 loads its worker from a file next to its own module, which bundling moves; the file
 // is copied to public/vendor/ by scripts/copy-maplibre-worker.mjs. Must run before the first map.
-if (typeof window !== "undefined") setWorkerUrl(`${BASE_PATH}/vendor/maplibre-gl-worker.mjs`);
+if (typeof window !== "undefined") {
+  setWorkerUrl(`${BASE_PATH}/vendor/maplibre-gl-worker.mjs`);
+  registerPmtiles();
+}
 
 /** OpenFreeMap style URLs (verified: both are MapLibre v8 styles). */
 export const OPENFREEMAP_STYLES = {
@@ -78,9 +85,23 @@ export function blankStyle(background: string): StyleSpecification {
   };
 }
 
-function styleFor(basemap: BasemapId, theme: "dark" | "light", forceBlank: boolean): string | StyleSpecification {
-  if (basemap === "none" || forceBlank) return blankStyle(readCssVar("bg") || (theme === "dark" ? "#0b0e11" : "#f8fafc"));
+function styleFor(
+  basemap: BasemapId,
+  theme: "dark" | "light",
+  forceBlank: boolean,
+  packBasemaps: readonly string[] | null,
+  packLabels = false,
+): string | StyleSpecification {
+  if (basemap === "none" || forceBlank || (basemap === "pmtiles" && !packBasemaps?.length)) {
+    return blankStyle(readCssVar("bg") || (theme === "dark" ? "#0b0e11" : "#f8fafc"));
+  }
+  if (basemap === "pmtiles") return pmtilesStyle(packBasemaps ?? [], theme, packLabels);
   return OPENFREEMAP_STYLES[theme];
+}
+
+/** Changes when the style must be rebuilt: the setting, the theme, the packs' archives and their place names. */
+function styleKey(basemap: BasemapId, theme: "dark" | "light", packBasemaps: readonly string[] | null, packLabels = false): string {
+  return `${basemap === "pmtiles" ? `pmtiles${packLabels ? "+labels" : ""} ${packBasemaps?.join(" ") ?? ""}` : basemap}:${theme}`;
 }
 
 /** A feature reachable with N / Shift+N. */
@@ -113,6 +134,12 @@ export interface MapViewHandle {
   getMap: () => MlMap | null;
 }
 
+/** Layers held outside React (see `MapViewProps.liveLayers`), such as a zustand store. */
+export interface LiveLayers {
+  getState: () => { layers: readonly Layer[] };
+  subscribe: (listener: () => void) => () => void;
+}
+
 export interface PointerModifiers {
   shiftKey: boolean;
   ctrlKey: boolean;
@@ -121,6 +148,11 @@ export interface PointerModifiers {
 
 export interface MapViewProps {
   layers: readonly Layer[];
+  /**
+   * layers drawn above `layers` that change too often for props (a drawing following the
+   * pointer): a change redraws the map without re-rendering it
+   */
+  liveLayers?: LiveLayers;
   /** data extent to fit */
   bbox: BBoxList | null;
   /** refit when this changes (defaults to the bbox values) */
@@ -233,8 +265,10 @@ function sameMeasurements(a: MapOverlayMeasurements, b: MapOverlayMeasurements):
 }
 
 export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function MapView(props, ref) {
+  const t = useTranslations("map.view");
   const {
     layers,
+    liveLayers,
     bbox,
     fitKey,
     basemap,
@@ -244,7 +278,7 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
     units,
     focusTargets,
     id,
-    ariaLabel = "Map",
+    ariaLabel = t("label"),
     initialView,
     showReadout = true,
     topLeft,
@@ -264,14 +298,19 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
   // Latest props for callbacks registered once.
   const propsRef = React.useRef(props);
   propsRef.current = props;
+  const packBasemaps = usePackBasemaps();
+  const packBasemapsRef = React.useRef(packBasemaps);
+  packBasemapsRef.current = packBasemaps;
+  const packLabels = usePackLabels();
+  const packLabelsRef = React.useRef(packLabels);
+  packLabelsRef.current = packLabels;
 
   const [ready, setReady] = React.useState(false);
   const readyRef = React.useRef(ready);
   readyRef.current = ready;
   const [basemapFailed, setBasemapFailed] = React.useState(false);
   const [tooltip, setTooltip] = React.useState<{ x: number; y: number; text: string } | null>(null);
-  const [coord, setCoord] = React.useState<{ lngLat: [number, number]; isCenter: boolean } | null>(null);
-  const [zoom, setZoom] = React.useState<number | null>(null);
+  const [readout] = React.useState(createReadoutStore);
   const [announcement, setAnnouncement] = React.useState("");
   const [attributions, setAttributions] = React.useState<string[]>([]);
   const [attributionOpen, setAttributionOpen] = React.useState(true);
@@ -429,8 +468,8 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
     if (!container) return;
     const p = propsRef.current;
     const start = initialView ?? DEFAULT_VIEW;
-    const style = styleFor(p.basemap, p.theme, false);
-    styleKeyRef.current = `${p.basemap}:${p.theme}`;
+    const style = styleFor(p.basemap, p.theme, false, packBasemapsRef.current, packLabelsRef.current);
+    styleKeyRef.current = styleKey(p.basemap, p.theme, packBasemapsRef.current, packLabelsRef.current);
 
     const map = new MlMap({
       container,
@@ -504,7 +543,7 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
 
     const canvas = map.getCanvas();
     canvas.setAttribute("role", "application");
-    canvas.setAttribute("aria-roledescription", "interactive map");
+    canvas.setAttribute("aria-roledescription", tr("map.view.roleDescription"));
 
     const onStyleLoad = () => {
       styleLoadedRef.current = true;
@@ -529,8 +568,7 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
     let pointerInside = false;
     const flush = () => {
       raf = 0;
-      setCoord({ lngLat: [pending.lngLat[0], pending.lngLat[1]], isCenter: pending.isCenter });
-      setZoom(map.getZoom());
+      readout.setState({ lngLat: [pending.lngLat[0], pending.lngLat[1]], isCenter: pending.isCenter, zoom: map.getZoom() });
     };
     const schedule = () => {
       if (!raf) raf = window.requestAnimationFrame(flush);
@@ -658,9 +696,11 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
     if (!canvas) return;
     canvas.setAttribute(
       "aria-label",
-      `${ariaLabel}. Arrow keys pan, plus and minus zoom${focusTargets && focusTargets.length ? ", N and Shift+N move between features, Enter selects" : ""}, question mark lists all shortcuts.`,
+      focusTargets && focusTargets.length
+        ? t("canvasLabelFeatures", { label: ariaLabel })
+        : t("canvasLabel", { label: ariaLabel }),
     );
-  }, [ariaLabel, focusTargets, ready]);
+  }, [ariaLabel, focusTargets, ready, t]);
 
   React.useEffect(() => {
     if (!ready) return;
@@ -683,14 +723,15 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
     // "none" is a blank style whether or not OpenFreeMap failed, so the failure flag must not
     // change its key (clearing it would otherwise reload an identical style).
     const blank = basemap === "none" || basemapFailed;
-    const key = `${basemap}:${theme}:${blank ? "blank" : "ok"}`;
+    const base = styleKey(basemap, theme, packBasemaps, packLabels);
+    const key = `${base}:${blank ? "blank" : "ok"}`;
     if (styleKeyRef.current === key) return;
-    const initial = styleKeyRef.current === `${basemap}:${theme}` && !basemapFailed;
+    const initial = styleKeyRef.current === base && !basemapFailed;
     styleKeyRef.current = key;
     if (initial) return;
     styleLoadedRef.current = basemapFailed || basemap === "none";
-    map.setStyle(styleFor(basemap, theme, basemapFailed), { diff: false });
-  }, [basemap, theme, basemapFailed]);
+    map.setStyle(styleFor(basemap, theme, basemapFailed, packBasemaps, packLabels), { diff: false });
+  }, [basemap, theme, basemapFailed, packBasemaps, packLabels]);
 
   // Retry the real basemap when the user switches settings back.
   React.useEffect(() => {
@@ -698,8 +739,12 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
   }, [basemap]);
 
   React.useEffect(() => {
-    overlayRef.current?.setProps({ layers: [...layers] });
-  }, [layers, ready]);
+    const overlay = overlayRef.current;
+    if (!overlay) return;
+    const show = () => overlay.setProps({ layers: [...layers, ...(liveLayers?.getState().layers ?? [])] });
+    show();
+    return liveLayers?.subscribe(show);
+  }, [layers, liveLayers, ready]);
 
   React.useEffect(() => {
     const canvas = mapRef.current?.getCanvas();
@@ -815,7 +860,7 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
       }
       if (key === "n" || key === "N") {
         if (sortedTargets.length === 0) {
-          setAnnouncement("There are no features on the map to move between.");
+          setAnnouncement(t("noFeatures"));
           return;
         }
         e.preventDefault();
@@ -827,15 +872,17 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
         const next = sortedTargets[nextPos] as MapFocusTarget;
         cur.onFocusFeature?.(next.index);
         bringIntoView(next.position);
-        setAnnouncement(`Feature ${nextPos + 1} of ${sortedTargets.length}: ${next.label}. Press Enter to select.`);
+        setAnnouncement(t("featureFocus", { position: nextPos + 1, total: sortedTargets.length, label: next.label }));
         return;
       }
       if (key === "Enter") {
         if (cur.focusedFeature !== null && cur.focusedFeature !== undefined) {
           e.preventDefault();
-          const t = sortedTargets.find((x) => x.index === cur.focusedFeature);
+          const focused = sortedTargets.find((x) => x.index === cur.focusedFeature);
           cur.onSelectFeature?.(cur.focusedFeature);
-          setAnnouncement(`Selected ${t ? t.label : `feature ${cur.focusedFeature}`}.`);
+          setAnnouncement(
+            t("selected", { label: focused ? focused.label : t("featureN", { index: cur.focusedFeature }) }),
+          );
         }
         return;
       }
@@ -843,11 +890,11 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
         if (cur.focusedFeature !== null && cur.focusedFeature !== undefined) {
           e.preventDefault();
           cur.onFocusFeature?.(null);
-          setAnnouncement("Keyboard focus cleared.");
+          setAnnouncement(t("focusCleared"));
         } else if (cur.onClearSelection) {
           e.preventDefault();
           cur.onClearSelection();
-          setAnnouncement("Selection cleared.");
+          setAnnouncement(t("selectionCleared"));
         }
         return;
       }
@@ -857,7 +904,7 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
         else if (cur.bbox) doFit(cur.bbox);
       }
     },
-    [sortedTargets, bringIntoView, doFit],
+    [sortedTargets, bringIntoView, doFit, t],
   );
 
   // Forward focus from the skip-link target to the canvas.
@@ -868,6 +915,12 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
   const mapWidth = measurements.width;
   const readoutShown = showReadout && mapWidth >= READOUT_MIN_WIDTH;
   const attributionCollapsible = mapWidth > 0 && mapWidth < ATTRIBUTION_INLINE_MIN_WIDTH;
+  const basemapNotice =
+    basemap === "openfreemap" && basemapFailed
+      ? t("basemapFailed")
+      : basemap === "pmtiles" && packBasemaps?.length === 0
+        ? t("noPackBasemap")
+        : null;
 
   return (
     <div
@@ -896,23 +949,23 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
         </div>
       ) : null}
 
-      {/* Top-left, kept clear of the controls column: the basemap notice (only when it failed),
+      {/* Top-left, kept clear of the controls column: the basemap notice (it failed, or no pack has one),
           then the `topLeft` overlays (the workspace's plan toolbar), in one column. Before the
           children, so the tab order reads the top row left to right: plan toolbar, then controls. */}
-      {(basemap === "openfreemap" && basemapFailed) || topLeft ? (
+      {basemapNotice || topLeft ? (
         <MapOverlayContext.Provider value={overlayLayout}>
           <div
             className="pointer-events-none absolute left-2 top-2 z-panel flex flex-col items-start gap-2"
             style={mapWidth > 0 ? { maxWidth: Math.max(160, mapWidth - 3 * OVERLAY_GAP - measurements.controlsWidth) } : undefined}
           >
-            {basemap === "openfreemap" && basemapFailed ? (
+            {basemapNotice ? (
               <p
                 ref={noticeRef}
                 role="status"
                 data-map-overlay="notice"
                 className="pointer-events-auto rounded border border-warn/50 bg-surface/95 px-2 py-1 text-xs text-fg"
               >
-                Basemap unavailable (offline?). Showing a plain background.
+                {basemapNotice}
               </p>
             ) : null}
             {topLeft}
@@ -933,9 +986,7 @@ export const MapView = React.forwardRef<MapViewHandle, MapViewProps>(function Ma
         style={mapWidth > 0 ? { maxWidth: mapWidth - 2 * OVERLAY_GAP } : undefined}
       >
         {/* Only on maps wide enough to hold it beside the legend and the scale bar. */}
-        {readoutShown ? (
-          <CoordinateReadout lngLat={coord?.lngLat ?? null} isCenter={coord?.isCenter ?? true} zoom={zoom} />
-        ) : null}
+        {readoutShown ? <CoordinateReadout store={readout} /> : null}
         <MapAttribution
           groups={attributionGroups}
           collapsible={attributionCollapsible}

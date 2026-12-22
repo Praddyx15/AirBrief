@@ -3,7 +3,7 @@
 Define an operation in seconds and run every module on it, with no GIS file: drop a pin with a
 radius, draw a line or an area on the map, type or paste coordinates, paste GeoJSON or WKT, or use
 the device location. "Go to" finds typed coordinates and the data pack's aerodromes. Context
-layers (aerodromes, zone rings, pack zones, obstacles, water, pack coverage) can be shown on the
+layers (aerodromes, zone rings, pack zones, obstacles, power lines, water, pack coverage) can be shown on the
 map before any module runs.
 
 Everything here is **evidence input**: a point, route or area to check. AirBrief does not make
@@ -158,4 +158,5 @@ GeoJSON are read in the browser, WKT needs the API, and saving is refused (read-
 4. Coordinates… → `12 58 17.8 N 77 35 40.6 E` reads as 12.97161° N, 77.59461° E; `151.2093,
    -33.8688` reads as longitude, latitude; `12.9, 100.5` + `100.5, 12.9` on two lines is refused.
 
-Tests: `tests/core/test_geo_parse.py`, `tests/api/test_context.py`, `frontend/e2e/plan.spec.ts`.
+Tests: `tests/core/test_geo_parse.py` and `frontend/lib/coords.test.ts` (both parsers read the
+cases in `tests/fixtures/coords.json`), `tests/api/test_context.py`, `frontend/e2e/plan.spec.ts`.

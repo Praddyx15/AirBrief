@@ -160,6 +160,9 @@ test.describe("plan without a file", () => {
     const obstacles = context.getByRole("switch", { name: /^Obstacles/ });
     await obstacles.click();
     await expect(obstacles).toBeChecked();
+    const power = context.getByRole("switch", { name: /^Power lines/ });
+    await power.click();
+    await expect(power).toBeChecked();
     await expect(context.getByText(/^\d[\d,]* features?$|^First /).first()).toBeVisible({ timeout: 30_000 });
     await expect(context.getByRole("button", { name: "View Aerodrome zone rings as table" })).toBeVisible();
   });

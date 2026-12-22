@@ -29,7 +29,8 @@ import math
 import html
 import re
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime, time, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal
 
 import shapely
@@ -46,15 +47,19 @@ from ..models.zones import ZoneLayerMapping
 __all__ = [
     "CIRCLE_SEGMENTS",
     "MAX_DOCUMENT_ZONES",
+    "TRUSTED_ZONE_LIMITS",
     "Ed318Limits",
     "GeozoneFormat",
+    "ZoneFileLimits",
     "detect_geozone_format",
     "geozone_features",
+    "geozone_metadata",
     "parse_ed269",
     "parse_ed318",
     "parse_geozones",
     "schedule_intervals",
     "to_ed318",
+    "upload_limits",
     "zone_from_properties",
     "zone_properties",
 ]
@@ -73,6 +78,35 @@ MAX_ZONE_VERTICES = 1_000_000
 MAX_CIRCLE_RADIUS_M = 500_000.0
 UNLIMITED = 99_999.0
 FT_TO_M = 0.3048
+
+
+@dataclass(frozen=True)
+class ZoneFileLimits:
+    """Caps on one zone document: zones (volumes x periods), volumes per zone, vertices in all."""
+
+    zones: int
+    volumes: int
+    vertices: int
+
+
+# @relation(LLR-IO-010, scope=function)
+def upload_limits() -> ZoneFileLimits:
+    """The caps for a file someone uploads (the module constants, read now: tests lower them)."""
+    return ZoneFileLimits(MAX_DOCUMENT_ZONES, MAX_VOLUMES, MAX_ZONE_VERTICES)
+
+
+TRUSTED_ZONE_LIMITS = ZoneFileLimits(zones=50_000, volumes=1_000, vertices=10_000_000)
+"""For a national publisher's file the pack builder reads (Spain's infrastructure file has 14,163
+zones); never for uploads."""
+
+
+@dataclass
+class _Budget:
+    """What one document has used so far, against its limits."""
+
+    limits: ZoneFileLimits
+    parts: int = 0
+    vertices: int = 0
 
 RESTRICTIONS: dict[str, tuple[ZoneKind, str | None]] = {
     "PROHIBITED": ("red", None),
@@ -261,7 +295,7 @@ def _circle(centre: Any, radius: Any, unit: str, index: int) -> BaseGeometry:
     return LocalFrame(lon, lat).to_wgs84(disk)
 
 
-def _polygon(geom: Any, index: int, budget: list[int]) -> BaseGeometry:
+def _polygon(geom: Any, index: int, budget: _Budget) -> BaseGeometry:
     if not isinstance(geom, dict) or geom.get("type") not in ("Polygon", "MultiPolygon"):
         raise _bad(f"Zone {index}: the area must be a Polygon, a MultiPolygon or a circle.", zone=index)
     try:
@@ -277,10 +311,11 @@ def _polygon(geom: Any, index: int, budget: list[int]) -> BaseGeometry:
     return built
 
 
-def _charge(geom: BaseGeometry, index: int, budget: list[int], copies: int = 1) -> None:
-    budget[0] += int(shapely.get_num_coordinates(geom)) * copies
-    if budget[0] > MAX_ZONE_VERTICES:
-        raise _bad(f"The zones have more than {MAX_ZONE_VERTICES:,} vertices in all.", zone=index, limit=MAX_ZONE_VERTICES)
+def _charge(geom: BaseGeometry, index: int, budget: _Budget, copies: int = 1) -> None:
+    budget.vertices += int(shapely.get_num_coordinates(geom)) * copies
+    cap = budget.limits.vertices
+    if budget.vertices > cap:
+        raise _bad(f"The zones have more than {cap:,} vertices in all.", zone=index, limit=cap)
 
 
 def _restriction(code: Any) -> str | None:
@@ -393,18 +428,18 @@ def _expand(
     index: int,
     source: Literal["ed269", "ed318"],
     own: Mapping[str, Any] | None,
-    total: list[int],
-    budget: list[int],
+    budget: _Budget,
 ) -> list[UserZone]:
     pairs = [(v, p) for v in volumes for p in periods]
     # counted before anything is built: volumes x periods can multiply a small file many times over
-    total[0] += len(pairs)
-    if total[0] > MAX_DOCUMENT_ZONES:
+    budget.parts += len(pairs)
+    cap = budget.limits.zones
+    if budget.parts > cap:
         raise _bad(
-            f"The zones split into more than {MAX_DOCUMENT_ZONES:,} parts (volumes x applicability periods); "
-            f"at most {MAX_DOCUMENT_ZONES:,} are read.",
+            f"The zones split into more than {cap:,} parts (volumes x applicability periods); "
+            f"at most {cap:,} are read.",
             zone=index,
-            limit=MAX_DOCUMENT_ZONES,
+            limit=cap,
         )
     if len(periods) > 1:
         # each period gets its own copy of every volume's coordinates
@@ -436,27 +471,27 @@ def _flat(props: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**{k: v for k, v in props.items() if k != "UASZone"}, **inner}
 
 
-def _features(doc: Any, fmt: str) -> list[Any]:
+def _features(doc: Any, fmt: str, limits: ZoneFileLimits) -> list[Any]:
     doc = _unwrap(doc)
     if not isinstance(doc, dict):
         raise _bad(f"An {fmt.upper()} document must be a JSON object.")
-    check_json_limits(doc, max_vertices=MAX_ZONE_VERTICES)
+    check_json_limits(doc, max_vertices=limits.vertices)
     feats = doc.get("features")
     if not isinstance(feats, list):
         raise _bad(f"An {fmt.upper()} document needs a 'features' array.")
-    if len(feats) > MAX_DOCUMENT_ZONES:
-        raise _bad(f"The file has {len(feats):,} zones; at most {MAX_DOCUMENT_ZONES:,} are read.", limit=MAX_DOCUMENT_ZONES)
+    if len(feats) > limits.zones:
+        raise _bad(f"The file has {len(feats):,} zones; at most {limits.zones:,} are read.", limit=limits.zones)
     return feats
 
 
-def _ed269_pairs(doc: Any) -> list[tuple[UserZone, Mapping[str, Any]]]:
+def _ed269_pairs(doc: Any, limits: ZoneFileLimits) -> list[tuple[UserZone, Mapping[str, Any]]]:
     out: list[tuple[UserZone, Mapping[str, Any]]] = []
-    budget, total = [0], [0]
-    for index, item in enumerate(_features(doc, "ed269")):
+    budget = _Budget(limits)
+    for index, item in enumerate(_features(doc, "ed269", limits)):
         if not isinstance(item, dict):
             raise _bad(f"Zone {index} is not an object.", zone=index)
         volumes = []
-        for vol in _items(item.get("geometry"), MAX_VOLUMES, "volumes", index):
+        for vol in _items(item.get("geometry"), limits.volumes, "volumes", index):
             unit = _unit(vol.get("uomDimensions"), index)
             proj = vol.get("horizontalProjection")
             if isinstance(proj, dict) and str(proj.get("type")) == "Circle":
@@ -471,26 +506,27 @@ def _ed269_pairs(doc: Any) -> list[tuple[UserZone, Mapping[str, Any]]]:
             raise _bad(f"Zone {index} has no geometry.", zone=index)
         zones = _expand(props=item, volumes=volumes, periods=_periods(item, "applicability", index),
                         restriction=_restriction(item.get("restriction")), index=index, source="ed269", own=None,
-                        total=total, budget=budget)
+                        budget=budget)
         out += [(z, item) for z in zones]
     return out
 
 
-def parse_ed269(doc: Any) -> list[UserZone]:
+def parse_ed269(doc: Any, limits: ZoneFileLimits | None = None) -> list[UserZone]:
     """Zones of an ED-269 JSON document (``{"features": [zone, …]}``).
 
     A zone with several volumes or applicability periods becomes one :class:`UserZone` each.
     Raises ``invalid_params`` (with the zone's index) or ``too_complex``.
     """
-    return [z for z, _ in _ed269_pairs(doc)]
+    return [z for z, _ in _ed269_pairs(doc, limits or upload_limits())]
 
 
-def _ed318_volumes(geom: Any, props: Mapping[str, Any], index: int, budget: list[int]) -> list[tuple[BaseGeometry, tuple[float | None, float | None, VerticalReference]]]:
+def _ed318_volumes(geom: Any, props: Mapping[str, Any], index: int, budget: _Budget) -> list[tuple[BaseGeometry, tuple[float | None, float | None, VerticalReference]]]:
     if not isinstance(geom, dict):
         raise _bad(f"Zone {index} has no geometry.", zone=index)
     parts = geom.get("geometries") if geom.get("type") == "GeometryCollection" else [geom]
-    if not isinstance(parts, list) or not parts or len(parts) > MAX_VOLUMES:
-        raise _bad(f"Zone {index} needs 1 to {MAX_VOLUMES} geometries.", zone=index)
+    cap = budget.limits.volumes
+    if not isinstance(parts, list) or not parts or len(parts) > cap:
+        raise _bad(f"Zone {index} needs 1 to {cap} geometries.", zone=index)
     out = []
     for part in parts:
         if not isinstance(part, dict):
@@ -531,10 +567,10 @@ def _own(props: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return own
 
 
-def _ed318_pairs(doc: Any) -> list[tuple[UserZone, Mapping[str, Any]]]:
+def _ed318_pairs(doc: Any, limits: ZoneFileLimits) -> list[tuple[UserZone, Mapping[str, Any]]]:
     out: list[tuple[UserZone, Mapping[str, Any]]] = []
-    budget, total = [0], [0]
-    for index, feat in enumerate(_features(doc, "ed318")):
+    budget = _Budget(limits)
+    for index, feat in enumerate(_features(doc, "ed318", limits)):
         if not isinstance(feat, dict) or not isinstance(feat.get("properties"), dict):
             raise _bad(f"Zone {index} is not a GeoJSON Feature with properties.", zone=index)
         props = _flat(feat["properties"])
@@ -542,20 +578,78 @@ def _ed318_pairs(doc: Any) -> list[tuple[UserZone, Mapping[str, Any]]]:
         key = "limitedApplicability" if props.get("limitedApplicability") is not None else "applicability"
         zones = _expand(props=props, volumes=_ed318_volumes(feat.get("geometry"), props, index, budget),
                         periods=_periods(props, key, index), restriction=restriction, index=index,
-                        source="ed318", own=_own(props), total=total, budget=budget)
+                        source="ed318", own=_own(props), budget=budget)
         out += [(z, props) for z in zones]
     return out
 
 
-def parse_ed318(doc: Any) -> list[UserZone]:
+def parse_ed318(doc: Any, limits: ZoneFileLimits | None = None) -> list[UserZone]:
     """Zones of an ED-318 GeoJSON FeatureCollection (restriction in ``type``, or ``restriction``
     as in ED-269; validity in ``limitedApplicability`` or ``applicability``).
 
     Raises ``invalid_params`` (with the zone's index) or ``too_complex``.
     """
-    return [z for z, _ in _ed318_pairs(doc)]
+    return [z for z, _ in _ed318_pairs(doc, limits or upload_limits())]
 
 
+_ISO_DAY = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})")
+_DAY_IN_NAME = re.compile(r"(?<!\d)(20\d{2})(\d{2})(\d{2})")
+
+
+def _day(value: Any) -> str | None:
+    """``YYYY-MM-DD`` from an ISO date or time, or from a name like ``20261021_UAS_Zones`` or
+    ``Finnish UASZoneVersion 2026-11-13``."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    m = _ISO_DAY.search(text) or _DAY_IN_NAME.search(text)
+    if m is None:
+        return None
+    try:
+        return date(int(m[1]), int(m[2]), int(m[3])).isoformat()
+    except ValueError:
+        return None
+
+
+def geozone_metadata(doc: Any, file_name: str | None = None) -> dict[str, str]:
+    """What a zone file says about itself: ``published`` (``YYYY-MM-DD``), ``published_from``
+    (where that date was read) and ``provider``; a key is left out when the file doesn't say.
+
+    Read before the envelope comes off: ``datasetMetadata`` at the top (IAA) or in the first
+    feature's properties (ENAIRE), the service reply's ``requestProcessedTimeStamp`` (DFS), a date
+    in the document's ``name`` or ``title`` (IAA), and last a date in ``file_name`` (Luxembourg).
+    """
+    out: dict[str, str] = {}
+
+    def put(day: str | None, where: str) -> None:
+        if day is not None and "published" not in out:
+            out["published"], out["published_from"] = day, where
+
+    if isinstance(doc, dict):
+        meta = doc.get("datasetMetadata")
+        if not isinstance(meta, dict):
+            # ENAIRE repeats it in every feature, mostly as empty strings, so the first one will do
+            feats = doc.get("features")
+            first = feats[0] if isinstance(feats, list) and feats and isinstance(feats[0], dict) else {}
+            props = first.get("properties")
+            meta = props.get("datasetMetadata") if isinstance(props, dict) else None
+        if isinstance(meta, dict):
+            put(_day(meta.get("issued")), "datasetMetadata.issued")
+            put(_day(meta.get("validFrom")), "datasetMetadata.validFrom")
+            provider = _text(meta.get("provider"), 200)
+            if provider:
+                out["provider"] = provider
+        reply = doc.get("genericReply")
+        if isinstance(reply, dict):
+            put(_day(reply.get("requestProcessedTimeStamp")), "genericReply.requestProcessedTimeStamp")
+        for key in ("name", "title"):
+            put(_day(doc.get(key)), key)
+    if file_name:
+        put(_day(file_name), "file name")
+    return out
+
+
+# @relation(LLR-IO-009, scope=function)
 def detect_geozone_format(doc: Any) -> GeozoneFormat | None:
     """``ed269``, ``ed318`` or None (not a zone file), from the first few features."""
     doc = _unwrap(doc)
@@ -583,6 +677,7 @@ def detect_geozone_format(doc: Any) -> GeozoneFormat | None:
     return None
 
 
+# @relation(LLR-IO-009, scope=function)
 def parse_geozones(doc: Any) -> tuple[GeozoneFormat, list[UserZone]]:
     """Detect and parse an ED-269 or ED-318 document (``invalid_params`` when it is neither)."""
     fmt = detect_geozone_format(doc)
@@ -599,10 +694,12 @@ def zone_properties(zone: UserZone) -> dict[str, Any]:
     return {k: v for k, v in data.items() if v is not None}
 
 
-def geozone_features(doc: Any, fmt: GeozoneFormat) -> list[dict[str, Any]]:
+def geozone_features(doc: Any, fmt: GeozoneFormat, limits: ZoneFileLimits | None = None) -> list[dict[str, Any]]:
     """GeoJSON Features of a zone file for ingest: circles as polygons, limits and validity as
-    flat properties, beside the file's own plain (non-list, non-object) properties."""
-    pairs = _ed269_pairs(doc) if fmt == "ed269" else _ed318_pairs(doc)
+    flat properties, beside the file's own plain (non-list, non-object) properties. ``limits``
+    defaults to the upload caps."""
+    limits = limits or upload_limits()
+    pairs = _ed269_pairs(doc, limits) if fmt == "ed269" else _ed318_pairs(doc, limits)
     features = []
     for i, (zone, original) in enumerate(pairs):
         props = {k: v for k, v in original.items() if k != "geometry" and not isinstance(v, dict | list)}
@@ -628,6 +725,7 @@ def _code_for(zone: UserZone) -> str:
     return "REQ_AUTHORIZATION" if zone.ceiling_agl_m is None else "CONDITIONAL"
 
 
+# @relation(LLR-IO-011, scope=function)
 def to_ed318(zones: Sequence[UserZone], *, name: str = "AirBrief zones", limits: Ed318Limits = "geometry") -> dict[str, Any]:
     """An ED-318 GeoJSON FeatureCollection of ``zones`` (``parse_ed318`` reads it back unchanged).
 

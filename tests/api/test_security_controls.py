@@ -21,6 +21,7 @@ from airbrief_core.errors import AirBriefError
 OWNER = "X-Owner-Token"
 
 
+# covers: LLR-API-013
 def test_creation_returns_an_owner_token_once(api_client: Any) -> None:
     created = api_client.post("/api/samples/square_1km_equator/")
     assert created.status_code == 201
@@ -31,6 +32,7 @@ def test_creation_returns_an_owner_token_once(api_client: Any) -> None:
     assert again["owner_token"] is None
 
 
+# covers: LLR-API-013
 def test_delete_needs_the_owner_token_when_required(make_client: Any) -> None:
     client = make_client(require_owner_token=True)
     created = client.post("/api/samples/square_1km_equator/").json()
@@ -49,6 +51,7 @@ def test_delete_needs_the_owner_token_when_required(make_client: Any) -> None:
     assert client.get(f"/api/files/{file_id}/").status_code == 404
 
 
+# covers: LLR-API-013
 def test_analysis_cancel_and_delete_need_the_owner_token(make_client: Any, helpers: Any) -> None:
     client = make_client(require_owner_token=True)
     dataset = helpers.load_sample(client, "bengaluru_survey")
@@ -63,11 +66,13 @@ def test_analysis_cancel_and_delete_need_the_owner_token(make_client: Any, helpe
     assert client.delete(f"/api/analyses/{analysis_id}/", headers={OWNER: token}).status_code == 204
 
 
+# covers: LLR-API-013, LLR-API-015
 def test_tokens_not_required_in_development_by_default(api_client: Any) -> None:
     created = api_client.post("/api/samples/square_1km_equator/").json()
     assert api_client.delete(f"/api/files/{created['id']}/").status_code == 204
 
 
+# covers: LLR-API-008
 def test_oversized_json_body_is_refused(make_client: Any) -> None:
     client = make_client(max_json_body_mb=0.01)  # about 10 KB
     body = {"kind": "flight_audit", "params": {"report": {"padding": "x" * 50_000}}}
@@ -76,6 +81,7 @@ def test_oversized_json_body_is_refused(make_client: Any) -> None:
     assert response.json()["error"]["code"] == "request_too_large"
 
 
+# covers: LLR-API-008
 def test_oversized_chunked_body_keeps_its_code(make_client: Any) -> None:
     """No Content-Length: the limit is enforced while the body streams in."""
     client = make_client(max_json_body_mb=0.01)
@@ -90,6 +96,7 @@ def test_oversized_chunked_body_keeps_its_code(make_client: Any) -> None:
     assert response.json()["error"]["code"] == "request_too_large"
 
 
+# covers: LLR-API-024
 def test_security_headers(api_client: Any) -> None:
     for path in ("/health", "/api/meta/"):
         headers = api_client.get(path).headers
@@ -100,6 +107,7 @@ def test_security_headers(api_client: Any) -> None:
     assert api_client.get("/api/meta/").headers["cache-control"] == "no-store"
 
 
+# covers: LLR-API-018
 def test_module_crash_details_stay_in_the_log(make_client: Any, helpers: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from airbrief_core.analyses import REGISTRY
 
@@ -123,6 +131,7 @@ def _production(**overrides: Any) -> Settings:
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]
 
 
+# covers: LLR-API-015
 def test_production_turns_on_safe_defaults() -> None:
     settings = _production()
     assert settings.owner_token_required is True
@@ -144,11 +153,13 @@ def test_development_defaults_are_permissive() -> None:
     assert settings.upload_ttl_hours == 0
 
 
+# covers: LLR-API-015
 def test_production_requires_explicit_cors() -> None:
     with pytest.raises(ValueError):
         Settings(_env_file=None, app_env="production")  # type: ignore[call-arg]
 
 
+# covers: LLR-API-005
 def test_flightmd_fetch_returns_only_reports(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     monkeypatch.setattr(security, "fetch_json", lambda *a, **k: {"anything": "else"})
@@ -273,6 +284,7 @@ def test_api_docs_can_be_turned_on_in_production(make_client: Any) -> None:
     "overrides, expected",
     [({}, None), (PRODUCTION, "max-age=31536000; includeSubDomains")],
 )
+# covers: LLR-API-024
 def test_hsts_only_in_production(make_client: Any, overrides: dict[str, str], expected: str | None) -> None:
     client = make_client(**overrides)
     for path in ("/health", "/api/meta/", "/openapi.json"):
@@ -291,6 +303,7 @@ def test_any_host_is_accepted_without_allowed_hosts(api_client: Any) -> None:
     assert api_client.get("/health", headers={"Host": "anything.example"}).status_code == 200
 
 
+# covers: LLR-API-015
 def test_production_wants_tls_to_a_database_on_the_internet() -> None:
     from api.config import database_tls_ok
 

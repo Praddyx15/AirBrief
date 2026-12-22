@@ -68,9 +68,10 @@ typecheck: ## mypy over the core, the API and the seed scripts
 contracts: ## Lint the protobuf contracts (needs the buf CLI)
 	cd contracts/proto && buf lint
 
-web-check: ## Frontend lint, type check and production build
+web-check: ## Frontend lint, type check, unit tests and production build
 	cd frontend && $(NPM) run lint
 	cd frontend && $(NPM) run typecheck
+	cd frontend && $(NPM) test
 	cd frontend && $(NPM) run build
 
 e2e: ## Playwright + axe end-to-end tests (API on :8000 and web on :3000 must be running)

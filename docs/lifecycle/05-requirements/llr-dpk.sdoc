@@ -1,0 +1,287 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: data packs
+UID: AB-LLR-DPK
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/data/datapack.py`, written from the code as read on 2026-11-22 (RS-13): the manifest model and its checks, opening a pack, layer hashes and the content hash, the integrity states, the refusal of a changed pack, layer availability, the pack's rule profile and zone file, pack zones, the registry and pack selection, and writing and sealing a manifest. Design: `docs/lifecycle/06-design/lld-dpk.md`.
+
+Readers of the individual layers (`RasterSampler`, the vector indexes, aerodromes, power, land cover, assemblies) are in `llr-ras.sdoc`; the pack builder is in `llr-bld.sdoc`.
+<<<
+
+[REQUIREMENT]
+UID: LLR-DPK-001
+STATUS: Active
+STATEMENT: >>>
+A layer's `file` is refused with "layer file must be a relative path inside the pack" when it is empty or blank, has a drive or a root in Windows form, is absolute in POSIX form (backslashes read as `/`), or has a `..` part in either form. A manifest holding such a layer fails validation, so opening the pack raises `datapack_invalid`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-001
+
+[REQUIREMENT]
+UID: LLR-DPK-002
+STATUS: Active
+STATEMENT: >>>
+`DataPackManifest` accepts a `name` of 1 to 64 characters, a `bbox` of exactly 4 numbers with -180 <= min_lon < max_lon <= 180 and -90 <= min_lat < max_lat <= 90 (stored as floats), a `content_sha256` and per-layer `sha256` that are None or match `^[0-9a-f]{64}$`, and a `rule_profile` of at most 40 characters; anything else fails validation. Unknown top-level keys are ignored; unknown keys of a layer entry are kept. Defaults: `version` "1", `synthetic` false, no layers, no attribution.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-001
+
+[REQUIREMENT]
+UID: LLR-DPK-003
+STATUS: Active
+STATEMENT: >>>
+`DataPack(root)` raises `datapack_missing` when `root/manifest.json` does not exist, `datapack_invalid` when it is not UTF-8 JSON, and `datapack_invalid` with the validation errors in `details.errors` when it breaks the manifest model. Otherwise it records the size and mtime of every listed layer file and runs the integrity check (LLR-DPK-006) once; a `mismatch` is logged as a warning, not raised.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-001
+
+[REQUIREMENT]
+UID: LLR-DPK-004
+STATUS: Active
+STATEMENT: >>>
+`file_sha256(path, cached=True)` returns the lower-case hex SHA-256 of the file's bytes, read in 1 MiB chunks, and caches it per (resolved path, size, mtime in ns, ctime in ns, inode) for the life of the process: a cached call for an unchanged key returns the cached value without reading the file; `cached=False` always reads the file and refreshes the cache. `verify_pack` calls it uncached for every layer file of at most `REHASH_MAX_BYTES` (64 MiB).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py; tests/core/test_problem_reports.py (PR-006)
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+The cache is a performance choice for the large rasters. Remaining limit: a file larger than 64 MiB rewritten in place with the same size, mtime, ctime and inode keeps its cached hash until the process restarts (PR-006, closed).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-002
+
+[REQUIREMENT]
+UID: LLR-DPK-005
+STATUS: Active
+STATEMENT: >>>
+`content_sha256(files)` takes `(file, sha256)` pairs, replaces `\` with `/` in the file names, sorts the pairs by file name and returns the SHA-256 of the UTF-8 text made of one line `"<sha256>  <file>\n"` per pair (the `sha256sum` format).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-002
+
+[REQUIREMENT]
+UID: LLR-DPK-006
+STATUS: Active
+STATEMENT: >>>
+`verify_pack(root, manifest)` checks the layers in key order and records a problem when: a layer has no `sha256` while the manifest has a `content_sha256`; a hashed layer's file is missing, cannot be read, or has a different SHA-256. When there is no problem and the manifest has a `content_sha256`, it must equal `content_sha256` of the listed (file, sha256) pairs, else that is a problem. Result: `mismatch` with the problems when any; else `verified` when the manifest has a `content_sha256`, else `unverified`. A layer without a hash in a manifest without a content hash is not read.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-002
+
+[REQUIREMENT]
+UID: LLR-DPK-007
+STATUS: Active
+STATEMENT: >>>
+`DataPack.content_sha256` is the manifest's `content_sha256` only when the integrity is `verified`, else None. `DataPack.info()` returns name, bbox, synthetic, available layers, version, created time, attribution, `integrity`, that `content_sha256`, the zone file (LLR-DPK-011) and the rule profile (LLR-DPK-010).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-003
+
+[REQUIREMENT]
+UID: LLR-DPK-008
+STATUS: Active
+STATEMENT: >>>
+When the pack's integrity is `mismatch`, every layer read that finds its file (DEM, population, geoid, aerodromes, obstacles, points of interest, water, zones, assemblies, power, land cover, perimeters, runways) raises `datapack_integrity` (HTTP 503) whose message names the pack, gives the first 3 problems and says the server operator must rebuild or reinstall it, with `details.pack` and at most 20 problems. A read of a layer the pack does not have returns the empty value without raising.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-003
+
+[REQUIREMENT]
+UID: LLR-DPK-009
+STATUS: Active
+STATEMENT: >>>
+A layer is available only when it is listed in the manifest and its file exists (`path` returns None otherwise). A missing DEM, population or geoid gives None; missing aerodromes, obstacles, points of interest, water, power or land cover give an empty index; missing zones or assemblies an empty list; missing perimeters or runways an empty mapping. `layers` lists the available keys in the fixed order of `LAYER_KEYS`, then other keys sorted. A loaded layer is cached and the same object is returned on the next read.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-009
+
+[REQUIREMENT]
+UID: LLR-DPK-010
+STATUS: Active
+STATEMENT: >>>
+`DataPack.rule_profile` is the manifest's `rule_profile` when it names a profile in `ZONE_RULE_PROFILES`, else None (the default profile applies).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-001
+
+[REQUIREMENT]
+UID: LLR-DPK-011
+STATUS: Active
+STATEMENT: >>>
+`DataPack.zone_file()` is None unless the pack has a `zones` layer whose `source` is one of `ed269`, `ed318`, `faa_uasfm`, `aixm`, `nats_uas`; then it returns only those of `source`, `feature_count`, `zones_in_file`, `published`, `published_from`, `provider`, `licence`, `redistributable`, `url`, `file_name`, `imported_utc` whose value has the expected type (int for the counts, bool for `redistributable`, str otherwise); a value of the wrong type is left out.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-004
+
+[REQUIREMENT]
+UID: LLR-DPK-012
+STATUS: Active
+STATEMENT: >>>
+Pack zones are read from the `zones` GeoJSON: a feature that is not a Polygon or MultiPolygon is skipped with a log warning; every other feature becomes a zone through `zone_from_properties`, named by its `name` property or "Zone <n>" (n counts every feature from 1); a feature whose values are refused raises `datapack_invalid` "Invalid zone #<n> in <file>: <reason>".
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py
+ALLOCATION: core
+COMMENT: >>>
+The skipped non-polygon feature leaves no trace in the result, only in the server log.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-007
+
+[REQUIREMENT]
+UID: LLR-DPK-013
+STATUS: Active
+STATEMENT: >>>
+`DataPackRegistry.list()` returns [] when the directory does not exist; otherwise it considers the directory itself and its sub-folders whose names do not start with "." (sorted), each holding a `manifest.json`. A folder that fails to open is skipped with a log warning. An opened pack is reused until its manifest's mtime changes or any layer file's size or mtime changes, when it is opened and verified again. Of packs with the same name the first found is kept; the result is sorted by name. `get(name)` returns the pack of that name or None.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py, test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-002
+
+[REQUIREMENT]
+UID: LLR-DPK-014
+STATUS: Active
+STATEMENT: >>>
+`DataPackRegistry.select(bbox, preferred)`: with no packs, None. With `bbox` None: the preferred pack if it exists, else the only pack when there is exactly one, else None. Otherwise, among packs whose bbox contains `bbox`: the preferred one if among them, else the smallest key (non-synthetic before synthetic, then smaller bbox area, then name). If none contains it: the pack with the largest positive overlap (ties go to the preferred pack, or to a non-synthetic pack over a synthetic one), returned only if its bbox contains the centre of `bbox`, else None. A point or line `bbox` counts as overlapping when it touches a pack. A pack in `mismatch` is still selected.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py, test_datapack_integrity.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+No HLR states how the pack for an area is chosen; the nearest is REQ-ZON-009 (geometry outside the pack). Selecting a mismatched pack is deliberate: the analysis then fails with `datapack_integrity` instead of silently using another pack.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-009
+
+[REQUIREMENT]
+UID: LLR-DPK-015
+STATUS: Active
+STATEMENT: >>>
+`write_manifest(root, manifest)` validates the manifest (a dict is validated against the model), creates `root`, writes UTF-8 JSON with 2-space indent, non-ASCII kept, None values left out and a final newline to `.manifest.json.tmp`, then replaces `manifest.json` with it in one step.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py, test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-004
+
+[REQUIREMENT]
+UID: LLR-DPK-016
+STATUS: Active
+STATEMENT: >>>
+`seal_manifest(root, manifest)` returns a copy of the manifest in which every layer's `sha256` is `file_sha256` of its file and `content_sha256` is `content_sha256` of the (file, sha256) pairs; a listed file that does not exist raises an `OSError`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-004
+
+[REQUIREMENT]
+UID: LLR-DPK-017
+STATUS: Active
+STATEMENT: >>>
+`DataPack.currency_issues(layers, at)` returns nothing for a synthetic pack. Otherwise, for each of `layers` that the pack has and that has a period in `CURRENCY_DAYS` (aerodromes, runways and zones 28 days; aerodrome boundaries and obstacles 90; assemblies, power, land cover, water, points of interest and basemap 365; DEM and population 1826; geoid none), it takes the layer's `published` date if the manifest gives one, else the pack's `created_utc`, and returns: `datapack_stale` naming every layer older than its period at `at`, with its date, age in days and period; `datapack_expired` naming every layer whose `valid_until` is before `at`; `datapack_age_unknown` naming every layer with no readable date. A date without an offset is read as UTC.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+COMMENT: >>>
+The periods are the proposals of `data-quality-requirements.md`, to be agreed (PR-001).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-006
+
+[REQUIREMENT]
+UID: LLR-DPK-018
+STATUS: Active
+STATEMENT: >>>
+`DataPack.origin_issues(layers)` returns, for a pack that is not synthetic, the keys among `layers` that the pack has and whose manifest entry has an empty or blank `source` or `licence`; for a synthetic pack it returns nothing.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-006
+
+[REQUIREMENT]
+UID: LLR-DPK-019
+STATUS: Active
+STATEMENT: >>>
+Before an analysis that reads a data pack runs, the orchestrator adds each `currency_issues` result for the layers the analysis requires or may use, judged at the parameters' `planned_start_utc` when given and at the current UTC time otherwise, as a warning, and adds one `datapack_origin_missing` warning naming the layers `origin_issues` returns, when there are any.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-006
+
+[REQUIREMENT]
+UID: LLR-DPK-020
+STATUS: Active
+STATEMENT: >>>
+A `DataPackRegistry` made with `allow_unverified=False` turns every pack it opens whose integrity is `unverified` into `mismatch`, with the problem "the manifest has no content hashes and unverified packs are not allowed here", so reading a layer or running an analysis with it raises `datapack_integrity`. The API makes its registries with `allow_unverified` = `ALLOW_UNVERIFIED_PACKS`, which when empty is true in development and false in production.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-002

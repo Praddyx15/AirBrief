@@ -71,6 +71,7 @@ def _red_above(rules: ZoneRules) -> ZoneRules:
     return rules.model_copy(update={"rules": [a.model_copy(update={"rings": [ring(r) for r in a.rings]}) for a in rules.rules]})
 
 
+# covers: LLR-AUD-011
 def test_band_ceiling_defaults_to_an_exceedance(synthetic_pack: DataPack) -> None:
     result = _audit(synthetic_pack)
     assert FlightAuditParams(track=_track()).band_ceiling == "exceedance"
@@ -81,6 +82,7 @@ def test_band_ceiling_defaults_to_an_exceedance(synthetic_pack: DataPack) -> Non
     assert "above_band_ceiling" not in result.layers
 
 
+# covers: LLR-AUD-011
 def test_band_ceiling_permission_reports_the_yellow_zone_above(synthetic_pack: DataPack) -> None:
     strict = _audit(synthetic_pack)
     result = _audit(synthetic_pack, band_ceiling="permission")
@@ -106,6 +108,7 @@ def test_band_ceiling_permission_reports_the_yellow_zone_above(synthetic_pack: D
     assert hit.zone == "yellow" and hit.permission_required and hit.agl_margin_m == -15.0
 
 
+# covers: LLR-AUD-011
 def test_band_ceiling_permission_keeps_the_audit_limit(synthetic_pack: DataPack) -> None:
     result = _audit(synthetic_pack, band_ceiling="permission", ceiling_agl_m=70.0)
     assert result.verdict == Verdict.FAIL
@@ -114,6 +117,7 @@ def test_band_ceiling_permission_keeps_the_audit_limit(synthetic_pack: DataPack)
     assert [r.limit_m for r in result.above_band_ceiling or []] == [60.0]
 
 
+# covers: LLR-AUD-011
 def test_band_ceiling_permission_keeps_a_zone_ceiling_under_the_band(synthetic_pack: DataPack) -> None:
     track = _track()
     zone = UserZone(name="Event area", zone="yellow", ceiling_agl_m=70.0, geometry=_area(_towards(VOBG, 90.0, 12_800), 1_500.0))
@@ -123,6 +127,7 @@ def test_band_ceiling_permission_keeps_a_zone_ceiling_under_the_band(synthetic_p
     assert all("Event area" in e.reason for e in result.exceedances)
 
 
+# covers: LLR-AUD-011, LLR-AUD-014
 def test_band_ceiling_permission_never_lets_a_red_zone_pass(synthetic_pack: DataPack) -> None:
     zone = UserZone(name="Stadium", zone="red", geometry=_area(_towards(VOBG, 90.0, 12_800), 300.0))
     assert _audit(synthetic_pack, band_ceiling="permission", user_zones=[zone]).verdict == Verdict.FAIL
@@ -134,6 +139,7 @@ def test_band_ceiling_permission_never_lets_a_red_zone_pass(synthetic_pack: Data
     assert result.above_band_ceiling == []
 
 
+# covers: LLR-AUD-011
 def test_band_ceiling_permission_above_open_airspace(synthetic_pack: DataPack) -> None:
     track = _track(150.0, OPEN_COUNTRY, 0)
     strict = _audit(synthetic_pack, track, ceiling_agl_m=200.0)

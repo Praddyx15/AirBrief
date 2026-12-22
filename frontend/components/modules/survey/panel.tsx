@@ -10,12 +10,13 @@
 
 import * as React from "react";
 import { Trash2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { formatHeight } from "@/lib/format";
 import { CAMERA_KIND_LABEL } from "@/lib/labels";
 import type { ModulePanelProps } from "@/lib/modules";
 import { useMeta } from "@/lib/queries";
 import { useUnits } from "@/lib/store";
-import type { CameraKind, CameraSpec, DatasetFeatureCollection, HeightReference, SurveyParams } from "@/lib/types";
+import type { CameraKind, CameraSpec, DatasetFeatureCollection, SurveyParams } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -67,12 +68,6 @@ type Params = Readonly<Record<string, unknown>>;
 const SAVED_PREFIX = "saved:";
 const CAMERA_KINDS: readonly CameraKind[] = ["rgb", "thermal", "multispectral"];
 
-const HEIGHT_FIELD_LABEL: Record<HeightReference, string> = {
-  agl: "Height above ground",
-  takeoff: "Height above take-off",
-  amsl: "Flight level (AMSL)",
-};
-
 /** A custom camera stored with an analysis, completed with the defaults where a value is missing. */
 function cameraFromParams(value: Record<string, unknown>): CameraSpec {
   const n = (key: "sensor_width_mm" | "sensor_height_mm" | "focal_length_mm" | "image_width_px" | "image_height_px") =>
@@ -100,6 +95,7 @@ function countLines(features: DatasetFeatureCollection | null, selected: readonl
 }
 
 export function SurveyPanel({ file, features, selectedFeatures, analysis }: ModulePanelProps) {
+  const t = useTranslations("survey");
   const runner = useAnalysisRunner();
   const form = useFormErrors();
   const meta = useMeta();
@@ -200,23 +196,23 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
   const batchCount = batchFeatureCount(features, selectedFeatures);
   const disabledReason = !file
     ? corridor
-      ? "Draw or paste the corridor centreline, or open a dataset with the line."
-      : "Draw or paste the survey area, or open a dataset with its polygon."
+      ? t("panel.corridorNoFile")
+      : t("panel.areaNoFile")
     : !ready
-      ? "Wait for the dataset to finish processing."
+      ? t("panel.waitProcessing")
       : corridor
         ? lineCount === 0
-          ? "Corridor mapping needs a line: select the centreline (a line feature), or switch to Area."
+          ? t("panel.corridorNeedsLine")
           : batchDisabledReason("survey", batch, batchCount)
         : polygonCount === 0
-          ? "The survey needs a polygon: select an area feature, or switch to Corridor for a line."
+          ? t("panel.areaNeedsPolygon")
           : batchDisabledReason("survey", batch, batchCount);
 
   const savedCamera = cameraId.startsWith(SAVED_PREFIX) ? (saved.cameras.find((c) => `${SAVED_PREFIX}${c.name}` === cameraId) ?? null) : null;
   const selectedCamera: CameraSpec | null = cameraId === CUSTOM ? custom : (savedCamera ?? cameras[cameraId] ?? null);
 
   const reference = heights.reference;
-  const amsl = reference === "amsl";
+  const amsl = reference === "amsl" || reference === "ellipsoid";
   const takeoffParam: [number, number] | null =
     heights.takeoffLon !== null && heights.takeoffLat !== null ? [heights.takeoffLon, heights.takeoffLat] : null;
 
@@ -280,20 +276,21 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
 
   // In Target GSD mode, show the height it implies (and whether it breaks the height limit).
   const gsdHeight = mode === "gsd" && gsd !== null && gsd > 0 && selectedCamera ? heightForGsd(selectedCamera, gsd, orientation) : null;
-  const above = reference === "agl" ? "above ground" : "above the take-off ground";
   const gsdHint =
     gsdHeight !== null && Number.isFinite(gsdHeight)
-      ? `About ${formatHeight(gsdHeight, units)} ${above} with this camera${
-          maxAltitude !== null && gsdHeight > maxAltitude ? `: above the ${formatHeight(maxAltitude, units)} height limit` : ""
-        }.`
-      : "The height is derived from the camera.";
+      ? maxAltitude !== null && gsdHeight > maxAltitude
+        ? t("panel.gsdHeightAboveLimit", { height: formatHeight(gsdHeight, units), reference, limit: formatHeight(maxAltitude, units) })
+        : t("panel.gsdHeight", { height: formatHeight(gsdHeight, units), reference })
+      : t("panel.gsdFromCamera");
   const altitudeHint =
     !amsl && altitude !== null && maxAltitude !== null && altitude > maxAltitude
-      ? `Above the ${formatHeight(maxAltitude, units)} height limit: the estimate will carry a warning.`
+      ? t("panel.altitudeAboveLimit", { limit: formatHeight(maxAltitude, units) })
       : reference === "takeoff"
-        ? "As the aircraft shows it: above the ground at the take-off point. Over higher ground the GSD gets finer and the overlap smaller."
+        ? t("panel.altitudeTakeoff")
         : amsl
-          ? "The level held above mean sea level (the ground elevation plus the height wanted); the layout uses its height above the take-off ground."
+          ? reference === "ellipsoid"
+            ? t("panel.altitudeEllipsoid")
+            : t("panel.altitudeAmsl")
           : undefined;
 
   const setCustomField = <K extends keyof CameraSpec>(key: K) => (value: CameraSpec[K] | null) => {
@@ -304,17 +301,15 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
 
   const presetEntries = Object.entries(cameras);
   const byKind = (kind: CameraKind) => presetEntries.filter(([, c]) => (c.kind ?? "rgb") === kind);
-  const defaultTakeoff = corridor ? "the first point of the centreline" : "the centre of the area";
+  const defaultTakeoff = corridor ? t("panel.takeoffCorridor") : t("panel.takeoffArea");
+  const note = spraying ? SPRAY_NOTE : ESTIMATE_NOTE;
+  const scope = selectedFeatures.length > 0 ? "selection" : "all";
 
   return (
-    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label="Survey estimate">
+    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label={t("panel.formLabel")}>
       {!file ? (
         <PlanStartHint
-          purpose={
-            corridor
-              ? `Corridor mapping needs a centreline: draw it, paste it (GeoJSON or WKT) or type its points. ${ESTIMATE_NOTE}`
-              : `The survey needs an area: draw it, paste it (GeoJSON or WKT) or type its corners. ${ESTIMATE_NOTE}`
-          }
+          purpose={corridor ? t("panel.startCorridor", { note: ESTIMATE_NOTE }) : t("panel.startArea", { note: ESTIMATE_NOTE })}
           tools={corridor ? ["line"] : ["area"]}
           paste
         />
@@ -322,47 +317,47 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
         <InputHint>
           {corridor
             ? lineCount > 0
-              ? `Maps a corridor along ${lineCount === 1 ? "the selected line" : `${lineCount} lines`}${selectedFeatures.length > 0 ? " in the selection" : ""}. ${spraying ? SPRAY_NOTE : ESTIMATE_NOTE}`
-              : `Select a line feature: the corridor centreline. ${ESTIMATE_NOTE}`
+              ? t("panel.corridorLines", { count: lineCount, scope, note })
+              : t("panel.selectLine", { note: ESTIMATE_NOTE })
             : polygonCount > 0
-              ? `Estimates effort for ${polygonCount} polygon${polygonCount === 1 ? "" : "s"}${selectedFeatures.length > 0 ? " in the selection" : ""}. ${spraying ? SPRAY_NOTE : ESTIMATE_NOTE}`
-              : `Select a polygon feature to survey. ${ESTIMATE_NOTE}`}
+              ? t("panel.polygons", { count: polygonCount, scope, note })
+              : t("panel.selectPolygon", { note: ESTIMATE_NOTE })}
         </InputHint>
       )}
       <FormErrorSummary form={form} />
 
-      <ModuleSection title="Job">
+      <ModuleSection title={t("panel.job")}>
         <div className="space-y-1.5">
           <p className="text-sm font-medium" id="survey-job">
-            Job type
+            {t("panel.jobType")}
           </p>
           <ToggleGroup type="single" value={jobMode} onValueChange={(v) => v && setJobMode(v as typeof jobMode)} aria-labelledby="survey-job">
-            <ToggleGroupItem value="mapping">Mapping</ToggleGroupItem>
-            <ToggleGroupItem value="spraying">Spraying</ToggleGroupItem>
+            <ToggleGroupItem value="mapping">{t("panel.mapping")}</ToggleGroupItem>
+            <ToggleGroupItem value="spraying">{t("panel.spraying")}</ToggleGroupItem>
           </ToggleGroup>
         </div>
         <div className="space-y-1.5">
           <p className="text-sm font-medium" id="survey-coverage">
-            Coverage
+            {t("panel.coverage")}
           </p>
           <ToggleGroup type="single" value={coverage} onValueChange={(v) => v && setCoverage(v as typeof coverage)} aria-labelledby="survey-coverage">
-            <ToggleGroupItem value="area">Area</ToggleGroupItem>
-            <ToggleGroupItem value="corridor">Corridor</ToggleGroupItem>
+            <ToggleGroupItem value="area">{t("panel.area")}</ToggleGroupItem>
+            <ToggleGroupItem value="corridor">{t("panel.corridor")}</ToggleGroupItem>
           </ToggleGroup>
           <p className="text-xs text-fg-muted">
-            {corridor ? "Lines along a centreline (a road, pipeline or power line), over the corridor width." : "Parallel lines over a polygon."}
+            {corridor ? t("panel.corridorCoverage") : t("panel.areaCoverage")}
           </p>
         </div>
         {corridor ? (
           <NumField
             key={`corridor-${fieldsKey}`}
-            label="Corridor width"
+            label={t("panel.corridorWidth")}
             unit="m"
             value={corridorWidth}
             onChange={setCorridorWidth}
             min={1}
             max={5000}
-            hint="The full width covered, centred on the line."
+            hint={t("panel.corridorWidthHint")}
             form={form}
           />
         ) : null}
@@ -381,34 +376,34 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
       </ModuleSection>
 
       {spraying ? (
-        <ModuleSection title="Spraying">
+        <ModuleSection title={t("panel.spraying")}>
           <React.Fragment key={fieldsKey}>
-            <NumField label="Swath width" unit="m" value={spray.swath_m} onChange={setSprayField("swath_m")} min={0.5} max={50} step={0.5} hint="Effective spray width; the lines are this far apart." form={form} />
-            <NumField label="Application rate" unit="L/ha" value={spray.rate_l_per_ha} onChange={setSprayField("rate_l_per_ha")} min={0.1} max={1000} form={form} />
-            <NumField label="Tank capacity" unit="L" value={spray.tank_l} onChange={setSprayField("tank_l")} min={0.5} max={500} form={form} />
-            <NumField label="Pump maximum flow" unit="L/min" value={spray.flow_l_per_min} onChange={setSprayField("flow_l_per_min")} min={0.1} max={200} step={0.1} hint="Above it the estimate slows down so the rate is still applied." form={form} />
-            <NumField label="Spray speed" unit="m/s" value={spray.speed_ms} onChange={setSprayField("speed_ms")} min={0.5} max={20} step={0.5} form={form} />
+            <NumField label={t("panel.swath")} unit="m" value={spray.swath_m} onChange={setSprayField("swath_m")} min={0.5} max={50} step={0.5} hint={t("panel.swathHint")} form={form} />
+            <NumField label={t("panel.rate")} unit="L/ha" value={spray.rate_l_per_ha} onChange={setSprayField("rate_l_per_ha")} min={0.1} max={1000} form={form} />
+            <NumField label={t("panel.tank")} unit="L" value={spray.tank_l} onChange={setSprayField("tank_l")} min={0.5} max={500} form={form} />
+            <NumField label={t("panel.flow")} unit="L/min" value={spray.flow_l_per_min} onChange={setSprayField("flow_l_per_min")} min={0.1} max={200} step={0.1} hint={t("panel.flowHint")} form={form} />
+            <NumField label={t("panel.spraySpeed")} unit="m/s" value={spray.speed_ms} onChange={setSprayField("speed_ms")} min={0.5} max={20} step={0.5} form={form} />
             <NumField
-              label="Spray height above the crop"
+              label={t("panel.sprayHeight")}
               unit="m"
               value={spray.height_m}
               onChange={setSprayField("height_m")}
               min={0.5}
               max={30}
               step={0.5}
-              presets={{ metric: SPRAY_HEIGHT_PRESETS, label: "Spray height presets" }}
-              hint="Typical agricultural drones spray 2–5 m above the crop."
+              presets={{ metric: SPRAY_HEIGHT_PRESETS, label: t("panel.sprayHeightPresets") }}
+              hint={t("panel.sprayHeightHint")}
               form={form}
             />
-            <NumField label="Turn time" unit="s" value={spray.turn_seconds} onChange={setSprayField("turn_seconds")} min={0} max={120} form={form} />
-            <NumField label="Refill time" unit="min" value={spray.refill_minutes} onChange={setSprayField("refill_minutes")} min={0} max={120} hint="Each stop lasts the longer of the refill and the battery swap." form={form} />
+            <NumField label={t("panel.turnTime")} unit="s" value={spray.turn_seconds} onChange={setSprayField("turn_seconds")} min={0} max={120} form={form} />
+            <NumField label={t("panel.refillTime")} unit="min" value={spray.refill_minutes} onChange={setSprayField("refill_minutes")} min={0} max={120} hint={t("panel.refillTimeHint")} form={form} />
           </React.Fragment>
         </ModuleSection>
       ) : (
         <>
-          <ModuleSection title="Camera">
+          <ModuleSection title={t("panel.camera")}>
             <div className="space-y-1.5">
-              <Label htmlFor="survey-camera">Camera</Label>
+              <Label htmlFor="survey-camera">{t("panel.camera")}</Label>
               <Select value={cameraId} onValueChange={setCameraId}>
                 <SelectTrigger id="survey-camera">
                   <SelectValue />
@@ -428,7 +423,7 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
                   )}
                   {saved.cameras.length > 0 ? (
                     <SelectGroup>
-                      <SelectLabel>Saved in this browser</SelectLabel>
+                      <SelectLabel>{t("panel.savedInBrowser")}</SelectLabel>
                       {saved.cameras.map((c) => (
                         <SelectItem key={c.name} value={`${SAVED_PREFIX}${c.name}`}>
                           {c.name}
@@ -436,14 +431,18 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
                       ))}
                     </SelectGroup>
                   ) : null}
-                  <SelectItem value={CUSTOM}>Custom camera</SelectItem>
+                  <SelectItem value={CUSTOM}>{CUSTOM_CAMERA_NAME}</SelectItem>
                 </SelectContent>
               </Select>
               {selectedCamera && cameraId !== CUSTOM ? (
                 <p className="text-xs text-fg-muted">
-                  {CAMERA_KIND_LABEL[selectedCamera.kind ?? "rgb"]}: {selectedCamera.image_width_px} × {selectedCamera.image_height_px} px,{" "}
-                  {selectedCamera.focal_length_mm} mm lens
-                  {(selectedCamera.images_per_capture ?? 1) > 1 ? `, ${selectedCamera.images_per_capture} images per capture` : ""}.
+                  {t((selectedCamera.images_per_capture ?? 1) > 1 ? "panel.cameraSpecImages" : "panel.cameraSpec", {
+                    kind: CAMERA_KIND_LABEL[selectedCamera.kind ?? "rgb"],
+                    width: selectedCamera.image_width_px,
+                    height: selectedCamera.image_height_px,
+                    focal: selectedCamera.focal_length_mm,
+                    images: selectedCamera.images_per_capture ?? 1,
+                  })}
                 </p>
               ) : null}
               {savedCamera ? (
@@ -454,17 +453,17 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
                   onClick={() => {
                     saved.forget(savedCamera.name);
                     setCameraId(DEFAULT_CAMERA);
-                    announce(`${savedCamera.name} removed from the saved cameras.`);
+                    announce(t("panel.cameraForgotten", { name: savedCamera.name }));
                   }}
                 >
                   <Trash2 aria-hidden />
-                  Forget this camera
+                  {t("panel.forgetCamera")}
                 </Button>
               ) : null}
             </div>
             {cameraId === CUSTOM ? (
               <div key={fieldsKey} className="space-y-3 rounded border border-border p-3">
-                <Field label="Camera name" hint="Saved in this browser when an estimate runs with it.">
+                <Field label={t("panel.cameraName")} hint={t("panel.cameraNameHint")}>
                   {(p) => (
                     <Input
                       {...p}
@@ -475,7 +474,7 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
                   )}
                 </Field>
                 <div className="space-y-1.5">
-                  <Label htmlFor="survey-camera-kind">Sensor type</Label>
+                  <Label htmlFor="survey-camera-kind">{t("panel.sensorType")}</Label>
                   <Select value={custom.kind ?? "rgb"} onValueChange={(v) => setCustom((c) => ({ ...c, kind: v as CameraKind }))}>
                     <SelectTrigger id="survey-camera-kind">
                       <SelectValue />
@@ -489,41 +488,41 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
                     </SelectContent>
                   </Select>
                 </div>
-                <NumField label="Sensor width" unit="mm" value={custom.sensor_width_mm} onChange={setCustomField("sensor_width_mm")} min={0.1} max={100} hint="Thermal: pixel pitch × image width (640 × 12 µm = 7.68 mm)." form={form} />
-                <NumField label="Sensor height" unit="mm" value={custom.sensor_height_mm} onChange={setCustomField("sensor_height_mm")} min={0.1} max={100} form={form} />
-                <NumField label="Focal length" unit="mm" value={custom.focal_length_mm} onChange={setCustomField("focal_length_mm")} min={0.1} max={500} form={form} />
-                <NumField label="Image width" unit="px" value={custom.image_width_px} onChange={setCustomField("image_width_px")} min={1} max={100000} decimals={0} integer form={form} />
-                <NumField label="Image height" unit="px" value={custom.image_height_px} onChange={setCustomField("image_height_px")} min={1} max={100000} decimals={0} integer form={form} />
+                <NumField label={t("panel.sensorWidth")} unit="mm" value={custom.sensor_width_mm} onChange={setCustomField("sensor_width_mm")} min={0.1} max={100} hint={t("panel.sensorWidthHint")} form={form} />
+                <NumField label={t("panel.sensorHeight")} unit="mm" value={custom.sensor_height_mm} onChange={setCustomField("sensor_height_mm")} min={0.1} max={100} form={form} />
+                <NumField label={t("panel.focalLength")} unit="mm" value={custom.focal_length_mm} onChange={setCustomField("focal_length_mm")} min={0.1} max={500} form={form} />
+                <NumField label={t("panel.imageWidth")} unit="px" value={custom.image_width_px} onChange={setCustomField("image_width_px")} min={1} max={100000} decimals={0} integer form={form} />
+                <NumField label={t("panel.imageHeight")} unit="px" value={custom.image_height_px} onChange={setCustomField("image_height_px")} min={1} max={100000} decimals={0} integer form={form} />
                 <NumField
-                  label="Images per capture"
+                  label={t("panel.imagesPerCapture")}
                   value={custom.images_per_capture ?? 1}
                   onChange={setCustomField("images_per_capture")}
                   min={1}
                   max={20}
                   decimals={0}
                   integer
-                  hint="One per band for a multispectral camera."
+                  hint={t("panel.imagesPerCaptureHint")}
                   form={form}
                 />
                 <NumField
-                  label="Image file size"
+                  label={t("panel.imageFileSize")}
                   unit="MB"
                   value={custom.photo_mb ?? null}
                   onChange={(v) => setCustom((c) => ({ ...c, photo_mb: v }))}
                   min={0.01}
                   max={2000}
                   optional
-                  hint="For the storage estimate (empty: no estimate unless an override is set under Advanced)."
+                  hint={t("panel.imageFileSizeHint")}
                   form={form}
                 />
               </div>
             ) : null}
           </ModuleSection>
 
-          <ModuleSection title="Height">
-            <ToggleGroup type="single" value={mode} onValueChange={(v) => v && setMode(v as typeof mode)} aria-label="Height mode">
-              <ToggleGroupItem value="altitude">Set height</ToggleGroupItem>
-              <ToggleGroupItem value="gsd">Target GSD</ToggleGroupItem>
+          <ModuleSection title={t("panel.height")}>
+            <ToggleGroup type="single" value={mode} onValueChange={(v) => v && setMode(v as typeof mode)} aria-label={t("panel.heightMode")}>
+              <ToggleGroupItem value="altitude">{t("panel.setHeight")}</ToggleGroupItem>
+              <ToggleGroupItem value="gsd">{t("panel.targetGsd")}</ToggleGroupItem>
             </ToggleGroup>
             <HeightReferenceField
               value={heights}
@@ -537,7 +536,7 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
             {mode === "altitude" ? (
               <NumField
                 key={`altitude-${reference}-${fieldsKey}`}
-                label={HEIGHT_FIELD_LABEL[reference]}
+                label={t(`panel.heightField.${reference}`)}
                 unit="m"
                 value={altitude}
                 onChange={setAltitude}
@@ -549,7 +548,7 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
             ) : (
               <NumField
                 key={`gsd-${fieldsKey}`}
-                label="Target ground sample distance"
+                label={t("panel.targetGsdField")}
                 unit="cm/px"
                 value={gsd}
                 onChange={setGsd}
@@ -562,41 +561,41 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
             )}
           </ModuleSection>
 
-          <ModuleSection title="Overlap and flight">
+          <ModuleSection title={t("panel.overlapAndFlight")}>
             <React.Fragment key={fieldsKey}>
-              <NumField label="Front overlap" unit="%" value={front} onChange={setFront} min={0} max={99} form={form} />
-              <NumField label="Side overlap" unit="%" value={side} onChange={setSide} min={0} max={99} form={form} />
-              <NumField label="Ground speed" unit="m/s" value={speed} onChange={setSpeed} min={0.5} max={60} step={0.5} form={form} />
+              <NumField label={t("panel.frontOverlap")} unit="%" value={front} onChange={setFront} min={0} max={99} form={form} />
+              <NumField label={t("panel.sideOverlap")} unit="%" value={side} onChange={setSide} min={0} max={99} form={form} />
+              <NumField label={t("panel.groundSpeed")} unit="m/s" value={speed} onChange={setSpeed} min={0.5} max={60} step={0.5} form={form} />
             </React.Fragment>
           </ModuleSection>
         </>
       )}
 
-      <ModuleSection title="Batteries and transit">
+      <ModuleSection title={t("panel.batteriesAndTransit")}>
         <React.Fragment key={fieldsKey}>
-          <NumField label="Usable battery time" unit="min" value={battery} onChange={setBattery} min={1} max={600} form={form} />
+          <NumField label={t("panel.batteryTime")} unit="min" value={battery} onChange={setBattery} min={1} max={600} form={form} />
           <NumField
-            label="Battery reserve"
+            label={t("panel.batteryReserve")}
             unit="%"
             value={reserve}
             onChange={setReserve}
             min={0}
             max={90}
-            hint="Kept back on every battery: blocks use the rest."
+            hint={t("panel.batteryReserveHint")}
             form={form}
           />
         </React.Fragment>
         <SwitchField
-          label="Count transit legs"
+          label={t("panel.transitLegs")}
           checked={transitLegs}
           onChange={setTransitLegs}
-          hint={`From the take-off point to each block and back (straight lines; ${defaultTakeoff} unless set).`}
+          hint={t("panel.transitLegsHint", { takeoff: defaultTakeoff })}
         />
         {transitLegs ? (
           <>
             <NumField
               key={`transit-speed-${fieldsKey}`}
-              label="Transit speed"
+              label={t("panel.transitSpeed")}
               unit="m/s"
               value={transitSpeed}
               onChange={setTransitSpeed}
@@ -604,7 +603,7 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
               max={60}
               step={0.5}
               optional
-              hint="Empty: the survey speed."
+              hint={t("panel.transitSpeedHint")}
               form={form}
             />
             {spraying ? (
@@ -624,31 +623,31 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
 
       <Advanced form={form}>
         <React.Fragment key={fieldsKey}>
-          <NumField label="Battery swap time" unit="min" value={swap} onChange={setSwap} min={0} max={120} form={form} />
+          <NumField label={t("panel.swapTime")} unit="min" value={swap} onChange={setSwap} min={0} max={120} form={form} />
           {spraying ? null : (
             <>
-              <NumField label="Turn time" unit="s" value={turn} onChange={setTurn} min={0} max={300} form={form} />
-              <NumField label="Minimum trigger interval" unit="s" value={minTrigger} onChange={setMinTrigger} min={0} max={60} step={0.1} form={form} />
-              <NumField label="Height limit" unit="m" value={maxAltitude} onChange={setMaxAltitude} min={1} max={1500} hint="A warning is shown above this height above ground." form={form} />
+              <NumField label={t("panel.turnTime")} unit="s" value={turn} onChange={setTurn} min={0} max={300} form={form} />
+              <NumField label={t("panel.minTrigger")} unit="s" value={minTrigger} onChange={setMinTrigger} min={0} max={60} step={0.1} form={form} />
+              <NumField label={t("panel.heightLimit")} unit="m" value={maxAltitude} onChange={setMaxAltitude} min={1} max={1500} hint={t("panel.heightLimitHint")} form={form} />
               <NumField
-                label="Minimum ground control points"
+                label={t("panel.gcpMin")}
                 value={gcpMin}
                 onChange={setGcpMin}
                 min={0}
                 max={1000}
                 decimals={0}
                 integer
-                hint="Rule of thumb (configurable): at least this many, well spread."
+                hint={t("panel.gcpMinHint")}
                 form={form}
               />
               {corridor ? (
-                <NumField label="One GCP every" unit="m" value={gcpSpacing} onChange={setGcpSpacing} min={1} max={100000} hint="Along the corridor centreline." form={form} />
+                <NumField label={t("panel.gcpSpacing")} unit="m" value={gcpSpacing} onChange={setGcpSpacing} min={1} max={100000} hint={t("panel.gcpSpacingHint")} form={form} />
               ) : (
-                <NumField label="One more GCP per" unit="ha" value={gcpHa} onChange={setGcpHa} min={0.01} max={100000} hint="Added to the minimum for larger areas." form={form} />
+                <NumField label={t("panel.gcpPerArea")} unit="ha" value={gcpHa} onChange={setGcpHa} min={0.01} max={100000} hint={t("panel.gcpPerAreaHint")} form={form} />
               )}
               <NumField
                 // Distinct from the custom camera's own "Image file size" (both can be on screen).
-                label="Image file size override"
+                label={t("panel.photoMbOverride")}
                 unit="MB"
                 value={photoMb}
                 onChange={setPhotoMb}
@@ -657,32 +656,37 @@ export function SurveyPanel({ file, features, selectedFeatures, analysis }: Modu
                 optional
                 hint={
                   selectedCamera?.photo_mb
-                    ? `Empty: ${selectedCamera.photo_mb} MB, a typical file of this camera.`
-                    : "Empty: the camera's typical size (no estimate when it has none)."
+                    ? t("panel.photoMbCameraHint", { mb: selectedCamera.photo_mb })
+                    : t("panel.photoMbTypicalHint")
                 }
                 form={form}
               />
             </>
           )}
         </React.Fragment>
-        <SwitchField label="Automatic line direction" checked={autoDirection} onChange={setAutoDirection} hint={corridor ? "A corridor's lines always follow its centreline." : "Along the long axis of the area."} />
+        <SwitchField
+          label={t("panel.autoDirection")}
+          checked={autoDirection}
+          onChange={setAutoDirection}
+          hint={corridor ? t("panel.autoDirectionCorridorHint") : t("panel.autoDirectionAreaHint")}
+        />
         {!autoDirection && !corridor ? (
-          <NumField key={fieldsKey} label="Line direction" unit="°" value={direction} onChange={setDirection} min={0} max={179.9} hint="Bearing clockwise from north." form={form} />
+          <NumField key={fieldsKey} label={t("panel.lineDirection")} unit="°" value={direction} onChange={setDirection} min={0} max={179.9} hint={t("panel.lineDirectionHint")} form={form} />
         ) : null}
         {spraying ? null : (
           <div className="space-y-1.5">
             <p className="text-sm font-medium" id="survey-orientation">
-              Camera orientation
+              {t("panel.orientation")}
             </p>
             <ToggleGroup type="single" value={orientation} onValueChange={(v) => v && setOrientation(v as typeof orientation)} aria-labelledby="survey-orientation">
-              <ToggleGroupItem value="landscape">Landscape</ToggleGroupItem>
-              <ToggleGroupItem value="portrait">Portrait</ToggleGroupItem>
+              <ToggleGroupItem value="landscape">{t("panel.landscape")}</ToggleGroupItem>
+              <ToggleGroupItem value="portrait">{t("panel.portrait")}</ToggleGroupItem>
             </ToggleGroup>
           </div>
         )}
       </Advanced>
 
-      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label={spraying ? "Estimate spraying" : "Estimate survey"} />
+      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label={spraying ? t("panel.runSpraying") : t("panel.runSurvey")} />
       <ResetFormButton onReset={() => setFields({})} />
     </form>
   );

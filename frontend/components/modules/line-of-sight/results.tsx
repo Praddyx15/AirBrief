@@ -7,7 +7,8 @@
 
 import * as React from "react";
 import { RadioTower } from "lucide-react";
-import { areaParts, formatCoord, formatHeight, formatLength, formatNumber, formatPercent, lengthParts, localizeUnits, plural } from "@/lib/format";
+import { useTranslations } from "next-intl";
+import { areaParts, formatCoord, formatHeight, formatLength, formatNumber, formatPercent, lengthParts, localizeUnits } from "@/lib/format";
 import type { ModuleResultsProps } from "@/lib/modules";
 import { useUi, useUnits } from "@/lib/store";
 import { analysisResult, type AnalysisInfo, type LineOfSightResult, type LosObserver, type LosRadioPath, type LosRouteSegment } from "@/lib/types";
@@ -22,51 +23,53 @@ import { EVIDENCE_NOTE, RADIO_BAND_TONE, RADIO_NOTE, ROLE_LABEL, formatFrequency
 type PathRow = LosRadioPath & { index: number };
 
 function ObserversTable({ result }: { result: LineOfSightResult }) {
+  const t = useTranslations("lineOfSight.results");
   const units = useUnits();
   const focus = useFocusMap();
   const columns = React.useMemo<DataTableColumn<LosObserver>[]>(
     () => [
       {
         id: "name",
-        header: "Name",
+        header: t("name"),
         rowHeader: true,
         cell: (o) => (
           <>
             {o.name}
-            {o.assumed ? <span className="block text-fg-muted">assumed position</span> : null}
+            {o.assumed ? <span className="block text-fg-muted">{t("assumedPosition")}</span> : null}
           </>
         ),
         sortValue: (o) => o.name,
       },
-      { id: "role", header: "Role", cell: (o) => ROLE_LABEL[o.role], sortValue: (o) => o.role },
+      { id: "role", header: t("role"), cell: (o) => ROLE_LABEL[o.role], sortValue: (o) => o.role },
       {
         id: "visible",
-        header: "Sees of the area",
+        header: t("sees"),
         numeric: true,
         cell: (o) => formatPercent(o.visible_pct, { maximumFractionDigits: 1 }),
         sortValue: (o) => o.visible_pct,
       },
-      { id: "far", header: "Farthest seen", numeric: true, cell: (o) => formatLength(o.max_visible_m, units), sortValue: (o) => o.max_visible_m },
-      { id: "height", header: "Height above ground", numeric: true, cell: (o) => formatHeight(o.height_agl_m, units), sortValue: (o) => o.height_agl_m },
-      { id: "eye", header: "Eye / antenna (AMSL)", numeric: true, cell: (o) => formatHeight(o.eye_amsl_m, units), sortValue: (o) => o.eye_amsl_m },
-      { id: "kind", header: "Line of sight", cell: (o) => (o.los_kind === "visual" ? "Visual" : "Radio"), sortValue: (o) => o.los_kind },
+      { id: "far", header: t("farthest"), numeric: true, cell: (o) => formatLength(o.max_visible_m, units), sortValue: (o) => o.max_visible_m },
+      { id: "height", header: t("height"), numeric: true, cell: (o) => formatHeight(o.height_agl_m, units), sortValue: (o) => o.height_agl_m },
+      { id: "eye", header: t("eye"), numeric: true, cell: (o) => formatHeight(o.eye_amsl_m, units), sortValue: (o) => o.eye_amsl_m },
+      { id: "kind", header: t("kind"), cell: (o) => (o.los_kind === "visual" ? t("visual") : t("radio")), sortValue: (o) => o.los_kind },
     ],
-    [units],
+    [units, t],
   );
   return (
     <DataTable
       data={result.observers}
       columns={columns}
       getRowId={(o, i) => `${o.name}-${i}`}
-      caption="Share of the operation area each pilot, observer or ground station can see at the target height"
+      caption={t("observersCaption")}
       onRowClick={(o) => focus(pointBounds(o.lon, o.lat, 600))}
-      getRowLabel={(o) => `Zoom to ${o.name}`}
+      getRowLabel={(o) => t("zoomTo", { name: o.name })}
       dense
     />
   );
 }
 
 function RadioSection({ analysis, result }: { analysis: AnalysisInfo; result: LineOfSightResult }) {
+  const t = useTranslations("lineOfSight.results");
   const units = useUnits();
   const focus = useFocusMap();
   const highlight = useUi((s) => s.resultHighlight);
@@ -92,10 +95,10 @@ function RadioSection({ analysis, result }: { analysis: AnalysisInfo; result: Li
   const threshold = radio?.clearance_threshold_pct ?? 60;
   const columns = React.useMemo<DataTableColumn<PathRow>[]>(
     () => [
-      { id: "to", header: "To", rowHeader: true, cell: (p) => p.to_name, sortValue: (p) => p.index },
+      { id: "to", header: t("to"), rowHeader: true, cell: (p) => p.to_name, sortValue: (p) => p.index },
       {
         id: "status",
-        header: "Status",
+        header: t("status"),
         cell: (p) => {
           const band = radioBand(p);
           return <ToneBadge tone={RADIO_BAND_TONE[band]} label={radioBandLabel(band, threshold)} />;
@@ -104,31 +107,35 @@ function RadioSection({ analysis, result }: { analysis: AnalysisInfo; result: Li
       },
       {
         id: "clearance",
-        header: "Worst clearance",
+        header: t("worstClearance"),
         numeric: true,
         cell: (p) => formatPercent(p.worst_clearance_pct, { maximumFractionDigits: 1 }),
         sortValue: (p) => p.worst_clearance_pct,
       },
-      { id: "at", header: "At", numeric: true, cell: (p) => formatLength(p.worst_at_m, units), sortValue: (p) => p.worst_at_m },
-      { id: "distance", header: "Distance", numeric: true, cell: (p) => formatLength(p.distance_m, units), sortValue: (p) => p.distance_m },
-      { id: "fspl", header: "Free-space loss", numeric: true, cell: (p) => `${formatNumber(p.fspl_db, { decimals: 1 })} dB`, sortValue: (p) => p.fspl_db },
-      { id: "fresnel", header: "Max Fresnel radius", numeric: true, cell: (p) => formatLength(p.max_fresnel_radius_m, units), sortValue: (p) => p.max_fresnel_radius_m },
+      { id: "at", header: t("at"), numeric: true, cell: (p) => formatLength(p.worst_at_m, units), sortValue: (p) => p.worst_at_m },
+      { id: "distance", header: t("distance"), numeric: true, cell: (p) => formatLength(p.distance_m, units), sortValue: (p) => p.distance_m },
+      { id: "fspl", header: t("freeSpaceLoss"), numeric: true, cell: (p) => t("decibels", { value: formatNumber(p.fspl_db, { decimals: 1 }) }), sortValue: (p) => p.fspl_db },
+      { id: "fresnel", header: t("maxFresnel"), numeric: true, cell: (p) => formatLength(p.max_fresnel_radius_m, units), sortValue: (p) => p.max_fresnel_radius_m },
     ],
-    [units, threshold],
+    [units, threshold, t],
   );
 
   if (!radio) return null;
   return (
-    <ModuleSection title={`Radio paths from ${radio.station_name} (${rows.length})`}>
+    <ModuleSection title={t("radioTitle", { station: radio.station_name, count: rows.length })}>
       <p className="text-xs text-fg-muted">
-        {formatFrequency(radio.frequency_mhz)}, k = {formatNumber(radio.k_factor, { maximumFractionDigits: 4 })}, required clearance{" "}
-        {formatNumber(threshold)}% of the first Fresnel zone. {RADIO_NOTE}
+        {t("radioSummary", {
+          frequency: formatFrequency(radio.frequency_mhz),
+          k: formatNumber(radio.k_factor, { maximumFractionDigits: 4 }),
+          threshold: formatNumber(threshold),
+        })}{" "}
+        {RADIO_NOTE}
       </p>
       <DataTable
         data={rows}
         columns={columns}
         getRowId={keyOf}
-        caption="Radio paths with first Fresnel zone clearance and free-space path loss"
+        caption={t("radioCaption")}
         onRowClick={(p) => {
           setSelectedKey(keyOf(p));
           setHighlight(keyOf(p));
@@ -139,30 +146,44 @@ function RadioSection({ analysis, result }: { analysis: AnalysisInfo; result: Li
           setHighlight(p ? keyOf(p) : selectedKey);
         }}
         selectedRowIds={selectedId ? [selectedId] : []}
-        getRowLabel={(p) => `Show the profile to ${p.to_name}`}
+        getRowLabel={(p) => t("showProfile", { name: p.to_name })}
         dense
         maxHeight={260}
-        emptyState={<EmptyState compact title="No radio paths" description="Every path end was outside the terrain data or at the station." />}
+        emptyState={<EmptyState compact title={t("noRadioPaths")} description={t("noRadioPathsDescription")} />}
       />
       {selected ? (
         <>
           <RadioProfileChart path={selected} thresholdPct={threshold} units={units} />
           {selected.segments_below.length > 0 ? (
-            <ul className="space-y-0.5 text-xs" aria-label={`Stretches below ${formatNumber(threshold)}% clearance`}>
+            <ul className="space-y-0.5 text-xs" aria-label={t("belowStretches", { threshold: formatNumber(threshold) })}>
               {selected.segments_below.map((s, i) => (
                 <li key={i}>
-                  {formatLength(s.start_m, units)} to {formatLength(s.end_m, units)}: lowest clearance{" "}
-                  {formatPercent(s.min_clearance_pct, { maximumFractionDigits: 1 })}
+                  {t("belowItem", {
+                    from: formatLength(s.start_m, units),
+                    to: formatLength(s.end_m, units),
+                    pct: formatPercent(s.min_clearance_pct, { maximumFractionDigits: 1 }),
+                  })}
                 </li>
               ))}
             </ul>
           ) : null}
           <p className="text-xs text-fg-muted">
-            {formatHeight(selected.from_height_agl_m, units)} antenna at {selected.from_name} ({formatHeight(selected.from_amsl_m, units)} AMSL) to{" "}
-            {formatHeight(selected.to_height_agl_m, units)} at {selected.to_name} ({formatHeight(selected.to_amsl_m, units)} AMSL,{" "}
-            {formatCoord(selected.to_lon, selected.to_lat)}); slant distance {formatLength(selected.slant_m, units)}
-            {selected.obstacles_on_path > 0 ? `; ${plural(selected.obstacles_on_path, "obstacle")} on the path` : ""}
-            {selected.nodata_samples > 0 ? `; ${plural(selected.nodata_samples, "sample")} without terrain data` : ""}.
+            {[
+              t("pathDetail", {
+                fromHeight: formatHeight(selected.from_height_agl_m, units),
+                fromName: selected.from_name,
+                fromAmsl: formatHeight(selected.from_amsl_m, units),
+                toHeight: formatHeight(selected.to_height_agl_m, units),
+                toName: selected.to_name,
+                toAmsl: formatHeight(selected.to_amsl_m, units),
+                coord: formatCoord(selected.to_lon, selected.to_lat),
+                slant: formatLength(selected.slant_m, units),
+              }),
+              selected.obstacles_on_path > 0 ? t("pathObstacles", { count: selected.obstacles_on_path }) : null,
+              selected.nodata_samples > 0 ? t("pathNoData", { count: selected.nodata_samples }) : null,
+            ]
+              .filter(Boolean)
+              .join("; ")}.
           </p>
         </>
       ) : null}
@@ -171,40 +192,42 @@ function RadioSection({ analysis, result }: { analysis: AnalysisInfo; result: Li
 }
 
 function RouteSection({ result }: { result: LineOfSightResult }) {
+  const t = useTranslations("lineOfSight.results");
   const units = useUnits();
   const route = result.route;
   const columns = React.useMemo<DataTableColumn<LosRouteSegment>[]>(
     () => [
-      { id: "from", header: "From", numeric: true, rowHeader: true, cell: (s) => formatLength(s.start_m, units), sortValue: (s) => s.start_m },
-      { id: "to", header: "To", numeric: true, cell: (s) => formatLength(s.end_m, units), sortValue: (s) => s.end_m },
-      { id: "length", header: "Length", numeric: true, cell: (s) => formatLength(s.length_m, units), sortValue: (s) => s.length_m },
+      { id: "from", header: t("from"), numeric: true, rowHeader: true, cell: (s) => formatLength(s.start_m, units), sortValue: (s) => s.start_m },
+      { id: "to", header: t("to"), numeric: true, cell: (s) => formatLength(s.end_m, units), sortValue: (s) => s.end_m },
+      { id: "length", header: t("length"), numeric: true, cell: (s) => formatLength(s.length_m, units), sortValue: (s) => s.length_m },
     ],
-    [units],
+    [units, t],
   );
   if (!route) return null;
   return (
-    <ModuleSection title={`Hidden stretches of the route (${route.hidden_segments.length})`}>
+    <ModuleSection title={t("hiddenTitle", { count: route.hidden_segments.length })}>
       <DataTable
         data={route.hidden_segments}
         columns={columns}
         getRowId={(s) => `${s.start_m}-${s.end_m}`}
-        caption="Stretches of the route where no pilot or observer sees the aircraft, by distance along the route"
+        caption={t("hiddenCaption")}
         dense
         maxHeight={220}
-        emptyState={<EmptyState compact title="No hidden stretches" description="The aircraft is seen along the whole route." />}
+        emptyState={<EmptyState compact title={t("noHidden")} description={t("noHiddenDescription")} />}
       />
-      {route.hidden_segments_truncated ? <p className="text-xs text-warn">Only the first 200 hidden stretches are listed.</p> : null}
+      {route.hidden_segments_truncated ? <p className="text-xs text-warn">{t("hiddenTruncated")}</p> : null}
     </ModuleSection>
   );
 }
 
 export function LineOfSightResults({ analysis }: ModuleResultsProps) {
+  const t = useTranslations("lineOfSight.results");
   const units = useUnits();
   const result = analysisResult(analysis, "line_of_sight");
   if (!analysis) return null;
   if (!result) {
     return analysis.status === "COMPLETED" ? (
-      <EmptyState compact icon={<RadioTower />} title="No result" description="The analysis finished without a result." />
+      <EmptyState compact icon={<RadioTower />} title={t("noResult")} description={t("noResultDescription")} />
     ) : null;
   }
 
@@ -218,11 +241,11 @@ export function LineOfSightResults({ analysis }: ModuleResultsProps) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-fg-muted">
-        Aircraft {formatHeight(result.target_height_agl_m, units)} above the ground, {plural(visual.length, "pilot or observer", "pilots or observers")}. {EVIDENCE_NOTE}
+        {t("intro", { height: formatHeight(result.target_height_agl_m, units), count: visual.length })} {EVIDENCE_NOTE}
       </p>
       {warnings.length > 0 ? (
         <Alert variant={warnings.some((i) => i.severity === "critical") ? "danger" : "warn"}>
-          <AlertTitle>{warnings.length === 1 ? "Warning" : `${formatNumber(warnings.length)} warnings`}</AlertTitle>
+          <AlertTitle>{t("warnings", { count: warnings.length })}</AlertTitle>
           <AlertDescription>
             <ul className="list-disc space-y-1 pl-4 text-fg">
               {warnings.map((issue, i) => (
@@ -234,90 +257,112 @@ export function LineOfSightResults({ analysis }: ModuleResultsProps) {
       ) : null}
       <SyntheticNote synthetic={analysis.datapack_synthetic} />
 
-      <KpiGrid label="Line-of-sight summary">
+      <KpiGrid label={t("summary")}>
         <KpiTile
-          label="Area in visual line of sight"
+          label={t("visualArea")}
           value={formatNumber(result.combined_visible_pct, { maximumFractionDigits: 1 })}
           unit="%"
-          explanation={`Seen by at least one pilot or observer (${areaParts(result.visible_area_m2, units).text})`}
+          explanation={t("visualAreaNote", { area: areaParts(result.visible_area_m2, units).text })}
         />
         {visual.length > 1
           ? visual.map((o) => (
               <KpiTile
                 key={`${o.name}-${o.lon}-${o.lat}`}
-                label={`Seen by ${o.name}`}
+                label={t("seenBy", { name: o.name })}
                 value={formatNumber(o.visible_pct, { maximumFractionDigits: 1 })}
                 unit="%"
-                explanation={o.max_visible_m === null ? undefined : `Farthest seen ${formatLength(o.max_visible_m, units)}`}
+                explanation={o.max_visible_m === null ? undefined : t("farthestSeen", { length: formatLength(o.max_visible_m, units) })}
               />
             ))
           : null}
         {result.radio_los_pct !== null ? (
           <KpiTile
-            label="Area in radio line of sight"
+            label={t("radioArea")}
             value={formatNumber(result.radio_los_pct, { maximumFractionDigits: 1 })}
             unit="%"
-            explanation={`From ${radio?.station_name ?? "the station"}, k = ${formatNumber(radio?.k_factor ?? 4 / 3, { maximumFractionDigits: 4 })}`}
+            explanation={t("radioAreaNote", {
+              station: radio?.station_name ?? t("theStation"),
+              k: formatNumber(radio?.k_factor ?? 4 / 3, { maximumFractionDigits: 4 }),
+            })}
           />
         ) : null}
         {radio ? (
           <KpiTile
-            label="Worst Fresnel clearance"
+            label={t("worstFresnel")}
             value={formatNumber(radio.worst_clearance_pct, { maximumFractionDigits: 1 })}
             unit="%"
             tone={clearanceTone}
             toneLabel={
               clearanceTone === "danger"
-                ? `Cut on ${plural(radio.paths_blocked, "path")}`
+                ? t("cutOn", { count: radio.paths_blocked })
                 : clearanceTone === "warn"
-                  ? `Below ${formatNumber(radio.clearance_threshold_pct)}% on ${plural(radio.paths_below_threshold, "path")}`
+                  ? t("belowOn", { threshold: formatNumber(radio.clearance_threshold_pct), count: radio.paths_below_threshold })
                   : clearanceTone === "ok"
-                    ? `At least ${formatNumber(radio.clearance_threshold_pct)}% everywhere`
+                    ? t("atLeast", { threshold: formatNumber(radio.clearance_threshold_pct) })
                     : undefined
             }
-            explanation={`First Fresnel zone at ${formatFrequency(radio.frequency_mhz)}`}
+            explanation={t("firstZoneAt", { frequency: formatFrequency(radio.frequency_mhz) })}
           />
         ) : null}
         {radio && radio.max_fspl_db !== null ? (
-          <KpiTile label="Free-space path loss" value={formatNumber(radio.max_fspl_db, { decimals: 1 })} unit="dB" explanation={`Longest path. ${RADIO_NOTE}`} />
+          <KpiTile label={t("pathLoss")} value={formatNumber(radio.max_fspl_db, { decimals: 1 })} unit="dB" explanation={`${t("longestPath")} ${RADIO_NOTE}`} />
         ) : null}
         <KpiTile
-          label="Largest hidden patch"
-          value={result.largest_hidden_patch ? areaParts(result.largest_hidden_patch.area_m2, units) : "None"}
-          explanation={result.largest_hidden_patch ? `Hidden from every pilot and observer, around ${formatCoord(result.largest_hidden_patch.lon, result.largest_hidden_patch.lat)}` : "Every area cell is seen"}
+          label={t("hiddenPatch")}
+          value={result.largest_hidden_patch ? areaParts(result.largest_hidden_patch.area_m2, units) : t("none")}
+          explanation={
+            result.largest_hidden_patch
+              ? t("hiddenPatchNote", { coord: formatCoord(result.largest_hidden_patch.lon, result.largest_hidden_patch.lat) })
+              : t("allSeen")
+          }
         />
         {result.route ? (
           <KpiTile
-            label="Longest seen stretch"
+            label={t("longestSeen")}
             value={lengthParts(result.route.max_continuous_visible_m, units)}
-            explanation={`${formatPercent(result.route.visible_pct, { maximumFractionDigits: 1 })} of the ${formatLength(result.route.length_m, units)} route seen`}
+            explanation={t("routeSeen", {
+              pct: formatPercent(result.route.visible_pct, { maximumFractionDigits: 1 }),
+              length: formatLength(result.route.length_m, units),
+            })}
           />
         ) : null}
         <KpiTile
-          label="VLOS guidance distance"
+          label={t("guidance")}
           value={lengthParts(g.guidance_m, units)}
-          explanation={`${g.basis === "easa_alos_dlos" ? "EASA ALOS/DLOS estimate" : "Commonly cited UK CAA figure"}, non-regulatory; ${formatPercent(result.beyond_guidance_pct, { maximumFractionDigits: 1 })} of the area beyond it`}
+          explanation={t("guidanceNote", {
+            basis: g.basis === "easa_alos_dlos" ? t("easaBasis") : t("caaBasis"),
+            pct: formatPercent(result.beyond_guidance_pct, { maximumFractionDigits: 1 }),
+          })}
         />
       </KpiGrid>
       <DemCaveat dem={result.dem} />
 
-      <ModuleSection title={`Pilot, observers and ground station (${result.observers.length})`}>
+      <ModuleSection title={t("observersTitle", { count: result.observers.length })}>
         <ObserversTable result={result} />
       </ModuleSection>
 
       <RadioSection key={analysis.id} analysis={analysis} result={result} />
       <RouteSection result={result} />
 
-      <ModuleSection title="Method">
+      <ModuleSection title={t("method")}>
         <p className="text-sm">{result.method}</p>
         <p className="text-xs text-fg-muted">
-          Grid {formatNumber(result.grid.cols)} × {formatNumber(result.grid.rows)} cells of {formatLength(result.grid.grid_m, units)}
-          {result.grid.coarsened ? ` (coarsened from ${formatLength(result.grid.requested_grid_m, units)})` : ""}, {plural(result.grid.area_cells, "area cell")}; terrain{" "}
-          {result.grid.dem_source}
-          {result.grid.dem_resolution_m ? ` at about ${formatLength(result.grid.dem_resolution_m, units)}` : ""}
-          {result.grid.obstacles_used > 0 ? `; ${plural(result.grid.obstacles_used, "obstacle")} raised onto the grid` : ""}.
+          {[
+            `${t(result.grid.coarsened ? "gridCoarsened" : "grid", {
+              cols: formatNumber(result.grid.cols),
+              rows: formatNumber(result.grid.rows),
+              size: formatLength(result.grid.grid_m, units),
+              requested: formatLength(result.grid.requested_grid_m, units),
+            })}, ${t("areaCells", { count: result.grid.area_cells })}`,
+            result.grid.dem_resolution_m
+              ? t("terrainAt", { source: result.grid.dem_source, resolution: formatLength(result.grid.dem_resolution_m, units) })
+              : t("terrain", { source: result.grid.dem_source }),
+            result.grid.obstacles_used > 0 ? t("obstaclesRaised", { count: result.grid.obstacles_used }) : null,
+          ]
+            .filter(Boolean)
+            .join("; ")}.
         </p>
-        <p className="text-xs text-fg-muted">VLOS guidance: {g.reference}</p>
+        <p className="text-xs text-fg-muted">{t("vlosReference", { reference: g.reference })}</p>
       </ModuleSection>
 
       <IssueList issues={notes} />

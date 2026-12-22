@@ -8,6 +8,7 @@
 
 import * as React from "react";
 import { ChevronLeft, ChevronRight, Download, MousePointerClick, Ruler } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { DEMO_MODE, fileExportUrl } from "@/lib/api";
 import { MEASUREMENT_STATUS_LABEL } from "@/lib/colors";
 import { EMPTY, areaParts, describeProjection, formatArea, formatLength, formatNumber, formatPercent, lengthParts } from "@/lib/format";
@@ -33,7 +34,6 @@ import { InputHint, useFocusMap } from "../shared";
 
 const PAGE_SIZE = 500;
 const ALL = "all";
-const NOT_MEASURED = "Not measured";
 
 /** What a geometry type can be measured for: area and perimeter (polygons) and length (lines). */
 function measurableKinds(type: string | null | undefined): { polygon: boolean; line: boolean } {
@@ -43,6 +43,7 @@ function measurableKinds(type: string | null | undefined): { polygon: boolean; l
 }
 
 function MeasurePanel({ file, features, selectedFeatures }: ModulePanelProps) {
+  const t = useTranslations("measure");
   const units = useUnits();
   const totals = file?.totals ?? null;
 
@@ -105,7 +106,7 @@ function MeasurePanel({ file, features, selectedFeatures }: ModulePanelProps) {
   }, [features, selectedFeatures]);
 
   if (!file) {
-    return <PlanStartHint purpose="Measure then gives the area, perimeter and length of every feature." />;
+    return <PlanStartHint purpose={t("purpose")} />;
   }
 
   if (!totals) {
@@ -120,75 +121,78 @@ function MeasurePanel({ file, features, selectedFeatures }: ModulePanelProps) {
   const notMeasured = totals.unsupported + totals.skipped + totals.error;
   const areaMeasured = dataset.areas !== null ? dataset.areas > 0 : totals.measured > 0;
   const lengthMeasured = dataset.lengths !== null ? dataset.lengths > 0 : totals.measured > 0;
+  const notMeasuredText = t("notMeasured");
+  const crsValue = (chunks: React.ReactNode) => <span className="num text-fg">{chunks}</span>;
 
   return (
     <div className="space-y-4 text-sm">
       <section aria-labelledby="measure-totals">
         <h3 id="measure-totals" className="mb-2 text-xs font-medium uppercase tracking-wide text-fg-muted">
-          Dataset totals
+          {t("totals")}
         </h3>
-        <KpiGrid className="grid-cols-2 sm:grid-cols-2 xl:grid-cols-2" label="Dataset totals">
-          <KpiTile label="Features" value={formatNumber(totals.feature_count)} explanation={`${formatNumber(totals.measured)} measured`} />
+        <KpiGrid className="grid-cols-2 sm:grid-cols-2 xl:grid-cols-2" label={t("totals")}>
+          <KpiTile label={t("features")} value={formatNumber(totals.feature_count)} explanation={t("measuredCount", { count: formatNumber(totals.measured) })} />
           {dataset.polygons ? (
             <>
               <KpiTile
-                label="Area"
+                label={t("area")}
                 value={areaMeasured ? areaParts(totals.area_m2, units) : EMPTY}
-                explanation={areaMeasured ? "Sum of polygon areas" : "No polygon measured"}
+                explanation={areaMeasured ? t("areaSum") : t("noPolygon")}
               />
               <KpiTile
-                label="Perimeter"
+                label={t("perimeter")}
                 value={areaMeasured ? lengthParts(totals.perimeter_m, units) : EMPTY}
-                explanation={areaMeasured ? "Sum of polygon perimeters" : "No polygon measured"}
+                explanation={areaMeasured ? t("perimeterSum") : t("noPolygon")}
               />
             </>
           ) : null}
           {dataset.lines ? (
             <KpiTile
-              label="Length"
+              label={t("length")}
               value={lengthMeasured ? lengthParts(totals.length_m, units) : EMPTY}
-              explanation={lengthMeasured ? "Sum of line lengths (2D)" : "No line measured"}
+              explanation={lengthMeasured ? t("lengthSum") : t("noLine")}
             />
           ) : null}
           {totals.length_3d_m > 0 ? (
-            <KpiTile label="3D length" value={lengthParts(totals.length_3d_m, units)} explanation="Lines with heights" />
+            <KpiTile label={t("length3d")} value={lengthParts(totals.length_3d_m, units)} explanation={t("length3dNote")} />
           ) : null}
           {notMeasured > 0 ? (
             <KpiTile
-              label="Not measured"
+              label={notMeasuredText}
               value={formatNumber(notMeasured)}
               tone="warn"
-              toneLabel="Check these features"
-              explanation={`${totals.unsupported} unsupported, ${totals.skipped} skipped, ${totals.error} errors`}
+              toneLabel={t("checkFeatures")}
+              explanation={t("notMeasuredParts", { unsupported: totals.unsupported, skipped: totals.skipped, errors: totals.error })}
             />
           ) : null}
         </KpiGrid>
         <p className="mt-2 text-xs text-fg-muted">
-          CRS: <span className="num text-fg">{file.crs ?? "unknown"}</span>
-          {file.crs_source ? ` (from ${crsSourceLabel(file.crs_source)})` : null}. Each feature is measured in projections
-          centred on it (equal-area for area, transverse Mercator for length) and checked against the geodesic value.
+          {file.crs_source
+            ? t.rich("crsFrom", { crs: file.crs ?? t("crsUnknown"), source: crsSourceLabel(file.crs_source) ?? file.crs_source, value: crsValue })
+            : t.rich("crs", { crs: file.crs ?? t("crsUnknown"), value: crsValue })}{" "}
+          {t("method")}
         </p>
       </section>
 
       <section aria-labelledby="measure-selection">
         <h3 id="measure-selection" className="mb-2 text-xs font-medium uppercase tracking-wide text-fg-muted">
-          Selection
+          {t("selection")}
         </h3>
         {selection && selection.count > 0 ? (
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded border border-border bg-surface p-3">
-            <dt className="text-fg-muted">Features</dt>
+            <dt className="text-fg-muted">{t("features")}</dt>
             <dd className="num text-right">{formatNumber(selection.count)}</dd>
-            <dt className="text-fg-muted">Measured</dt>
+            <dt className="text-fg-muted">{t("measured")}</dt>
             <dd className="num text-right">{formatNumber(selection.measured)}</dd>
             {selection.polygons > 0 ? (
               <>
-                <dt className="text-fg-muted">Area</dt>
-                <dd className="num text-right">{selection.areas > 0 ? formatArea(selection.area, units) : NOT_MEASURED}</dd>
+                <dt className="text-fg-muted">{t("area")}</dt>
+                <dd className="num text-right">{selection.areas > 0 ? formatArea(selection.area, units) : notMeasuredText}</dd>
                 {selection.perimeters > 0 || selection.areas === 0 ? (
                   <>
-                    <dt className="text-fg-muted">Perimeter</dt>
+                    <dt className="text-fg-muted">{t("perimeter")}</dt>
                     <dd className="num text-right">
-                      {selection.perimeters > 0 ? formatLength(selection.perimeter, units) : NOT_MEASURED}
+                      {selection.perimeters > 0 ? formatLength(selection.perimeter, units) : notMeasuredText}
                     </dd>
                   </>
                 ) : null}
@@ -196,48 +200,45 @@ function MeasurePanel({ file, features, selectedFeatures }: ModulePanelProps) {
             ) : null}
             {selection.lines > 0 ? (
               <>
-                <dt className="text-fg-muted">Length</dt>
-                <dd className="num text-right">{selection.lengths > 0 ? formatLength(selection.length, units) : NOT_MEASURED}</dd>
+                <dt className="text-fg-muted">{t("length")}</dt>
+                <dd className="num text-right">{selection.lengths > 0 ? formatLength(selection.length, units) : notMeasuredText}</dd>
               </>
             ) : null}
             {selection.polygons === 0 && selection.lines === 0 ? (
               <>
-                <dt className="text-fg-muted">Area and length</dt>
-                <dd className="text-right">Not applicable</dd>
+                <dt className="text-fg-muted">{t("areaAndLength")}</dt>
+                <dd className="text-right">{t("notApplicable")}</dd>
               </>
             ) : null}
           </dl>
         ) : (
-          <InputHint icon={<MousePointerClick />}>
-            Select features in the table or on the map (Shift+click adds to the selection) to add up their area and
-            length.
-          </InputHint>
+          <InputHint icon={<MousePointerClick />}>{t("selectHint")}</InputHint>
         )}
       </section>
 
       {file.issues.length > 0 ? (
         <section aria-labelledby="measure-issues">
           <h3 id="measure-issues" className="mb-2 text-xs font-medium uppercase tracking-wide text-fg-muted">
-            Issues ({file.issues.length})
+            {t("issues", { count: file.issues.length })}
           </h3>
           <ul className="space-y-1.5">
             {file.issues.slice(0, 8).map((issue, i) => (
               <li key={`${issue.code}-${i}`} className="flex items-start gap-2">
                 <ToneBadge
                   tone={issue.severity === "critical" ? "danger" : issue.severity === "warning" ? "warn" : "info"}
-                  label={issue.severity === "critical" ? "Critical" : issue.severity === "warning" ? "Warning" : "Info"}
+                  label={t(`severity.${issue.severity}`)}
                 />
                 <span className="min-w-0 flex-1 text-fg">
                   {issue.message}
                   {issue.feature_index !== null && !issue.message.includes(`Feature ${issue.feature_index} `) ? (
-                    <span className="text-fg-muted"> (feature {issue.feature_index})</span>
+                    <span className="text-fg-muted"> {t("featureRef", { index: issue.feature_index })}</span>
                   ) : null}
                 </span>
               </li>
             ))}
           </ul>
           {file.issues.length > 8 ? (
-            <p className="mt-1 text-xs text-fg-muted">{file.issues.length - 8} more in the report.</p>
+            <p className="mt-1 text-xs text-fg-muted">{t("more", { count: file.issues.length - 8 })}</p>
           ) : null}
         </section>
       ) : null}
@@ -246,6 +247,7 @@ function MeasurePanel({ file, features, selectedFeatures }: ModulePanelProps) {
 }
 
 function MeasureResults({ datasetId, file }: ModuleResultsProps) {
+  const t = useTranslations("measure");
   const units = useUnits();
   const { featureIndices, setFeature } = useWorkspaceParams();
   const setHoveredFeature = useUi((s) => s.setHoveredFeature);
@@ -291,72 +293,72 @@ function MeasureResults({ datasetId, file }: ModuleResultsProps) {
 
   const columns = React.useMemo<DataTableColumn<MeasurementItem>[]>(
     () => [
-      { id: "index", header: "#", numeric: true, width: 56, cell: (r) => r.feature_index, sortValue: (r) => r.feature_index },
+      { id: "index", header: t("column.index"), numeric: true, width: 56, cell: (r) => r.feature_index, sortValue: (r) => r.feature_index },
       {
         id: "name",
-        header: "Name",
+        header: t("column.name"),
         rowHeader: true,
-        cell: (r) => <span className="block max-w-56 truncate">{r.name ?? `Feature ${r.feature_index}`}</span>,
+        cell: (r) => <span className="block max-w-56 truncate">{r.name ?? t("featureName", { index: r.feature_index })}</span>,
         sortValue: (r) => r.name ?? "",
       },
-      { id: "layer", header: "Layer", cell: (r) => <span className="block max-w-40 truncate">{r.layer}</span>, sortValue: (r) => r.layer },
-      { id: "type", header: "Type", cell: (r) => r.geometry_type, sortValue: (r) => r.geometry_type },
+      { id: "layer", header: t("column.layer"), cell: (r) => <span className="block max-w-40 truncate">{r.layer}</span>, sortValue: (r) => r.layer },
+      { id: "type", header: t("column.type"), cell: (r) => r.geometry_type, sortValue: (r) => r.geometry_type },
       {
         id: "status",
-        header: "Status",
+        header: t("column.status"),
         cell: (r) => <MeasurementStatusBadge status={r.measurement.status} />,
         sortValue: (r) => MEASUREMENT_STATUS_LABEL[r.measurement.status],
       },
       {
         id: "area",
-        header: "Area",
+        header: t("column.area"),
         numeric: true,
         cell: (r) => formatArea(r.measurement.area_m2, units),
         sortValue: (r) => r.measurement.area_m2,
       },
       {
         id: "perimeter",
-        header: "Perimeter",
+        header: t("column.perimeter"),
         numeric: true,
         cell: (r) => formatLength(r.measurement.perimeter_m, units),
         sortValue: (r) => r.measurement.perimeter_m,
       },
       {
         id: "length",
-        header: "Length",
+        header: t("column.length"),
         numeric: true,
         cell: (r) => formatLength(r.measurement.length_m, units),
         sortValue: (r) => r.measurement.length_m,
       },
       {
         id: "length3d",
-        header: "3D length",
+        header: t("column.length3d"),
         numeric: true,
         cell: (r) => formatLength(r.measurement.length_3d_m, units),
         sortValue: (r) => r.measurement.length_3d_m,
       },
       {
         id: "deviation",
-        header: "Geodesic dev.",
+        header: t("column.deviation"),
         numeric: true,
         cell: (r) => formatPercent(r.measurement.deviation_pct, { maximumFractionDigits: 3 }),
         sortValue: (r) => (r.measurement.deviation_pct === null ? null : Math.abs(r.measurement.deviation_pct)),
       },
       {
         id: "crs",
-        header: "Measured in",
+        header: t("column.crs"),
         cell: (r) => <span className="text-xs">{describeProjection(r.measurement.area_crs ?? r.measurement.length_crs)}</span>,
         sortValue: (r) => r.measurement.area_crs ?? r.measurement.length_crs ?? null,
       },
     ],
-    [units],
+    [units, t],
   );
 
   const exportUrl = datasetId ? fileExportUrl(datasetId, "csv") : null;
   const baseName = (file?.filename ?? "dataset").replace(/\.[^.]+$/, "");
 
   if (!datasetId || !file) {
-    return <EmptyState compact icon={<Ruler />} title="No dataset" description="Draw, pin or open a dataset to list its measurements." />;
+    return <EmptyState compact icon={<Ruler />} title={t("noDataset")} description={t("noDatasetDescription")} />;
   }
 
   return (
@@ -364,14 +366,14 @@ function MeasureResults({ datasetId, file }: ModuleResultsProps) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
           <Label htmlFor="measure-filter-type" className="text-xs">
-            Geometry type
+            {t("geometryType")}
           </Label>
           <Select value={geometryType} onValueChange={setGeometryType}>
             <SelectTrigger id="measure-filter-type" className="h-8 w-44 text-sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All types</SelectItem>
+              <SelectItem value={ALL}>{t("allTypes")}</SelectItem>
               {geometryTypes.map((t) => (
                 <SelectItem key={t} value={t}>
                   {t}
@@ -382,14 +384,14 @@ function MeasureResults({ datasetId, file }: ModuleResultsProps) {
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="measure-filter-status" className="text-xs">
-            Status
+            {t("status")}
           </Label>
           <Select value={status} onValueChange={setStatus}>
             <SelectTrigger id="measure-filter-status" className="h-8 w-44 text-sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All statuses</SelectItem>
+              <SelectItem value={ALL}>{t("allStatuses")}</SelectItem>
               {MEASUREMENT_STATUSES.map((s) => (
                 <SelectItem key={s} value={s}>
                   {MEASUREMENT_STATUS_LABEL[s]}
@@ -400,8 +402,10 @@ function MeasureResults({ datasetId, file }: ModuleResultsProps) {
         </div>
         <p className="pb-1.5 text-xs text-fg-muted" aria-live="polite">
           {measurements.isFetching && !measurements.data
-            ? "Loading measurements"
-            : `${formatNumber(total)} feature${total === 1 ? "" : "s"}${total > PAGE_SIZE ? `, showing ${formatNumber(offset + 1)}–${formatNumber(Math.min(total, offset + PAGE_SIZE))}` : ""}`}
+            ? t("loading")
+            : total > PAGE_SIZE
+              ? t("countPaged", { count: total, from: formatNumber(offset + 1), to: formatNumber(Math.min(total, offset + PAGE_SIZE)) })
+              : t("count", { count: total })}
         </p>
         <div className="ml-auto flex items-center gap-2 pb-0.5">
           {total > PAGE_SIZE ? (
@@ -411,25 +415,25 @@ function MeasureResults({ datasetId, file }: ModuleResultsProps) {
                 variant="outline"
                 onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
                 disabled={offset === 0}
-                aria-label="Previous page of measurements"
+                aria-label={t("previousPage")}
               >
-                <ChevronLeft aria-hidden /> Prev
+                <ChevronLeft aria-hidden /> {t("previous")}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setOffset((o) => o + PAGE_SIZE)}
                 disabled={offset + PAGE_SIZE >= total}
-                aria-label="Next page of measurements"
+                aria-label={t("nextPage")}
               >
-                Next <ChevronRight aria-hidden />
+                {t("next")} <ChevronRight aria-hidden />
               </Button>
             </>
           ) : null}
           {exportUrl ? (
             <Button asChild size="sm" variant="secondary">
               <a href={exportUrl} download>
-                <Download aria-hidden /> CSV
+                <Download aria-hidden /> {t("csv")}
               </a>
             </Button>
           ) : (
@@ -439,7 +443,7 @@ function MeasureResults({ datasetId, file }: ModuleResultsProps) {
               disabled={items.length === 0}
               onClick={() => downloadBlob(measurementsToCsv(items), `${baseName}-measurements.csv`, "text/csv;charset=utf-8")}
             >
-              <Download aria-hidden /> CSV{DEMO_MODE ? " (shown rows)" : ""}
+              <Download aria-hidden /> {DEMO_MODE ? t("csvShown") : t("csv")}
             </Button>
           )}
         </div>
@@ -458,17 +462,17 @@ function MeasureResults({ datasetId, file }: ModuleResultsProps) {
           data={items}
           columns={columns}
           getRowId={(r) => r.feature_index}
-          caption="Measurements per feature"
+          caption={t("caption")}
           onRowClick={(r) => selectRow(r.feature_index)}
           onRowHover={(r) => setHoveredFeature(r?.feature_index ?? null)}
           selectedRowIds={featureIndices}
-          getRowLabel={(r) => `Select ${r.name ?? `feature ${r.feature_index}`}`}
+          getRowLabel={(r) => t("selectRow", { name: r.name ?? t("featureLower", { index: r.feature_index }) })}
           initialSort={{ columnId: "index", direction: "asc" }}
           dense
           maxHeight="100%"
           className="min-h-0 flex-1"
           emptyState={
-            <EmptyState compact title="No matching features" description="Change the geometry type or status filter." />
+            <EmptyState compact title={t("noMatch")} description={t("noMatchDescription")} />
           }
         />
       )}

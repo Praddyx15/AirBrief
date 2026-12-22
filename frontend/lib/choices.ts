@@ -13,6 +13,8 @@
  * question is not asked, or not answered, gets no recommendation (null) and Apply leaves it as it is.
  */
 
+import app from "@/messages/en/app.json";
+import { tr } from "./messages";
 import type { BandCeiling, Ed318Limits, UnverifiedBand } from "./types";
 
 export type UseAnswer = "plan" | "review" | "evtol" | "mix";
@@ -29,29 +31,13 @@ export interface ChoiceAnswers {
 
 export const NO_ANSWERS: ChoiceAnswers = { use: null, permission: null, airports: null, reader: null };
 
-export const USE_LABEL: Readonly<Record<UseAnswer, string>> = {
-  plan: "Planning my own flights",
-  review: "Reviewing flights after the fact",
-  evtol: "eVTOL or vertiport studies",
-  mix: "A mix of these",
-};
+export const USE_LABEL: Readonly<Record<UseAnswer, string>> = app.choices.use;
 
-export const PERMISSION_LABEL: Readonly<Record<PermissionAnswer, string>> = {
-  routinely: "Routinely",
-  sometimes: "Sometimes",
-  green_only: "No, green zones only",
-};
+export const PERMISSION_LABEL: Readonly<Record<PermissionAnswer, string>> = app.choices.permission;
 
-export const AIRPORT_LABEL: Readonly<Record<AirportAnswer, string>> = {
-  avoid: "Avoid them where possible",
-  keep_out: "Keep out completely",
-};
+export const AIRPORT_LABEL: Readonly<Record<AirportAnswer, string>> = app.choices.airport;
 
-export const READER_LABEL: Readonly<Record<ReaderAnswer, string>> = {
-  ed318: "A U-space or EUROCAE ED-318 tool",
-  national: "A national feed with the limits in the properties",
-  not_sure: "Not sure",
-};
+export const READER_LABEL: Readonly<Record<ReaderAnswer, string>> = app.choices.reader;
 
 /** Which questions a use asks: the flight audit's for flight work, eVTOL's for eVTOL work. */
 export function asked(use: UseAnswer | null): { permission: boolean; airports: boolean } {
@@ -78,27 +64,27 @@ export function recommend(a: ChoiceAnswers): Recommendations {
 
   let bandCeiling: Recommendation<BandCeiling> | null = null;
   if (permission === "routinely") {
-    bandCeiling = { value: "permission", reason: "You fly in yellow zones with permission, so flying above a band's ceiling is reported as such, not as a fail." };
+    bandCeiling = { value: "permission", reason: tr("app.choices.reason.routinely") };
   } else if (permission === "sometimes") {
-    bandCeiling = { value: "exceedance", reason: "Only sometimes: the audit stays strict, so a flight without permission is never missed." };
+    bandCeiling = { value: "exceedance", reason: tr("app.choices.reason.sometimes") };
   } else if (permission === "green_only") {
-    bandCeiling = { value: "exceedance", reason: "You stay in green zones, so anything above a band's ceiling is an exceedance." };
+    bandCeiling = { value: "exceedance", reason: tr("app.choices.reason.greenOnly") };
   }
 
   const unverifiedBand: Recommendation<UnverifiedBand> | null =
     airports === "keep_out"
-      ? { value: "exclude", reason: "Sites and corridors stay out of every airport's 0–5 km band." }
+      ? { value: "exclude", reason: tr("app.choices.reason.keepOut") }
       : airports === "avoid"
-        ? { value: "permission", reason: "Airport sites are still scored (0 for airspace) and named, so you can weigh them." }
+        ? { value: "permission", reason: tr("app.choices.reason.avoid") }
         : null;
 
   const ed318Limits: Recommendation<Ed318Limits> | null =
     a.reader === "national"
-      ? { value: "properties", reason: "Your feed reads the vertical limits from the feature properties." }
+      ? { value: "properties", reason: tr("app.choices.reason.national") }
       : a.reader === "ed318"
-        ? { value: "geometry", reason: "ED-318 tools read the vertical limits from each geometry's layer." }
+        ? { value: "geometry", reason: tr("app.choices.reason.ed318") }
         : a.reader === "not_sure"
-          ? { value: "geometry", reason: "Not sure: the ED-318 layout is the standard one." }
+          ? { value: "geometry", reason: tr("app.choices.reason.notSure") }
           : null;
 
   return { bandCeiling, unverifiedBand, ed318Limits };

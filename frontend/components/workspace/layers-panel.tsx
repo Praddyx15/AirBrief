@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import { EyeOff, MapPinOff, Search, Table2, Wrench, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { areaParts, formatArea, formatLength, formatNumber, lengthParts } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import { useUi, useUnits, type Units } from "@/lib/store";
 import type { DatasetFeatureCollection, MeasurementStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -41,7 +43,7 @@ export function featureRows(fc: DatasetFeatureCollection | null | undefined, rep
   if (!fc) return [];
   return fc.features.map((f) => {
     const p = f.properties;
-    const name = typeof p._name === "string" && p._name.trim() ? p._name.trim() : `Feature ${p._index}`;
+    const name = typeof p._name === "string" && p._name.trim() ? p._name.trim() : tr("workspace.layers.featureN", { index: p._index });
     return {
       index: p._index,
       name,
@@ -74,9 +76,10 @@ export function formatLengthCell(m: number | null, units: Units): string {
 
 /** Marker for a feature whose geometry was repaired (icon with a tooltip and a text alternative). */
 export function RepairedMarker() {
+  const t = useTranslations("workspace.layers");
   return (
-    <SimpleTooltip content="Geometry repaired before measuring">
-      <Wrench role="img" aria-label="Geometry repaired" className="size-3.5 shrink-0 text-warn" />
+    <SimpleTooltip content={t("repairedTip")}>
+      <Wrench role="img" aria-label={t("repaired")} className="size-3.5 shrink-0 text-warn" />
     </SimpleTooltip>
   );
 }
@@ -143,6 +146,7 @@ export function LayersPanel({
   onToggleLayer,
   onViewTable,
 }: LayersPanelProps) {
+  const t = useTranslations("workspace.layers");
   const units = useUnits();
   const setHoveredFeature = useUi((s) => s.setHoveredFeature);
   const [query, setQuery] = React.useState("");
@@ -155,12 +159,12 @@ export function LayersPanel({
     () => [
       {
         id: "name",
-        header: "Name",
+        header: t("name"),
         rowHeader: true,
         cell: (r) => (
           <span className="flex min-w-0 items-center gap-1.5">
             {!r.hasGeometry ? (
-              <MapPinOff role="img" aria-label="Not on the map (unknown CRS)" className="size-3.5 shrink-0 text-warn" />
+              <MapPinOff role="img" aria-label={t("notOnMap")} className="size-3.5 shrink-0 text-warn" />
             ) : null}
             {/* Narrow enough that Size and Status always fit the 300 px panel; the row label has the full name. */}
             <span className="block max-w-28 truncate">{r.name}</span>
@@ -171,29 +175,29 @@ export function LayersPanel({
       },
       {
         id: "measure",
-        header: "Size",
+        header: t("size"),
         numeric: true,
         cell: (r) => (r.area !== null ? formatAreaCell(r.area, units) : formatLengthCell(r.length, units)),
         sortValue: (r) => r.area ?? r.length,
       },
       {
         id: "status",
-        header: "Status",
+        header: t("status"),
         cell: (r) => <MeasurementStatusBadge status={r.status} compact />,
         sortValue: (r) => r.status,
       },
     ],
-    [units],
+    [units, t],
   );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <section aria-labelledby="layers-heading" className="border-b border-border p-3">
         <h2 id="layers-heading" className="mb-2 text-xs font-medium uppercase tracking-wide text-fg-muted">
-          Layers
+          {t("title")}
         </h2>
         {layers.length === 0 ? (
-          <p className="text-sm text-fg-muted">No map layers yet.</p>
+          <p className="text-sm text-fg-muted">{t("none")}</p>
         ) : (
           <ul className="space-y-1">
             {layers.map((layer) => {
@@ -216,13 +220,13 @@ export function LayersPanel({
                     <span className="flex items-center gap-1.5">
                       <span className="truncate">{layer.label}</span>
                       {layer.hidden ? <EyeOff aria-hidden className="size-3.5 shrink-0 text-fg-muted" /> : null}
-                      <span className="sr-only">{layer.hidden ? "(hidden)" : "(visible)"}</span>
+                      <span className="sr-only">{layer.hidden ? t("hidden") : t("visible")}</span>
                     </span>
                     {layer.detail ? <span className="block text-xs text-fg-muted">{layer.detail}</span> : null}
                   </Label>
                   {layer.hasTable !== false ? (
                     <IconButton
-                      label={`View ${layer.label} as table`}
+                      label={t("viewTable", { layer: layer.label })}
                       icon={<Table2 />}
                       size="icon-sm"
                       side="right"
@@ -242,28 +246,26 @@ export function LayersPanel({
       <section aria-labelledby="features-heading" className="flex min-h-0 flex-1 flex-col p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
           <h2 id="features-heading" className="text-xs font-medium uppercase tracking-wide text-fg-muted">
-            Features
+            {t("features")}
           </h2>
           {rows.length > 0 ? (
             <span className="num text-xs text-fg-muted" aria-live="polite">
-              {filtered.length === rows.length ? formatNumber(rows.length) : `${formatNumber(filtered.length)} of ${formatNumber(rows.length)}`}
+              {filtered.length === rows.length
+                ? formatNumber(rows.length)
+                : t("shownOf", { shown: formatNumber(filtered.length), total: formatNumber(rows.length) })}
             </span>
           ) : null}
         </div>
 
         {!hasDataset ? (
-          <EmptyState compact title="No dataset" description="Draw, pin or open a dataset to list its features here. A flight audit needs none." />
+          <EmptyState compact title={t("noDataset")} description={t("noDatasetBody")} />
         ) : unavailable ? (
-          <EmptyState
-            compact
-            title="Dataset unavailable"
-            description="It was not found or could not be processed, so there are no features to list."
-          />
+          <EmptyState compact title={t("unavailable")} description={t("unavailableBody")} />
         ) : featuresError ? (
           <ErrorState compact error={featuresError} onRetry={onRetry} />
         ) : featuresLoading ? (
           <div className="space-y-1.5" aria-busy="true">
-            <span className="sr-only">Loading features</span>
+            <span className="sr-only">{t("loading")}</span>
             <Skeleton className="h-9 w-full" />
             {Array.from({ length: 8 }, (_, i) => (
               <Skeleton key={i} className="h-7 w-full" />
@@ -273,7 +275,7 @@ export function LayersPanel({
           <>
             <div className="relative mb-2">
               <Label htmlFor={searchId} className="sr-only">
-                Search features
+                {t("search")}
               </Label>
               <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-muted" />
               <Input
@@ -281,7 +283,7 @@ export function LayersPanel({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Name, layer, type or #"
+                placeholder={t("searchPlaceholder")}
                 className="h-9 pl-8 pr-8"
                 autoComplete="off"
               />
@@ -289,7 +291,7 @@ export function LayersPanel({
                 <button
                   type="button"
                   onClick={() => setQuery("")}
-                  aria-label="Clear search"
+                  aria-label={t("clearSearch")}
                   className="absolute right-1 top-1/2 inline-flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-fg-muted hover:bg-elevated hover:text-fg"
                 >
                   <X aria-hidden className="size-4" />
@@ -303,38 +305,32 @@ export function LayersPanel({
                 disabled={filtered.length === 0}
                 onClick={() => onSelectMany(filtered.map((r) => r.index))}
               >
-                Select {query ? "matches" : "all"}
+                {query ? t("selectMatches") : t("selectAll")}
               </Button>
               <Button size="sm" variant="ghost" disabled={selected.length === 0} onClick={() => onSelectMany([])}>
-                Clear selection
+                {t("clearSelection")}
               </Button>
               {selected.length > 0 ? (
-                <span className="num text-xs text-fg-muted">{formatNumber(selected.length)} selected</span>
+                <span className="num text-xs text-fg-muted">{t("selected", { count: formatNumber(selected.length) })}</span>
               ) : null}
             </div>
             <DataTable
               data={filtered}
               columns={columns}
               getRowId={(r) => r.index}
-              caption="Dataset features. Activate a row to select the feature on the map."
+              caption={t("caption")}
               onRowClick={(r) => onSelect(r.index)}
               onRowHover={(r) => setHoveredFeature(r?.index ?? null)}
               selectedRowIds={selected}
-              getRowLabel={(r) => `Select ${r.name}`}
+              getRowLabel={(r) => t("selectRow", { name: r.name })}
               dense
               maxHeight="100%"
               className="min-h-0 flex-1"
               emptyState={
                 <EmptyState
                   compact
-                  title={rows.length > 0 ? "No matches" : features ? "No features" : "No dataset"}
-                  description={
-                    rows.length > 0
-                      ? "Try another search."
-                      : features
-                        ? "The file contains no features."
-                        : "Open a dataset to list its features here."
-                  }
+                  title={rows.length > 0 ? t("noMatches") : features ? t("noFeatures") : t("noDataset")}
+                  description={rows.length > 0 ? t("tryAnother") : features ? t("emptyFile") : t("openDataset")}
                 />
               }
             />

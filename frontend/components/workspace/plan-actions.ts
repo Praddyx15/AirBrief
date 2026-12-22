@@ -15,6 +15,7 @@
 import * as React from "react";
 import { DEMO_MODE, describeError, type ApiError } from "@/lib/api";
 import { cancelMapPick } from "@/lib/map-pick";
+import { tr } from "@/lib/messages";
 import type { ModuleId } from "@/lib/modules";
 import { draftGeometry, operationFile, pinCircleProblem, pointsBounds, type PlanDraft, type PlanTool } from "@/lib/plan";
 import { usePlan } from "@/lib/plan-store";
@@ -22,19 +23,16 @@ import { useUpload } from "@/lib/queries";
 import { useUi } from "@/lib/store";
 import type { BBoxList, FileInfo, Geometry, PlaceResult, Position } from "@/lib/types";
 import { useWorkspaceParams } from "@/lib/url-state";
+import workspaceMessages from "@/messages/en/workspace.json";
 import { pointBounds } from "@/components/modules/shared";
 import type { MapViewHandle } from "@/components/map/map-loader";
 import { useAnalysisRunner } from "./analysis-runner";
 import { announce } from "./live-region";
 
 /** What each tool says when it starts (also the drawing card's instructions). */
-export const TOOL_HELP: Record<PlanTool, string> = {
-  pin: "Click the map to drop the pin, or press Space to drop it at the map centre. Escape cancels.",
-  line: "Click the map to add points (Space adds one at the map centre). Enter or a double-click finishes; Backspace removes the last point; Escape cancels.",
-  area: "Click the map to add corners (Space adds one at the map centre). Enter, a double-click or the first corner closes the area; Backspace removes the last corner; Escape cancels.",
-};
+export const TOOL_HELP: Record<PlanTool, string> = workspaceMessages.tool.help;
 
-export const TOOL_TITLE: Record<PlanTool, string> = { pin: "Drop a pin", line: "Draw a line", area: "Draw an area" };
+export const TOOL_TITLE: Record<PlanTool, string> = workspaceMessages.tool.title;
 
 /** Altitude of the one-tap airspace check (the API's default and the common 120 m / 400 ft limit). */
 export const QUICK_CHECK_ALTITUDE_M = 120;
@@ -49,7 +47,7 @@ export function startPlanTool(tool: PlanTool): void {
   // One click mode at a time: a panel's pending "pick a point" request (e.g. Place observer) ends.
   cancelMapPick();
   usePlan.getState().startDrawing(tool);
-  announce(`${TOOL_TITLE[tool]}. ${TOOL_HELP[tool]}`);
+  announce(tr("workspace.tool.started", { title: TOOL_TITLE[tool], help: TOOL_HELP[tool] }));
   focusWorkspaceMap();
 }
 
@@ -63,7 +61,7 @@ export function goToPlace(place: PlaceResult): void {
   if (place.kind === "aerodrome" && plan.contextLayers.length === 0) {
     plan.setContextLayer("aerodromes", true);
     plan.setContextLayer("rings", true);
-    note = "The aerodrome and zone ring context layers are on.";
+    note = tr("workspace.locate.contextOn");
   }
   plan.goToPlace(place, note ? { note } : {});
 }
@@ -87,7 +85,7 @@ export class LocateError extends Error {
 }
 
 const LOCATE_TIMEOUT_MS = 20_000;
-const TYPE_INSTEAD = "Or type the coordinates (New operation → Coordinates…).";
+const TYPE_INSTEAD = tr("workspace.locate.typeInstead");
 
 /**
  * The device position (GPS where available; works offline). Needs a secure context (HTTPS or
@@ -96,14 +94,14 @@ const TYPE_INSTEAD = "Or type the coordinates (New operation → Coordinates…)
 export function locateDevice(): Promise<DevicePosition> {
   return new Promise((resolve, reject) => {
     if (typeof window === "undefined" || !("geolocation" in navigator)) {
-      reject(new LocateError("This browser cannot share its location.", TYPE_INSTEAD));
+      reject(new LocateError(tr("workspace.locate.unsupported"), TYPE_INSTEAD));
       return;
     }
     if (!window.isSecureContext) {
       reject(
         new LocateError(
-          "The browser shares the location only with pages served over HTTPS (or from localhost).",
-          `Open AirBrief over HTTPS. ${TYPE_INSTEAD}`,
+          tr("workspace.locate.insecure"),
+          tr("workspace.locate.insecureFix", { instead: TYPE_INSTEAD }),
         ),
       );
       return;
@@ -112,11 +110,26 @@ export function locateDevice(): Promise<DevicePosition> {
       (pos) => resolve({ lon: pos.coords.longitude, lat: pos.coords.latitude, accuracyM: pos.coords.accuracy }),
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
-          reject(new LocateError("Permission to use your location was denied.", `Allow location for this site in the browser settings. ${TYPE_INSTEAD}`));
+          reject(
+            new LocateError(
+              tr("workspace.locate.denied"),
+              tr("workspace.locate.deniedFix", { instead: TYPE_INSTEAD }),
+            ),
+          );
         } else if (err.code === err.TIMEOUT) {
-          reject(new LocateError(`No position within ${LOCATE_TIMEOUT_MS / 1000} s.`, `Try again with a clear view of the sky. ${TYPE_INSTEAD}`));
+          reject(
+            new LocateError(
+              tr("workspace.locate.timeout", { seconds: LOCATE_TIMEOUT_MS / 1000 }),
+              tr("workspace.locate.timeoutFix", { instead: TYPE_INSTEAD }),
+            ),
+          );
         } else {
-          reject(new LocateError("The device could not determine its position.", `Check that location services (GPS or Wi-Fi) are on. ${TYPE_INSTEAD}`));
+          reject(
+            new LocateError(
+              tr("workspace.locate.unavailable"),
+              tr("workspace.locate.unavailableFix", { instead: TYPE_INSTEAD }),
+            ),
+          );
         }
       },
       { enableHighAccuracy: true, timeout: LOCATE_TIMEOUT_MS, maximumAge: 60_000 },
@@ -131,7 +144,7 @@ export function useLocate(mapRef: React.RefObject<MapViewHandle | null>) {
   const locate = React.useCallback(async () => {
     setPending(true);
     setError(null);
-    announce("Finding your location…");
+    announce(tr("workspace.locate.finding"));
     try {
       const pos = await locateDevice();
       usePlan.getState().setDraft({
@@ -141,11 +154,11 @@ export function useLocate(mapRef: React.RefObject<MapViewHandle | null>) {
         sourceText: null,
         source: "location",
         accuracyM: pos.accuracyM,
-        name: "My location",
+        name: tr("workspace.locate.name"),
       });
       const radius = Math.max(usePlan.getState().pinRadiusM, pos.accuracyM);
       mapRef.current?.fitBounds(pointBounds(pos.lon, pos.lat, Math.max(300, radius * 3)), { maxZoom: 17 });
-      announce(`Location found, within ${Math.round(pos.accuracyM)} metres. Save it to run a module on it.`);
+      announce(tr("workspace.locate.found", { metres: Math.round(pos.accuracyM) }));
     } catch (e) {
       const failure = e instanceof LocateError ? e : new LocateError(String(e), TYPE_INSTEAD);
       setError(failure);
@@ -181,13 +194,13 @@ export function draftBounds(draft: PlanDraft, pinRadiusM: number): BBoxList | nu
 export function draftProblem(draft: PlanDraft, pinRadiusM: number): string | null {
   if (draft.kind === "pin") {
     const at = draft.vertices[0];
-    return at ? pinCircleProblem(at[0], at[1], pinRadiusM) : "The pin has no position.";
+    return at ? pinCircleProblem(at[0], at[1], pinRadiusM) : tr("workspace.save.noPin");
   }
   // Drawn across ±180°, the vertices continue past it (see `continuousWith` in plan-map.ts).
   if (draft.vertices.some((v) => Math.abs(v[0]) > 180)) {
-    return "The shape crosses the ±180° meridian, which a saved dataset cannot: draw it in two parts, one on each side.";
+    return tr("workspace.save.antimeridian");
   }
-  return draftGeometry(draft) ? null : "The operation has no geometry.";
+  return draftGeometry(draft) ? null : tr("workspace.save.noGeometry");
 }
 
 export interface SaveOptions {
@@ -226,14 +239,14 @@ export function useSaveOperation() {
         update({ datasetId: info.id, featureIndices: null, analysisId: null, time: null, module: target });
         // The module's form is next (tablets start with the inspector closed).
         if (!options.checkAirspace && target !== null && target !== "measure") useUi.getState().setRightOpen(true);
-        announce(`Saved "${info.filename}" as a dataset.`);
+        announce(tr("workspace.save.saved", { name: info.filename }));
         if (options.checkAirspace) {
           if (info.status === "COMPLETED") {
             await runner.run("airspace", { altitude_agl_m: QUICK_CHECK_ALTITUDE_M }, { datasetId: info.id, featureIndices: null });
           } else if (info.status === "FAILED") {
-            announce("The operation could not be read as a dataset, so the airspace check did not run.");
+            announce(tr("workspace.save.unreadable"));
           } else {
-            announce("Run the airspace check once the dataset has been processed.");
+            announce(tr("workspace.save.runLater"));
           }
         }
         return info;
@@ -254,12 +267,12 @@ export function useSaveOperation() {
 export function saveErrorProps(error: unknown): { title: string; message: string; fix?: string } {
   if (DEMO_MODE) {
     return {
-      title: "Not available in the demo",
-      message: "The public demo is read-only, so a drawn operation cannot be saved here.",
-      fix: "Run AirBrief yourself to save operations and run modules on them.",
+      title: tr("workspace.save.demoTitle"),
+      message: tr("workspace.save.demoMessage"),
+      fix: tr("workspace.save.demoFix"),
     };
   }
-  if (error instanceof Error && !("status" in error)) return { title: "Cannot save yet", message: error.message };
+  if (error instanceof Error && !("status" in error)) return { title: tr("workspace.save.notYet"), message: error.message };
   const d = describeError(error as ApiError);
-  return { title: `Could not save: ${d.title}`, message: d.message, ...(d.fix ? { fix: d.fix } : {}) };
+  return { title: tr("workspace.save.failed", { title: d.title }), message: d.message, ...(d.fix ? { fix: d.fix } : {}) };
 }

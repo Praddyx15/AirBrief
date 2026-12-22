@@ -57,6 +57,8 @@ The API reads these from `.env` in the repository root (template: `.env.example`
 | `MAX_JSON_BODY_MB` | `10` | Size limit for every non-upload POST body |
 | `MAX_COORDINATES` | `5000000` | Total vertices per uploaded file |
 | `ALLOW_GLOBAL_LISTING` | *(empty)* | Whether `GET /api/files/` and `GET /api/analyses/` may list everything. Empty = yes, except when `APP_ENV=production`. When off, each browser lists only the ids it created (`?ids=`), so visitors never see each other's uploads or audits |
+| `ALLOW_PACK_BUILDS` | *(empty)* | Build data packs from the web app (Layers → Build a data pack): the API runs `python -m seed.datapack` from the repository, one build at a time, downloading into `DATAPACK_DIR`. Empty = on in development, off when `APP_ENV=production`; turn it on there only for a trusted team, since a build downloads hundreds of MB and fills the disk |
+| `OVERPASS_URL` | *(empty)* | An Overpass server those builds (and `seed.datapack` runs on this machine) ask before the public ones: https, or http on the same machine. A paid instance's key may be in the path; packs and build logs show only its host |
 | `API_DOCS` | *(empty)* | Serve `/docs` (Swagger UI) and `/redoc`. Empty = on in development, off when `APP_ENV=production`. These pages load scripts from `cdn.jsdelivr.net` (pinned versions, under a CSP that allows only those files); `/openapi.json` is always served |
 | `ALLOWED_HOSTS` | *(empty)* | Comma-separated host names the API answers to (`TrustedHostMiddleware`); any other `Host` header gets `400`. Empty = any host. Include `127.0.0.1` if a local health check calls the API by address; IPv6 literals in brackets (`[::1]`) |
 | `FLIGHTMD_API_URL` | *(empty)* | Optional default FlightMD API for the flight audit (users can override it in Settings). A base URL only: with a user name, password, `?query` or `#fragment` the API refuses to start. From its host only `{FLIGHTMD_API_URL}/report/{id}` is fetched (it may be plain http on a private address); `/api/meta/` shows only its scheme and host |
@@ -68,7 +70,7 @@ The frontend reads these at **build** time (put them in `frontend/.env.local` or
 | Variable | Default | Meaning |
 |---|---|---|
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | API URL as seen by the browser |
-| `NEXT_PUBLIC_BASEMAP` | `openfreemap` | `openfreemap` or `none` (offline) |
+| `NEXT_PUBLIC_BASEMAP` | `openfreemap` | `openfreemap`, `pmtiles` (the data packs' own basemap, served by the API) or `none` (offline) |
 | `NEXT_PUBLIC_DEMO` | *(unset)* | `1` = static demo mode (reads `${basePath}/demo/*.json`, no API) |
 | `NEXT_PUBLIC_BASE_PATH` | *(empty)* | Base path, e.g. `/AirBrief` for GitHub Pages |
 | `NEXT_OUTPUT` | *(unset)* | `export` = static export into `frontend/out/` |
@@ -361,6 +363,7 @@ python -m seed.datapack --bbox 85.1,27.5,85.6,27.9 --name kathmandu --iso3 NPL [
 
 - `--name` is required; `--iso3` (ISO 3166-1 alpha-3) picks the country's WorldPop 2020 1 km file. Without it the pack has no population layer and the command exits with status 1 after building the rest; ground risk there then needs another pack.
 - It downloads OurAirports (aerodromes, `scheduled_service`, runways), aerodrome boundaries and the other OSM layers through the Overpass API (with mirrors), Copernicus DEM tiles (GLO-90 with `--lite`) and the WorldPop window. Nothing needs a key. Aerodromes and boundaries are read over the bbox plus 0.3°.
+- `--skip population,water,…` leaves layers out; which layers each module uses, and their sizes, are in [`docs/data-guide.md`](docs/data-guide.md). When Overpass is busy a layer is asked for again in four parts; water and land cover fall back to the pack's offline map.
 - A larger bbox is refused: Overpass time limits and DEM size make it slow and fragile. Split the area into several packs; the API picks the pack that covers each analysis (`DEFAULT_DATAPACK` breaks ties).
 - The pack is hashed like the others. Publish its `content_sha256` if others compare briefs against it, and seal it after any edit (§3.8).
 - Check the result: Settings → **Data packs and limits** lists it as "Files match their hashes", and an airspace check near an airport shows bands that follow the runways. Where OSM has no boundary, the bands come from the runways (note `perimeter_from_runways`) or the reference point (warning `perimeter_approximated`).
@@ -420,7 +423,7 @@ Routes are query-param based (`/w/view?d=…`, `/w/report?d=…&a=…`), so ever
 
 GitHub Actions is free for public repositories. Releases: bump `version` in `pyproject.toml`, commit, then `git tag v0.1.0 && git push --tags`; the release job checks that the tag matches the version.
 
-**Supply chain.** Every action is pinned to a full commit SHA, with its version in a comment (`uses: actions/checkout@11d5960… # v4.4.0`), because a tag can be moved to other code. To update one, look up the new tag's commit (`git ls-remote https://github.com/actions/checkout refs/tags/v4.5.0`; for an annotated tag use the `^{}` line) and replace both; Dependabot's `github-actions` updates do this for you once the repository is on GitHub. The workflows install Node packages with `npm ci` (exactly `package-lock.json`, never a newer version). The optional `flightmd` extra is pinned to a FlightMD commit in `pyproject.toml`. Python packages are still lower bounds without hashes; for a server, consider a hashed lock file (`pip-compile --generate-hashes`).
+**Supply chain.** Every action is pinned to a full commit SHA, with its version in a comment (`uses: actions/checkout@11d5960… # v4.4.0`), because a tag can be moved to other code. To update one, look up the new tag's commit (`git ls-remote https://github.com/actions/checkout refs/tags/v4.5.0`; for an annotated tag use the `^{}` line) and replace both. The workflows install Node packages with `npm ci` (exactly `package-lock.json`, never a newer version). The optional `flightmd` extra is pinned to a FlightMD commit in `pyproject.toml`. Python packages are still lower bounds without hashes; for a server, consider a hashed lock file (`pip-compile --generate-hashes`).
 
 **Release provenance.** The `provenance` job (the only one with `id-token: write` and `attestations: write`) signs a SLSA build-provenance attestation for every file in the release through Sigstore. Anyone can check a downloaded file was built by this repository's workflow from the tagged commit:
 
@@ -485,6 +488,7 @@ Do this only when you decide to publish.
 | Setting | Production default | What it protects |
 |---|---|---|
 | `ALLOW_GLOBAL_LISTING` | off | Visitors only list the datasets and analyses their own browser created (`?ids=`), never other people's |
+| `ALLOW_PACK_BUILDS` | off | Visitors can't make the server download data packs |
 | `REQUIRE_OWNER_TOKEN` | on | Deleting or cancelling needs the item's owner token, which only the creator's browser holds. A shared link lets people *view*, not delete |
 | `UPLOAD_TTL_HOURS` | 72 (when not set) | Uploads, features and analyses are deleted automatically; `0` keeps them forever |
 | `CORS_ORIGINS` | must be set | Only your web origin may call the API from a browser |

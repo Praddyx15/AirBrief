@@ -12,6 +12,7 @@
 
 import * as React from "react";
 import { Info } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { IconButton } from "@/components/ui/icon-button";
 
@@ -69,6 +70,7 @@ export function parseAttributions(sources: readonly string[]): AttributionPart[]
 }
 
 function AttributionText({ groups }: { groups: readonly AttributionPart[][] }) {
+  const t = useTranslations("map.attribution");
   const all = [...groups, MAPLIBRE_CREDIT];
   return (
     <>
@@ -85,7 +87,7 @@ function AttributionText({ groups }: { groups: readonly AttributionPart[][] }) {
                 className="text-fg-muted underline decoration-fg-muted/50 underline-offset-2 hover:text-fg hover:decoration-fg"
               >
                 {part.text}
-                <span className="sr-only"> (opens in a new tab)</span>
+                <span className="sr-only"> {t("newTab")}</span>
               </a>
             ) : (
               <React.Fragment key={i}>{part.text}</React.Fragment>
@@ -110,6 +112,7 @@ export interface MapAttributionProps {
 }
 
 export function MapAttribution({ groups, collapsible, open, onOpenChange, maxWidth, className }: MapAttributionProps) {
+  const t = useTranslations("map.attribution");
   const textId = React.useId();
   const textClass = "rounded border border-border bg-surface/95 px-1.5 py-0.5 text-2xs text-fg-muted";
 
@@ -125,7 +128,7 @@ export function MapAttribution({ groups, collapsible, open, onOpenChange, maxWid
     <div data-map-overlay="attribution" className={cn("pointer-events-auto relative flex justify-end", className)}>
       <div className="rounded-full border border-border bg-surface/95">
         <IconButton
-          label="Map attribution"
+          label={t("label")}
           icon={<Info />}
           size="icon-sm"
           side="top"

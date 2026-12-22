@@ -1,3 +1,4 @@
+// covers: REQ-WEB-001
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousA11yViolations, openSample } from "./helpers";
 
@@ -76,7 +77,13 @@ test.describe("ground risk: SORA 2.5 operational volume", () => {
     await expect(assemblies.getByRole("row", { name: "Show Harvest fair on the map" })).toContainText("Your entry");
 
     const layers = page.getByRole("complementary", { name: "Layers and features" }).getByRole("region", { name: "Layers" });
-    for (const name of ["Contingency volume", "Ground risk buffer", "Adjacent area", "Population density", "Hotspots"]) {
+    // the best landing candidate on the synthetic pack: its grass field, nearly flat
+    const landing = page.getByRole("table", { name: "Landing candidates in the contingency volume, best first" });
+    const first = landing.getByRole("row", { name: "Show landing candidate 1 on the map" });
+    await expect(first).toContainText("84.5");
+    await expect(first).toContainText("landuse=grass");
+    await expect(first).toContainText("Nearly level (0.1°).");
+    for (const name of ["Contingency volume", "Ground risk buffer", "Adjacent area", "Population density", "Hotspots", "Landing candidates"]) {
       await expect(layers.getByRole("button", { name: `View ${name} as table` })).toBeVisible();
     }
     await layers.getByRole("button", { name: "View Population density as table" }).click();
@@ -147,6 +154,7 @@ test.describe("ground risk: SORA 2.5 operational volume", () => {
     await expect(page.getByRole("group", { name: "Ground risk summary" })).toBeVisible({ timeout: 90_000 });
     await expect(page.getByRole("group", { name: "Operational volume sizes" })).toHaveCount(0);
     await expect(page.getByRole("table", { name: "Highest-density cells in the footprint" })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Landing candidates in the contingency volume, best first" })).toHaveCount(0);
   });
 });
 

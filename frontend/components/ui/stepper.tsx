@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Check } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
 export interface StepperStep {
@@ -29,9 +30,10 @@ export interface StepperProps {
  * Step indicator for module flows (Area → Parameters → Run → Results). The current step has
  * aria-current="step"; completed steps show a check icon and the text "completed".
  */
-export function Stepper({ steps, current, onStepClick, label = "Progress", className }: StepperProps) {
+export function Stepper({ steps, current, onStepClick, label, className }: StepperProps) {
+  const t = useTranslations("ui.stepper");
   return (
-    <nav aria-label={label} className={cn("w-full", className)}>
+    <nav aria-label={label ?? t("label")} className={cn("w-full", className)}>
       <ol className="flex w-full items-center gap-1">
         {steps.map((step, index) => {
           const state = index < current ? "complete" : index === current ? "current" : "upcoming";
@@ -57,7 +59,7 @@ export function Stepper({ steps, current, onStepClick, label = "Progress", class
                   )}
                 >
                   {step.label}
-                  {state === "complete" ? <span className="sr-only"> (completed)</span> : null}
+                  {state === "complete" ? <span className="sr-only"> {t("completed")}</span> : null}
                 </span>
                 {step.description ? (
                   <span className="truncate text-2xs text-fg-muted">{step.description}</span>

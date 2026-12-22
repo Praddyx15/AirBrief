@@ -18,10 +18,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { FolderOpen, Home, MapPin, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pentagon, Route, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { isBatchAnalysis } from "@/lib/batch";
 import { MODULE_META, RESULT_FOCUS_LAYERS, moduleForKind, type ModuleId } from "@/lib/modules";
 import { DEMO_MODE, isApiError } from "@/lib/api";
-import { plural } from "@/lib/format";
+
 import {
   useAllAnalyses,
   useAnalyses,
@@ -87,6 +88,7 @@ function boundsContain(outer: BBoxList, inner: BBoxList): boolean {
 }
 
 export function Workspace() {
+  const t = useTranslations("workspace.workspace");
   const params = useWorkspaceParams();
   const { datasetId, featureIndices, analysisId, setFeature, setFeatures, update, hrefWith } = params;
   const breakpoint = useWorkspaceBreakpoint();
@@ -203,9 +205,11 @@ export function Workspace() {
     const before = prevFileStatus.current;
     prevFileStatus.current = { id: file.id, status: file.status };
     if (!before || before.id !== file.id || !isFileActive(before.status) || isFileActive(file.status)) return;
-    if (file.status === "COMPLETED") announce(`${file.filename} is ready: ${plural(file.feature_count, "feature")} measured.`);
-    else if (file.status === "FAILED") announce(`${file.filename} could not be processed: ${file.error?.message ?? "unknown error"}.`);
-  }, [file]);
+    if (file.status === "COMPLETED") announce(t("ready", { name: file.filename, count: file.feature_count }));
+    else if (file.status === "FAILED") {
+      announce(t("processFailed", { name: file.filename, message: file.error?.message ?? t("unknownError") }));
+    }
+  }, [file, t]);
 
   // Remember the analysis shown for its module, so the rail brings it back later; keep
   // watching it while it runs (also when it was opened from a link).
@@ -265,9 +269,9 @@ export function Workspace() {
       }
       if (reveal.size === 0) return;
       for (const id of reveal) setLayerHidden(id, false);
-      announce("Dataset features shown on the map.");
+      announce(t("featuresShown"));
     },
-    [features, setLayerHidden],
+    [features, setLayerHidden, t],
   );
 
   /** From a table / list: select and bring it into view. */
@@ -362,9 +366,9 @@ export function Workspace() {
       const datasetHidden = hiddenLayers.includes(DATASET_LAYER_ID);
       out.push({
         id: DATASET_LAYER_ID,
-        label: "Dataset features",
+        label: t("datasetFeatures"),
         hidden: datasetHidden,
-        detail: features ? plural(features.features.length, "feature") : undefined,
+        detail: features ? t("features", { count: features.features.length }) : undefined,
         hasTable: true,
       });
       // Several source layers (KML folders, GeoPackage tables…): one switch each, under the dataset.
@@ -377,7 +381,7 @@ export function Workspace() {
             id,
             label: layer.name,
             hidden: datasetHidden || hiddenLayers.includes(id),
-            detail: plural(features ? (counts.get(layer.name) ?? 0) : layer.feature_count, "feature"),
+            detail: t("features", { count: features ? (counts.get(layer.name) ?? 0) : layer.feature_count }),
             hasTable: false,
             parentId: DATASET_LAYER_ID,
             disabled: datasetHidden,
@@ -391,12 +395,12 @@ export function Workspace() {
         id: info.id,
         label: info.label,
         hidden: hiddenLayers.includes(info.id),
-        detail: fc ? plural(fc.features.length, "feature") : undefined,
+        detail: fc ? t("features", { count: fc.features.length }) : undefined,
         hasTable: Boolean(fc),
       });
     }
     return out;
-  }, [datasetId, datasetUnavailable, file, hiddenLayers, features, moduleLayerInfos, analysisLayers]);
+  }, [datasetId, datasetUnavailable, file, hiddenLayers, features, moduleLayerInfos, analysisLayers, t]);
 
   // Context layers switched on (plan mode), listed after the dataset and the results.
   const contextData = useContextData().data;
@@ -404,7 +408,7 @@ export function Workspace() {
 
   const layerTables = React.useMemo<LayerTableSource[]>(() => {
     const out: LayerTableSource[] = [];
-    if (features) out.push({ id: DATASET_LAYER_ID, label: "Dataset features", kind: "dataset", collection: features });
+    if (features) out.push({ id: DATASET_LAYER_ID, label: t("datasetFeatures"), kind: "dataset", collection: features });
     if (analysisLayers) {
       for (const [key, fc] of Object.entries(analysisLayers)) {
         const info = moduleLayerInfos.find((l) => l.resultLayer === key);
@@ -412,10 +416,17 @@ export function Workspace() {
       }
     }
     for (const d of contextData) {
-      if (d.collection) out.push({ id: contextLayerId(d.key), label: `${CONTEXT_LAYER_LABEL[d.key]} (context)`, kind: "result", collection: d.collection });
+      if (d.collection) {
+        out.push({
+          id: contextLayerId(d.key),
+          label: t("contextTable", { layer: CONTEXT_LAYER_LABEL[d.key] }),
+          kind: "result",
+          collection: d.collection,
+        });
+      }
     }
     return out;
-  }, [features, analysisLayers, moduleLayerInfos, contextData]);
+  }, [features, analysisLayers, moduleLayerInfos, contextData, t]);
 
   const viewTable = React.useCallback(
     (layerId: string) => {
@@ -530,7 +541,7 @@ export function Workspace() {
   const ActiveResults = activeModule.Results;
   const mobileResults =
     activeModule.kinds.length > 0 && !moduleAnalysis ? (
-      <EmptyState compact title="No results" description={`Open a ${activeModule.label.toLowerCase()} analysis link, or run one on a larger screen.`} />
+      <EmptyState compact title={t("noResults")} description={t("noResultsBody", { module: activeModule.label.toLowerCase() })} />
     ) : ActiveResults ? (
       <ActiveResults analysis={moduleAnalysis} datasetId={datasetId} file={file} />
     ) : null;
@@ -544,14 +555,14 @@ export function Workspace() {
         error={fileQ.error}
         {...(notFound
           ? {
-              title: "Dataset not found",
-              message: "This dataset no longer exists. It may have been deleted, or it expired.",
-              fix: "Go back to your datasets to open another one or upload the file again.",
+              title: t("notFound"),
+              message: t("notFoundMessage"),
+              fix: t("notFoundFix"),
             }
           : { onRetry: () => void fileQ.refetch(), retrying: fileQ.isFetching })}
         actions={
           <Button asChild size="sm" variant={notFound ? "secondary" : "ghost"}>
-            <Link href="/w">Back to datasets</Link>
+            <Link href="/w">{t("backToDatasets")}</Link>
           </Button>
         }
       />
@@ -559,11 +570,11 @@ export function Workspace() {
   } else if (file?.status === "FAILED") {
     overlay = (
       <ErrorState
-        error={file.error ?? "The file could not be processed."}
-        title={`${file.filename} could not be processed`}
+        error={file.error ?? t("fileFailed")}
+        title={t("fileFailedTitle", { name: file.filename })}
         actions={
           <Button asChild size="sm" variant="secondary">
-            <Link href="/w">Upload another file</Link>
+            <Link href="/w">{t("uploadAnother")}</Link>
           </Button>
         }
       />
@@ -576,27 +587,27 @@ export function Workspace() {
       <div className="rounded border border-border bg-surface">
         <EmptyState
           icon={<FolderOpen />}
-          title="Draw, pin or open a dataset"
-          description="Drop a pin, draw a line or an area, type or paste coordinates (New operation, top left), or upload a KML, KMZ, shapefile, GeoJSON or CSV. A flight audit works without a dataset."
+          title={t("startTitle")}
+          description={t("startBody")}
           action={
             <>
               <Button size="sm" onClick={() => startPlanTool("pin")}>
                 <MapPin aria-hidden />
-                Drop a pin
+                {t("dropPin")}
               </Button>
               {isMobile ? null : (
                 <Button size="sm" variant="secondary" onClick={() => startPlanTool("area")}>
                   <Pentagon aria-hidden />
-                  Draw an area
+                  {t("drawArea")}
                 </Button>
               )}
               <Button asChild size="sm" variant="secondary">
-                <Link href="/w">Open or upload a dataset</Link>
+                <Link href="/w">{t("openOrUpload")}</Link>
               </Button>
               <Button asChild size="sm" variant="secondary">
                 <Link href={hrefWith({ module: "flight-audit" })} replace scroll={false}>
                   <Route aria-hidden />
-                  Audit a flight log
+                  {t("auditFlight")}
                 </Link>
               </Button>
             </>
@@ -641,14 +652,14 @@ export function Workspace() {
   const title = datasetId ? null : (
     <h1 className="truncate text-sm font-semibold">
       {activeModule.label}
-      <span className="font-normal text-fg-muted"> · no dataset</span>
+      <span className="font-normal text-fg-muted"> {t("noDataset")}</span>
     </h1>
   );
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-bg">
       <a href="#map" className="skip-link">
-        Skip to map
+        {t("skipMap")}
       </a>
       <a
         href="#results"
@@ -658,7 +669,7 @@ export function Workspace() {
           else setDrawerOpen(true);
         }}
       >
-        Skip to results
+        {t("skipResults")}
       </a>
       <LiveRegion />
       <CommandPalette />
@@ -672,7 +683,7 @@ export function Workspace() {
           <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-surface px-2">
             {isMobile ? null : (
               <IconButton
-                label={leftOpen ? "Hide layers and features" : "Show layers and features"}
+                label={leftOpen ? t("hideLayers") : t("showLayers")}
                 icon={leftOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
                 size="icon-sm"
                 side="bottom"
@@ -682,7 +693,7 @@ export function Workspace() {
               />
             )}
             {isMobile ? (
-              <Button asChild size="icon-sm" variant="ghost" aria-label="All datasets">
+              <Button asChild size="icon-sm" variant="ghost" aria-label={t("allDatasets")}>
                 <Link href="/w">
                   <Home aria-hidden />
                 </Link>
@@ -703,7 +714,7 @@ export function Workspace() {
             {!isMobile ? (
               <IconButton
                 ref={inspectorToggleRef}
-                label={rightOpen ? "Hide inspector" : "Show inspector"}
+                label={rightOpen ? t("hideInspector") : t("showInspector")}
                 icon={rightOpen ? <PanelRightClose /> : <PanelRightOpen />}
                 size="icon-sm"
                 side="bottom"
@@ -718,7 +729,7 @@ export function Workspace() {
             {!isMobile ? (
               <aside
                 id="workspace-left"
-                aria-label="Layers and features"
+                aria-label={t("layersRegion")}
                 hidden={!leftOpen}
                 className="flex w-panel-left shrink-0 flex-col border-r border-border bg-surface"
               >
@@ -760,12 +771,12 @@ export function Workspace() {
                 <div className="flex items-start gap-2 border-b border-border px-3 py-2">
                   <div className="min-w-0 flex-1">
                     <h2 id="inspector-title" ref={inspectorTitleRef} tabIndex={-1} className="text-sm font-semibold outline-none">
-                      {activeModule.id === "measure" ? "Inspector" : activeModule.label}
+                      {activeModule.id === "measure" ? t("inspector") : activeModule.label}
                     </h2>
                     <p className="text-xs text-fg-muted">{activeModule.description}</p>
                   </div>
                   {isTablet ? (
-                    <IconButton label="Close inspector" icon={<X />} size="icon-sm" side="left" onClick={closeInspector} />
+                    <IconButton label={t("closeInspector")} icon={<X />} size="icon-sm" side="left" onClick={closeInspector} />
                   ) : null}
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto p-3 scrollbar-thin">{inspector}</div>

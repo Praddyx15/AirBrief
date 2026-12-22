@@ -1,15 +1,21 @@
 """Plan without a file: context layers for a map view, place search and geometry parsing.
 
 * ``GET /api/context/?bbox=&layers=&limit=`` — context layers (aerodromes, aerodrome zone rings,
-  pack zones, obstacles, water, pack coverage) of the data pack covering a map view of at most
+  pack zones, obstacles, power lines, water, pack coverage) of the data pack covering a map view of at most
   2° × 2°, at most 5,000 features and 100,000 vertices per layer, with an ETag per pack version
   and request.
 * ``GET /api/places/?q=&limit=`` — coordinates typed in ``q`` first, then the aerodromes of every
   installed pack that match it (ident, IATA code, name, municipality).
 * ``POST /api/geometry/parse/`` — pasted GeoJSON, WKT or typed coordinates → one WGS84 geometry
   plus notes on how it was read.
+* ``GET /api/basemap-assets/fonts/{fontstack}/{range}.pbf`` and ``.../sprites/v4/{name}`` — the
+  fonts and sprites of the offline map's place names, fetched beside the packs by ``seed.datapack``.
+* ``GET /api/datapacks/{name}/basemap/`` — the pack's offline basemap (a PMTiles archive) by HTTP
+  ``Range`` requests: the web map's ``pmtiles`` reader asks for the header, the directories and
+  each tile (206 Partial Content). The ETag is the layer's SHA-256 from the manifest, strong, so
+  the reader notices a rebuilt pack; a request with the current ETag in ``If-None-Match`` gets 304.
 
-All three are read-only: nothing is stored and nothing is sent anywhere. A defined operation is
+All four are read-only: nothing is stored and nothing is sent anywhere. A defined operation is
 saved by uploading it as a GeoJSON dataset (``POST /api/files/``), like any other file.
 """
 
@@ -18,16 +24,18 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from typing import Literal
 
 import shapely
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 from shapely.geometry import shape
 
 from airbrief_core import __version__
 from airbrief_core.data.context import CONTEXT_FEATURE_LIMIT, CONTEXT_LAYERS, SEARCH_LIMIT_MAX, check_context_bbox
 from airbrief_core.data.datapack import MANIFEST_NAME, DataPack, DataPackRegistry
+from airbrief_core.data.sources import LABEL_ASSETS_DIR, LABEL_FONTS
 from airbrief_core.errors import AnalysisError
 from airbrief_core.geo.parse import detect_text_format, format_lat_lon, parse_coordinates, parse_geometry_text
 from airbrief_core.models.common import BBox
@@ -41,6 +49,9 @@ router = APIRouter(tags=["context"])
 
 CONTEXT_MAX_AGE_S = 300
 """Browsers may reuse a context response this long; the ETag revalidates it afterwards."""
+
+BASEMAP_MAX_AGE_S = 3600
+"""Browsers may reuse basemap ranges this long; a pack is rebuilt rarely, the ETag tells when."""
 
 
 def _parse_bbox(text: str) -> BBox:
@@ -121,13 +132,15 @@ def get_context(
         None, max_length=200, description=f"Comma-separated subset of {', '.join(CONTEXT_LAYERS)} (default: all)"
     ),
     limit: int = Query(CONTEXT_FEATURE_LIMIT, ge=1, le=CONTEXT_FEATURE_LIMIT, description="Most features per layer"),
-    profile: Literal["dgca_2021", "conservative_illustrative"] = Query(
-        "dgca_2021", description="Airspace rule set of the aerodrome rings (the airspace check's zone_profile)"
+    profile: Literal["dgca_2021", "conservative_illustrative", "eu_open", "faa_part107", "nz_part101", "au_part101", "uk_caa", "br_decea"] | None = Query(
+        None,
+        description="Airspace rule set of the aerodrome rings (the airspace check's zone_profile); "
+        "default: the covering pack's rule_profile, else dgca_2021",
     ),
     ctx: AppContext = Depends(get_ctx),
 ) -> Response:
     """Aerodromes, aerodrome zone rings (of the rule set ``profile``), the pack's zones, obstacles
-    (tallest first when cut), water and the pack's coverage box. Features whose geometry touches
+    (tallest first when cut), power lines (highest voltage first), water and the pack's coverage box. Features whose geometry touches
     the view are returned whole. With no pack covering the view, ``datapack`` is null and every
     layer is empty."""
     view = _parse_bbox(bbox)
@@ -144,11 +157,12 @@ def get_context(
         )
         return JSONResponse(empty.model_dump(), headers={"Cache-Control": f"public, max-age={CONTEXT_MAX_AGE_S}"})
 
-    tag = _etag(pack, view, names, limit, profile)
+    rings_profile = profile or pack.rule_profile or "dgca_2021"
+    tag = _etag(pack, view, names, limit, rings_profile)
     headers = {"ETag": tag, "Cache-Control": f"public, max-age={CONTEXT_MAX_AGE_S}"}
     if tag in {t.strip() for t in request.headers.get("if-none-match", "").split(",")}:
         return Response(status_code=304, headers=headers)
-    result = pack.context(view, names, limit, profile)
+    result = pack.context(view, names, limit, rings_profile)
     body = ContextResponse(
         datapack=pack.name,
         synthetic=pack.synthetic,
@@ -160,6 +174,98 @@ def get_context(
         attribution=pack.attribution,
     )
     return JSONResponse(body.model_dump(), headers=headers)
+
+
+@route(
+    router,
+    "GET",
+    "/api/datapacks/{name}/basemap/",
+    response_class=FileResponse,
+    responses={
+        200: {"content": {"application/vnd.pmtiles": {}}, "description": "The whole archive (without Range)"},
+        206: {"description": "The requested bytes"},
+        404: {"model": ErrorResponse, "description": "not_found (no such pack, or a pack without a basemap)"},
+        503: {"model": ErrorResponse, "description": "datapack_integrity"},
+    },
+    summary="A data pack's offline basemap (PMTiles)",
+)
+def get_basemap(
+    request: Request,
+    name: str = Path(..., max_length=64),
+    ctx: AppContext = Depends(get_ctx),
+) -> Response:
+    """The pack's ``basemap`` layer, served with HTTP ``Range`` requests (one range per request)."""
+    pack = ctx.registry.get(name)
+    path = pack.path("basemap") if pack is not None else None
+    # served byte for byte, so never a link out of the pack's folder
+    if pack is None or path is None or not path.resolve().is_relative_to(pack.root.resolve()):
+        raise ApiError("not_found", f"Data pack '{name}' has no offline basemap.", details={"pack": name})
+    pack.ensure_usable()
+    headers = {"Cache-Control": f"public, max-age={BASEMAP_MAX_AGE_S}"}
+    sha256 = pack.manifest.layers["basemap"].sha256
+    if sha256 is not None:
+        headers["ETag"] = f'"{sha256}"'
+        if headers["ETag"] in {t.strip() for t in request.headers.get("if-none-match", "").split(",")}:
+            return Response(status_code=304, headers=headers)
+    return FileResponse(path, media_type="application/vnd.pmtiles", headers=headers)
+
+
+LABEL_ASSETS_MAX_AGE_S = 7 * 24 * 3600
+_GLYPHS = re.compile(r"\d{1,5}-\d{1,5}\.pbf")
+_SPRITE = re.compile(r"(light|dark)(@2x)?\.(json|png)")
+
+
+def label_assets_ready(ctx: AppContext) -> bool:
+    return (ctx.settings.datapack_dir / LABEL_ASSETS_DIR / "complete").is_file()
+
+
+def _label_asset(ctx: AppContext, rel: str, media_type: str) -> Response:
+    root = (ctx.settings.datapack_dir / LABEL_ASSETS_DIR).resolve()
+    path = (root / rel).resolve()
+    if not label_assets_ready(ctx) or not path.is_relative_to(root) or not path.is_file():
+        raise ApiError("not_found", "The offline map has no such place-name file.", details={"file": rel})
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": f"public, max-age={LABEL_ASSETS_MAX_AGE_S}"})
+
+
+@route(
+    router,
+    "GET",
+    "/api/basemap-assets/fonts/{fontstack}/{glyphs}",
+    response_class=FileResponse,
+    responses={
+        200: {"content": {"application/x-protobuf": {}}, "description": "A glyph range"},
+        404: {"model": ErrorResponse, "description": "not_found (no such font or range, or no place-name files installed)"},
+    },
+    summary="A glyph range for the offline map's place names",
+)
+def get_label_glyphs(
+    fontstack: str = Path(..., max_length=64),
+    glyphs: str = Path(..., max_length=16, description="e.g. 0-255.pbf"),
+    ctx: AppContext = Depends(get_ctx),
+) -> Response:
+    if fontstack not in LABEL_FONTS or not _GLYPHS.fullmatch(glyphs):
+        raise ApiError("not_found", "The offline map has no such place-name file.", details={"file": f"{fontstack}/{glyphs}"})
+    return _label_asset(ctx, f"fonts/{fontstack}/{glyphs}", "application/x-protobuf")
+
+
+@route(
+    router,
+    "GET",
+    "/api/basemap-assets/sprites/v4/{sprite}",
+    response_class=FileResponse,
+    responses={
+        200: {"content": {"application/json": {}, "image/png": {}}, "description": "A sprite sheet or its index"},
+        404: {"model": ErrorResponse, "description": "not_found"},
+    },
+    summary="The offline map's icon sprite",
+)
+def get_label_sprite(
+    sprite: str = Path(..., max_length=16, description="light or dark, @2x for high density, .json or .png"),
+    ctx: AppContext = Depends(get_ctx),
+) -> Response:
+    if not _SPRITE.fullmatch(sprite):
+        raise ApiError("not_found", "The offline map has no such place-name file.", details={"file": sprite})
+    return _label_asset(ctx, f"sprites/v4/{sprite}", "application/json" if sprite.endswith(".json") else "image/png")
 
 
 def _coordinate_detail(codes: set[str]) -> str:

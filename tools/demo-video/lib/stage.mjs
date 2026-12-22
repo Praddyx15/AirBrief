@@ -262,16 +262,20 @@ export class Stage {
    * Wait for a real page state. With `speedUp` (default) the wait plays `factor` (default
    * `fastFactor`) times faster in the video, with a "Sped up" badge once it lasts more than half
    * a second. Use a larger factor for waits known to be long (e.g. 8 for a show validation).
+   * `fit` (seconds): a wait of unknown length (a download) plays in at most that long, however long
+   * it took; the badge then says only "Sped up". Returns the real wait in seconds.
    * `target` is a locator (wait until visible) or an async check, polled until it returns true.
    */
-  async waitFor(target, { timeout = 180_000, speedUp = true, factor = this.config.fastFactor } = {}) {
+  async waitFor(target, { timeout = 180_000, speedUp = true, factor = this.config.fastFactor, fit = null } = {}) {
     const segment = { start: Date.now() / 1000, end: null, factor };
     if (speedUp) this.segments.push(segment);
+    // 2 frames a real second are plenty for a wait that plays at 15× or more
+    if (fit && this.recorder) this.recorder.minGap = 0.5;
     let badgeShown = false;
     const badgeTimer = speedUp
       ? setTimeout(() => {
           badgeShown = true;
-          this.call("badge", `Sped up ${factor}×`).catch(() => {});
+          this.call("badge", fit ? "Sped up" : `Sped up ${factor}×`).catch(() => {});
         }, 500)
       : null;
     try {
@@ -287,8 +291,11 @@ export class Stage {
     } finally {
       if (badgeTimer) clearTimeout(badgeTimer);
       segment.end = Date.now() / 1000;
+      if (fit) segment.factor = Math.max(factor, (segment.end - segment.start) / fit);
+      if (this.recorder) this.recorder.minGap = 0;
       if (badgeShown) await this.call("badge", null).catch(() => {});
     }
+    return segment.end - segment.start;
   }
 
   async spotlight(locator, label) {

@@ -19,7 +19,10 @@ __all__ = ["parse_position_track"]
 
 
 def parse_position_track(track: AuditTrackInput) -> FlightTrack:
-    """``[lon, lat, alt]`` per fix; fewer than two fixes is ``AnalysisError("track_invalid")``."""
+    """``[lon, lat, alt]`` per fix; fewer than two fixes is ``AnalysisError("track_invalid")``.
+
+    @relation(LLR-AUD-005, scope=function)
+    """
     if len(track.coordinates) < 2:
         raise AnalysisError(
             "track_invalid",

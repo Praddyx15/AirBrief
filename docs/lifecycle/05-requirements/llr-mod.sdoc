@@ -1,0 +1,51 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: models and rule profiles
+UID: AB-LLR-MOD
+VERSION: Issue 1
+DATE: 2026-11-23
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of the behaviour held in `airbrief_core/models/` (rule profile selection in `presets.py`, the parameter checks in `analyses.py`), written from the code as built on 2026-11-23. The other model classes are data definitions whose field bounds are checked through the analysis and API tests (REQ-SEC-004). Design: `docs/lifecycle/06-design/lld-mod.md`. The rule numbers themselves are sourced in `docs/rules/`; checking the SORA table values against the published text is still open (gap analysis task 9).
+<<<
+
+[REQUIREMENT]
+UID: LLR-MOD-001
+STATUS: Active
+STATEMENT: >>>
+`profile_rules(profile, custom)` returns the run's own `zone_rules` when given (profile `custom`), else the named rule set of `ZONE_RULE_PROFILES`; `country_profile(iso3)` returns the rule set a new pack in that country defaults to, or None.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-001
+
+[REQUIREMENT]
+UID: LLR-MOD-002
+STATUS: Active
+STATEMENT: >>>
+`airspace_disclaimer(jurisdiction)` returns the airspace disclaimer naming the official map of that jurisdiction, so every airspace result carries a disclaimer.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-008
+
+[REQUIREMENT]
+UID: LLR-MOD-003
+STATUS: Active
+STATEMENT: >>>
+An analysis parameter model refuses a take-off point that is not a finite `[lon, lat]` in WGS84 range, and a height above ground or take-off beyond `MAX_HEIGHT_ABOVE_GROUND_M` (1,500 m), with `invalid_params`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-004

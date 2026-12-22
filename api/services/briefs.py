@@ -222,6 +222,7 @@ def _zones_ed318(items: list[EvidenceItem], *, name: str, notice: str, watermark
     return doc
 
 
+# @relation(LLR-API-023, scope=function)
 def build_bundle(ctx: AppContext, session: Session, request: BriefRequest) -> Bundle:
     """Build the zip bundle (see the module docstring)."""
     brief, sources = create_brief(ctx, session, request)

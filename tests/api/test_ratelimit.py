@@ -18,6 +18,7 @@ class _Clock:
         return self.now
 
 
+# covers: LLR-API-009
 def test_sliding_window() -> None:
     clock = _Clock()
     limiter = RateLimiter(2, window_s=3600, clock=clock)
@@ -36,12 +37,14 @@ def test_sliding_window() -> None:
     assert limiter.hit("1.2.3.4")[0] is False
 
 
+# covers: LLR-API-009
 def test_zero_means_unlimited() -> None:
     limiter = RateLimiter(0)
     assert limiter.enabled is False
     assert all(limiter.hit("x")[0] for _ in range(1000))
 
 
+# covers: LLR-API-009
 def test_post_endpoints_are_limited(make_client: Callable[..., TestClient]) -> None:
     client = make_client(rate_limit_per_hour=2)
     for _ in range(2):
@@ -67,6 +70,7 @@ def test_client_ip_is_the_peer_by_default() -> None:
     assert client_ip(_scope("10.0.0.1", "1.2.3.4")) == "10.0.0.1"  # header ignored without hops
 
 
+# covers: LLR-API-012
 def test_client_ip_trusts_only_entries_the_proxies_appended() -> None:
     # The client forged "6.6.6.6"; the proxy appended the real address on the right.
     assert client_ip(_scope("10.0.0.1", "6.6.6.6, 1.2.3.4"), 1) == "1.2.3.4"
@@ -88,6 +92,7 @@ def test_a_port_on_the_forwarded_address_is_dropped() -> None:
 _VIEW = {"bbox": "77.4,12.8,77.8,13.2", "layers": "aerodromes"}
 
 
+# covers: LLR-API-009
 def test_context_and_places_reads_are_limited_when_configured(make_client: Callable[..., TestClient]) -> None:
     client = make_client(context_rate_limit_per_hour=2)
     assert client.get("/api/context/", params=_VIEW).status_code == 200
@@ -123,6 +128,7 @@ def test_context_limit_defaults_off_in_development_and_on_in_production() -> Non
     assert Settings(_env_file=None, context_rate_limit_per_hour="").context_rate_limit == 0  # type: ignore[arg-type]
 
 
+# covers: LLR-API-009
 def test_other_reads_have_their_own_budget(make_client: Callable[..., TestClient]) -> None:
     client = make_client(read_rate_limit_per_hour=2, context_rate_limit_per_hour=0)
     assert client.get("/api/samples/").status_code == 200
@@ -145,6 +151,7 @@ def test_read_limit_defaults_off_in_development_and_on_in_production() -> None:
     assert Settings(_env_file=None, read_rate_limit_per_hour=0, **production).read_rate_limit == 0  # type: ignore[arg-type]
 
 
+# covers: LLR-API-009
 def test_rate_key_groups_ipv6_by_64_and_unwraps_mapped_ipv4() -> None:
     assert rate_key("2a00:1450:4001:80b::1") == "2a00:1450:4001:80b::/64"
     assert rate_key("2a00:1450:4001:80b:ffff:ffff:ffff:ffff") == "2a00:1450:4001:80b::/64"
@@ -169,6 +176,7 @@ def test_addresses_in_one_ipv6_64_share_a_budget(make_client: Callable[..., Test
     assert post("::ffff:8.8.8.8") == 429
 
 
+# covers: LLR-API-009
 def test_key_table_evicts_least_recently_used_keys_even_when_fresh() -> None:
     clock = _Clock()
     limiter = RateLimiter(1, window_s=3600, clock=clock, max_keys=2)

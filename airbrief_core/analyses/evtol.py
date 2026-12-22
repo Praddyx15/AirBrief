@@ -263,6 +263,7 @@ def _obstacle_load(
     return load, count
 
 
+# @relation(LLR-EVT-003, scope=function)
 def _siting_airspace_score(state: ZoneState) -> float:
     if state.zone == "green":
         return 1.0
@@ -271,6 +272,7 @@ def _siting_airspace_score(state: ZoneState) -> float:
     return 0.0
 
 
+# @relation(LLR-EVT-002, scope=function)
 def _demand_people(
     cells: list[str], res: int, radius_m: float, pop: RasterSampler, ctx: AnalysisContext
 ) -> np.ndarray:
@@ -337,6 +339,7 @@ def _siting_notes(
     return notes
 
 
+# @relation(LLR-EVT-001, LLR-EVT-002, LLR-EVT-004, LLR-EVT-005, LLR-EVT-015, scope=function)
 def run_siting(params: EvtolSitingParams, ctx: AnalysisContext) -> EvtolSitingResult:
     """Score H3 cells over an area for vertiport suitability and pick separated top candidates."""
     pack = ctx.require("population", "dem")
@@ -544,11 +547,13 @@ def run_siting(params: EvtolSitingParams, ctx: AnalysisContext) -> EvtolSitingRe
     ]
 
     if not exclude_band:
-        band_text = ", as is a band the published rule does not define (it may be red: such sites are marked 'verify on Digital Sky')"
+        # only DGCA's 0–5 km band is left undefined; EU and FAA rules have none
+        band_text = (", as is a band the published rule does not define (it may be red: such sites are marked "
+                     "'verify on Digital Sky')") if has_unverified_band(rules) else ""
     elif has_unverified_band(rules):
         band_text = "; a band the published rule does not define (it may be red) is excluded like a red zone"
     else:
-        band_text = " (these rules have no band to verify on Digital Sky, so excluding one changes nothing)"
+        band_text = " (these rules leave no band undefined, so excluding one changes nothing)"
     criteria = {
         "demand": (
             f"People within {params.demand_radius_km:g} km (H3 grid disk), normalised by the "
@@ -611,6 +616,7 @@ def run_siting(params: EvtolSitingParams, ctx: AnalysisContext) -> EvtolSitingRe
     )
 
 
+# @relation(LLR-EVT-006, scope=function)
 def noise_half_width_m(level_db_at_ref: float, ref_distance_m: float, threshold_db: float, height_m: float) -> float:
     """Ground half-width (m) within which the level reaches ``threshold_db``.
 
@@ -624,12 +630,14 @@ def noise_half_width_m(level_db_at_ref: float, ref_distance_m: float, threshold_
     return math.sqrt(r_t * r_t - h * h)
 
 
+# @relation(LLR-EVT-006, scope=function)
 def noise_level_db(level_db_at_ref: float, ref_distance_m: float, slant_m: np.ndarray | float) -> np.ndarray:
     """Spherical-spreading level ``L_ref − 20·log10(r / r_ref)`` at slant range(s) ``r``."""
     r = np.maximum(np.asarray(slant_m, dtype=np.float64), 1e-3)
     return float(level_db_at_ref) - 20.0 * np.log10(r / float(ref_distance_m))
 
 
+# @relation(LLR-EVT-008, scope=function)
 def _corridor_airspace_penalty(state: ZoneState) -> float:
     if state.zone == "red":
         return AIRSPACE_PENALTY_RED
@@ -762,6 +770,7 @@ def _simplify_route(
     return route
 
 
+# @relation(LLR-EVT-007, LLR-EVT-008, LLR-EVT-009, LLR-EVT-010, LLR-EVT-011, LLR-EVT-012, LLR-EVT-013, LLR-EVT-015, scope=function)
 def run_corridor(params: EvtolCorridorParams, ctx: AnalysisContext) -> EvtolCorridorResult:
     """Route a least-cost eVTOL corridor between two points over an H3 cost graph."""
     pack = ctx.require("population")
@@ -788,7 +797,7 @@ def run_corridor(params: EvtolCorridorParams, ctx: AnalysisContext) -> EvtolCorr
         if params.cruise_reference == "amsl" and params.cruise_altitude_amsl_m is not None
         else None
     )
-    takeoff = takeoff_point(None, origin, dem, params.origin_elevation_m, source="origin")
+    takeoff = takeoff_point(None, origin, dem, params.origin_elevation_m, source="origin", geoid=pack.geoid())
 
     ctx.step("Preparing study area", 0.03)
     study = _study_area(params, issues)
@@ -1005,7 +1014,7 @@ def run_corridor(params: EvtolCorridorParams, ctx: AnalysisContext) -> EvtolCorr
     if params.unverified_band == "exclude" and not has_unverified_band(rules):
         issues.append(Issue(
             code="unverified_band_not_applicable",
-            message="These rules have no band to verify on Digital Sky, so excluding such bands changed nothing.",
+            message="These rules leave no band undefined, so excluding such bands changed nothing.",
             severity=Severity.INFO,
         ))
     elif params.unverified_band == "exclude" and (excluded or unverified):
@@ -1201,6 +1210,7 @@ class _CorridorHeights:
         self.assessed = assessed
 
 
+# @relation(LLR-EVT-012, LLR-EVT-014, scope=function)
 def _corridor_heights(
     params: EvtolCorridorParams,
     profile: list[ProfilePoint],
@@ -1224,7 +1234,7 @@ def _corridor_heights(
     if amsl_level is None:
         return _CorridorHeights(agl_min, agl_max, below, above, True)
     ground = np.array([np.nan if p.terrain_m is None else p.terrain_m for p in profile] or [np.nan], dtype=np.float64)
-    notes = height_issues("amsl", ground, takeoff.elevation_m)
+    notes = height_issues("amsl", ground, takeoff.elevation_m, takeoff.geoid_height_m)
     if not has_dem:
         # Without a DEM the corridor has no profile at all: no flat-ground heights are derived
         # (the general note would say the ground was taken as flat at a typed origin elevation).

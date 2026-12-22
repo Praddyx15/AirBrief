@@ -1,0 +1,87 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: web application helpers
+UID: AB-LLR-WEB
+VERSION: Issue 1
+DATE: 2026-11-23
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of the web application's helper library (`frontend/lib/`: coords, csv, format, plan, url-state, urls), written from the code and its Vitest tests on 2026-11-23. The pages and components (`frontend/app`, `frontend/components`) are verified at HLR level by the Playwright and axe suites (`frontend/e2e`, run in CI, not in this phase). Design: `docs/lifecycle/06-design/lld-web.md`.
+<<<
+
+[REQUIREMENT]
+UID: LLR-WEB-001
+STATUS: Active
+STATEMENT: >>>
+`parseCoordinateText` reads typed coordinates as the API does and refuses more points than the API accepts; `swapCoordinateText` swaps the two values of every point, keeping the separators, and leaves a point it cannot split as typed.
+<<<
+VERIFICATION: Test
+ALLOCATION: web
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-005
+
+[REQUIREMENT]
+UID: LLR-WEB-002
+STATUS: Active
+STATEMENT: >>>
+`csvCell` quotes commas, quotes and line breaks, writes a missing value as an empty cell and prefixes text that would start a spreadsheet formula; `measurementsToCsv` writes a header and one CRLF-separated row per feature in SI units.
+<<<
+VERIFICATION: Test
+ALLOCATION: web
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-WEB-001
+
+[REQUIREMENT]
+UID: LLR-WEB-003
+STATUS: Active
+STATEMENT: >>>
+The number formatters pick their decimals from the magnitude, write a real minus sign, and show a dash for a missing or non-finite value instead of a number.
+<<<
+VERIFICATION: Test
+ALLOCATION: web
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-WEB-001
+
+[REQUIREMENT]
+UID: LLR-WEB-004
+STATUS: Active
+STATEMENT: >>>
+`circleRing` draws a closed 64-gon on the WGS84 radii of curvature, `pinCircleProblem` says why a circle cannot be saved (radius, poles, the ±180° meridian), and `sphereDistanceM`, `pathLengthM` and `ringAreaM2` measure great-circle distances, lengths and areas for the drawing tools.
+<<<
+VERIFICATION: Test
+ALLOCATION: web
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-WEB-001
+
+[REQUIREMENT]
+UID: LLR-WEB-005
+STATUS: Active
+STATEMENT: >>>
+`parseWorkspaceParams` reads the workspace from the page address, keeping whole non-negative feature indices once each and dropping blank ids, unknown modules and unreadable times.
+<<<
+VERIFICATION: Test
+ALLOCATION: web
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-WEB-001
+
+[REQUIREMENT]
+UID: LLR-WEB-006
+STATUS: Active
+STATEMENT: >>>
+`validateFlightmdUrl` accepts an empty field or a plain http(s) base URL and says what is wrong with anything else; `safeHttpUrl` and `flightmdReportUrl` never return a script, data or credentialed link.
+<<<
+VERIFICATION: Test
+ALLOCATION: web
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-003

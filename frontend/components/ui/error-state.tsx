@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { OctagonAlert, RotateCw } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { describeError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
@@ -40,15 +41,16 @@ export function ErrorState({
   message,
   fix,
   onRetry,
-  retryLabel = "Retry",
+  retryLabel,
   forceRetry = true,
   retrying = false,
   actions,
   className,
   compact = false,
 }: ErrorStateProps) {
+  const t = useTranslations("ui.errorState");
   const described = error !== undefined ? describeError(error) : null;
-  const finalTitle = title ?? described?.title ?? "Something went wrong";
+  const finalTitle = title ?? described?.title ?? t("title");
   const finalMessage = message ?? described?.message;
   const finalFix = fix ?? described?.fix;
   const showRetry = Boolean(onRetry) && (forceRetry || (described?.retryable ?? true));
@@ -68,7 +70,7 @@ export function ErrorState({
         {finalMessage ? <div className="break-words text-fg">{finalMessage}</div> : null}
         {finalFix ? (
           <div className="text-fg-muted">
-            <span className="font-medium text-fg">How to fix: </span>
+            <span className="font-medium text-fg">{t("howToFix")} </span>
             {finalFix}
           </div>
         ) : null}
@@ -77,7 +79,7 @@ export function ErrorState({
             {showRetry ? (
               <Button size="sm" variant="secondary" onClick={onRetry} disabled={retrying} aria-busy={retrying}>
                 <RotateCw className={cn(retrying && "animate-spin motion-reduce:animate-none")} aria-hidden />
-                {retryLabel}
+                {retryLabel ?? t("retry")}
               </Button>
             ) : null}
             {actions}

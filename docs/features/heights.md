@@ -7,8 +7,9 @@ to the ground than planned (120 m above a take-off at 900 m over ground at 990 m
 over a valley it climbs above the free-flight ceiling. A flat-ground survey estimate hides that its
 GSD and overlap change with the terrain.
 
-This feature reads the planned height in one of three **height references** — **AGL**, **above
-take-off** or **AMSL** — in the airspace check, the survey estimator and the eVTOL corridor, and
+This feature reads the planned height in one of four **height references** — **AGL**, **above
+take-off**, **AMSL** or **above the WGS84 ellipsoid** (a GNSS height; airspace and survey) — in
+the airspace check, the survey estimator and the eVTOL corridor, and
 reports the height above the ground *along the flight* as evidence: the AGL range, the stretches
 below a minimum height and above the ceiling, the GSD range and the worst-case overlap over the
 relief. It also upgrades the survey estimator with corridor mapping, a battery reserve, transit
@@ -23,7 +24,8 @@ exactly the numbers it returned before (regression snapshots in the tests).
 
 ## Where to find it
 
-- **Airspace** panel → *Planned height* → **Height reference** (AGL / Above take-off / AMSL), the
+- **Airspace** panel → *Planned height* → **Height reference** (AGL / Above take-off / AMSL /
+  Ellipsoid (GNSS)), the
   take-off point (typed or **Pick take-off on map**), the take-off ground elevation and the
   **Minimum height above ground** (these three for Above take-off and AMSL only).
 - **Survey** panel → *Job* (**Mapping / Spraying**, **Area / Corridor**), *Camera* (RGB, thermal,
@@ -39,9 +41,9 @@ exactly the numbers it returned before (regression snapshots in the tests).
 
 | Parameter (API) | Modules | Default | Meaning |
 |---|---|---|---|
-| `height_reference` | airspace, survey | `"agl"` | how `altitude_agl_m` is read: `agl`, `takeoff` or `amsl` |
+| `height_reference` | airspace, survey | `"agl"` | how `altitude_agl_m` is read: `agl`, `takeoff`, `amsl` or `ellipsoid` |
 | `cruise_reference` | evtol_corridor | `"agl"` | `agl` (the level clears the highest ground by the cruise height) or `amsl` |
-| `altitude_agl_m` | airspace, survey | 120 / 100 m | the planned value in its reference (≤ 1,500 m above ground or take-off; an AMSL level may reach 9,000 m) |
+| `altitude_agl_m` | airspace, survey | 120 / 100 m | the planned value in its reference (≤ 1,500 m above ground or take-off; an AMSL or ellipsoidal level may reach 9,000 m) |
 | `cruise_altitude_amsl_m` | evtol_corridor | — | the fixed level, required with `cruise_reference: "amsl"` |
 | `takeoff` | airspace, survey | none | `[lon, lat]`; empty: the first vertex of a route, the centroid of an area (a point on its surface when the centroid falls outside), the point itself; the corridor origin for eVTOL |
 | `takeoff_elevation_m` / `origin_elevation_m` | airspace, survey / corridor | none | the take-off ground elevation (m AMSL); empty: the DEM at the take-off point (bilinear) |
@@ -60,6 +62,12 @@ below the aircraft and `T` the ground elevation at the take-off point
 | `agl` | follows the terrain: `AMSL(x) = z(x) + h` | `AGL(x) = h` |
 | `takeoff` | `L = T + h` | `AGL(x) = L − z(x)` |
 | `amsl` | `L = h` | `AGL(x) = h − z(x)` |
+| `ellipsoid` | `L = h − N` | `AGL(x) = L − z(x)` |
+
+`N` is the geoid height at the take-off point, from the data pack's `geoid` grid (EGM2008,
+[`offline.md`](offline.md)): the height of the geoid above the WGS84 ellipsoid, so a GNSS height
+`h` is `h − N` above mean sea level. One `N` serves the whole flight: EGM2008 changes by about
+0.05 m per km around Bengaluru (more over high mountains), which the result neglects.
 
 - **Stretches** (`below_min_agl`, `above_ceiling`): runs of consecutive profile samples where the
   height is below the minimum (or above the ceiling). With the signed excess `e` (positive inside
@@ -101,10 +109,12 @@ below the aircraft and `T` the ground elevation at the take-off point
   `terrain_gaps`, `takeoff_elevation_unknown`. An AMSL survey without any ground reference stops
   with `heights_not_assessed` (the layout height would be unknown).
 - **Vertical datum.** AMSL heights are compared with the DEM's heights above the geoid (EGM2008 for
-  Copernicus). A GNSS altitude above the WGS84 ellipsoid differs by the local geoid undulation and
-  a barometric altitude depends on the pressure setting: every AMSL plan carries the note
-  `vertical_reference_approximated`. No geoid grid is shipped (an optional EGM96 seed is future
-  work).
+  Copernicus). With a `geoid` grid in the pack, a GNSS height is planned as `ellipsoid` and turned
+  into AMSL (the info note `geoid_applied` gives `N`, and `takeoff.geoid_height_m` carries it).
+  Without a grid an AMSL plan carries the note `vertical_reference_approximated` (a GNSS altitude
+  above the ellipsoid differs by the local geoid height), and an ellipsoid plan is read with
+  `N = 0` and the same code as a warning (EGM96 spans −106 m to +85 m). A barometric altitude
+  depends on the pressure setting either way.
 - **Honest terrain labels** (`heights.dem_info`, from the data-pack manifest): Copernicus GLO-30 /
   GLO-90 are **surface models — roofs and canopy included**, so heights above them are lower than
   above bare ground near buildings and trees (conservative for obstacle clearance, not for
@@ -128,7 +138,8 @@ stretch)."* Survey results add `takeoff`, `flight_level_amsl_m`, `terrain_min_m`
 `relief_m`, `agl_min_m`, `agl_max_m`, `gsd_min_cm`, `gsd_max_cm`, `worst_side_overlap_pct`,
 `worst_front_overlap_pct`, `heights_note`, and per block the same ranges. Proto
 (`contracts/proto/uaop/airspace/v1/airspace.proto`): `ALTITUDE_REFERENCE_ABOVE_TAKEOFF = 4`,
-`ALTITUDE_REFERENCE_AMSL = 5` and the matching optional fields (additive).
+`ALTITUDE_REFERENCE_AMSL = 5`, `ALTITUDE_REFERENCE_ELLIPSOID = 6` and the matching optional fields
+(additive).
 
 ## Survey upgrades
 
@@ -222,8 +233,9 @@ All of this is **effort evidence** for planning a job; the lines are a visual ai
 
 - **DSM, not bare earth.** With Copernicus GLO-30 heights are above roofs and canopy: AGL is
   under-estimated near buildings and trees (conservative for clearance, not for ceilings).
-- **Vertical references** are approximated (EGM2008 geoid vs ellipsoid or barometric altitude);
-  a typed take-off elevation corrects the take-off ground, not the datum.
+- **Vertical references.** Ellipsoid plans use one geoid height for the flight, and packs built
+  before the `geoid` layer approximate them (`N = 0`); barometric altitudes are not corrected. A
+  typed take-off elevation corrects the take-off ground, not the datum.
 - **Resolution.** Profiles sample the DEM every `profile_spacing_m` (bilinear); survey blocks use a
   30 m grid; areas use the terrain summary and grid cells. Narrow ridges between samples can be
   missed.
@@ -244,7 +256,12 @@ Run the API with the synthetic demo pack and open the web app.
    ground* **28–30 m**, *Below the minimum* **874 m** (1 stretch, lowest 28 m), the summary
    *"Flight level 950 m AMSL: from 28 m to 30 m above ground. Below the 30 m minimum above ground for
    874 m of the route (1 stretch)."*, verdict Caution, the amber dotted stretch in the profile and on
-   the map, and the *Synthetic terrain* chip. Reload: the form shows AMSL and 950 m.
+   the map, and the *Synthetic terrain* chip. Reload: the form shows AMSL and 950 m. No note
+   *vertical_reference_approximated*: the demo pack has a geoid grid.
+1b. Same line, Height reference **Ellipsoid (GNSS)**, **863.84 m**: the take-off geoid height is
+   −86.16 m, so the flight level is again **950 m AMSL** and the result matches step 1, with the
+   note *"… N = -86.16 m (the data pack's geoid grid)"* and the KPI *Geoid height (N)* in the
+   report.
 2. Same line, Height reference **AGL** 120 m: the result is the one of earlier versions (no
    take-off, *Height above ground* not shown as a range).
 3. **Bengaluru survey** → **Survey** → Height reference **Above take-off**, 100 m → *Estimate

@@ -133,6 +133,7 @@ statistics, about 15 ms apiece, so this bounds a job to a couple of minutes."""
 Orientation = Literal["landscape", "portrait"]
 
 
+# @relation(LLR-SRV-001, scope=function)
 def resolve_camera(camera: str | CameraSpec) -> CameraSpec:
     """A :class:`CameraSpec` from a preset key or an explicit spec."""
     if isinstance(camera, CameraSpec):
@@ -154,6 +155,7 @@ def _axes(camera: CameraSpec, orientation: Orientation) -> tuple[float, int, flo
     return camera.sensor_width_mm, camera.image_width_px, camera.sensor_height_mm, camera.image_height_px
 
 
+# @relation(LLR-SRV-003, scope=function)
 def altitude_for_gsd(camera: CameraSpec, gsd_cm: float, *, orientation: Orientation = "landscape") -> float:
     """Altitude AGL (m) that gives the across-track GSD ``gsd_cm``: H = gsd·f·iw/sw."""
     if not (math.isfinite(gsd_cm) and gsd_cm > 0.0):
@@ -180,6 +182,8 @@ def camera_math(
 
     Example: P4 RTK at 100 m → GSD 2.74 cm, footprint 150 × 100 m, spacing 45 m (side 70 %),
     trigger 20 m (front 80 %).
+
+    @relation(LLR-SRV-002, scope=function)
     """
     if not (math.isfinite(altitude_agl_m) and altitude_agl_m > 0.0):
         raise AnalysisError("invalid_params", "Altitude must be a positive number of metres",
@@ -212,6 +216,8 @@ def worst_overlap_pct(overlap_pct: float, planned_height_m: float, lowest_height
     The spacing ``S = G₀·(1 − p)`` was laid out for the footprint ``G₀`` at ``planned_height_m``;
     at ``H_low`` the footprint is ``G₀·H_low/H₀``, so the overlap is ``1 − (1 − p)·H₀/H_low``
     (negative: a gap). None when the ground reaches the flight level.
+
+    @relation(LLR-SRV-004, scope=function)
     """
     if not (math.isfinite(lowest_height_m) and lowest_height_m > 0.0 and planned_height_m > 0.0):
         return None
@@ -222,10 +228,13 @@ def spray_flow_l_per_min(rate_l_per_ha: float, swath_m: float, speed_ms: float) 
     """Pump output (L/min) that applies ``rate_l_per_ha`` over a swath at a ground speed (step 14).
 
     ``Q = rate·w·v·60 / 10 000``, the sprayer calibration formula L/min = L/ha × km/h × m / 600.
+
+    @relation(LLR-SRV-005, scope=function)
     """
     return rate_l_per_ha * swath_m * speed_ms * 60.0 / 10_000.0
 
 
+# @relation(LLR-SRV-006, scope=function)
 def gcp_estimate(
     *, area_ha: float, centreline_m: float | None, gcp_min: int, ha_per_extra: float, corridor_spacing_m: float
 ) -> GcpEstimate:
@@ -361,6 +370,7 @@ class _Coverage:
     width_m: float | None = None
 
 
+# @relation(LLR-SRV-007, scope=function)
 def _coverage(params: SurveyParams) -> _Coverage:
     if params.coverage == "corridor":
         width = float(params.corridor_width_m or 0.0)
@@ -437,6 +447,7 @@ class _Layout:
     split_lines: int = 0  # spraying: lines no single sortie can fly whole (resumed mid-line)
 
 
+# @relation(LLR-SRV-009, scope=function)
 def _batteries(seconds: float, litres: float | None, job: _Job) -> int:
     """Batteries (sorties) a block needs: its time per usable battery and its mix per tank."""
     count = max(1, int(math.ceil(seconds / job.battery_s - 1e-9)))
@@ -445,6 +456,7 @@ def _batteries(seconds: float, litres: float | None, job: _Job) -> int:
     return count
 
 
+# @relation(LLR-SRV-008, LLR-SRV-009, scope=function)
 def _area_layout(cov: _Coverage, job: _Job, direction_deg: float | None, ctx: AnalysisContext) -> _Layout:
     """Steps 4–9 (and 12/14 constraints) over an area."""
     local_poly = cov.local
@@ -678,6 +690,8 @@ def _group_lines(
 
     Returns the groups, their seconds, (transit in, out) metres, the lines that alone exceed a
     battery and whether a transit leg alone uses up a battery.
+
+    @relation(LLR-SRV-010, scope=function)
     """
     v_t = job.transit_speed
 
@@ -767,6 +781,8 @@ def _spray_sorties(
     per metre is its time divided by its spray length (inner connectors and turns included).
     Returns the sorties, the number of lines cut by a refill or swap, and whether a transit leg
     alone uses up a battery.
+
+    @relation(LLR-SRV-015, scope=function)
     """
     tank = float(job.tank_l or 0.0)
     total = sum(lengths)
@@ -992,6 +1008,7 @@ def _lead_seconds(pieces: list[_Piece], job: _Job) -> list[float]:
     return leads
 
 
+# @relation(LLR-SRV-011, scope=function)
 def _corridor_layout(cov: _Coverage, job: _Job, ctx: AnalysisContext) -> _Layout:
     """Step 11: lines along the centreline, cut into battery-sized pieces."""
     centre = cov.centreline_local
@@ -1144,12 +1161,15 @@ def _r(value: float | None, digits: int) -> float | None:
     return round(value, digits)
 
 
-def _takeoff(params: SurveyParams, cov: _Coverage, dem: RasterSampler | None, needed: bool) -> TakeoffPoint | None:
+def _takeoff(params: SurveyParams, cov: _Coverage, ctx: AnalysisContext, needed: bool) -> TakeoffPoint | None:
     if not needed:
         return None
-    return takeoff_point(cov.input_geom, params.takeoff, dem, params.takeoff_elevation_m)
+    pack = ctx.datapack
+    return takeoff_point(cov.input_geom, params.takeoff, pack.dem() if pack is not None else None,
+                         params.takeoff_elevation_m, geoid=pack.geoid() if pack is not None else None)
 
 
+# @relation(LLR-SRV-010, scope=function)
 def _usable_battery_s(params: SurveyParams) -> float:
     if params.battery_reserve_pct > 0.0:
         return params.battery_minutes * 60.0 * (1.0 - params.battery_reserve_pct / 100.0)
@@ -1160,6 +1180,8 @@ def run(params: SurveyParams, ctx: AnalysisContext) -> SurveyResult:
     """Estimate survey (or spraying) effort over an area or a corridor (see the module docstring).
 
     Needs no data pack; with a DEM it adds the ground under each block (step 10).
+
+    @relation(LLR-SRV-003, LLR-SRV-012, LLR-SRV-016, scope=function)
     """
     if params.mode == "spraying":
         return _run_spraying(params, ctx)
@@ -1170,8 +1192,9 @@ def run(params: SurveyParams, ctx: AnalysisContext) -> SurveyResult:
     ref = params.height_reference
     dem = ctx.datapack.dem() if ctx.datapack is not None else None
     cov = _coverage(params)
-    takeoff = _takeoff(params, cov, dem, ref != "agl" or params.transit_legs)
+    takeoff = _takeoff(params, cov, ctx, ref != "agl" or params.transit_legs)
     takeoff_elev = takeoff.elevation_m if takeoff is not None and ref != "agl" else None
+    geoid_m = takeoff.geoid_height_m if takeoff is not None else None
     if params.target_gsd_cm is not None:
         altitude = altitude_for_gsd(camera, params.target_gsd_cm, orientation=orientation)
         where = "AGL" if ref == "agl" else "above the take-off ground"
@@ -1183,19 +1206,20 @@ def run(params: SurveyParams, ctx: AnalysisContext) -> SurveyResult:
         level = flight_level("takeoff", altitude, takeoff_elev) if ref != "agl" else None
     else:
         value = float(params.altitude_agl_m if params.altitude_agl_m is not None else 100.0)
-        level = flight_level(ref, value, takeoff_elev)
-        if ref == "amsl":
+        level = flight_level(ref, value, takeoff_elev, geoid_m)
+        if ref in ("amsl", "ellipsoid") and level is not None:
             if takeoff_elev is None:
+                planned = "An AMSL survey height" if ref == "amsl" else "A survey height above the ellipsoid"
                 raise AnalysisError(
                     "heights_not_assessed",
-                    "An AMSL survey height needs the take-off ground elevation: no DEM covers the take-off "
+                    f"{planned} needs the take-off ground elevation: no DEM covers the take-off "
                     "point. Enter the take-off elevation, or plan the height above take-off.",
                 )
-            altitude = value - takeoff_elev
+            altitude = level - takeoff_elev
             if altitude <= 0.0:
                 raise AnalysisError(
                     "invalid_params",
-                    f"The AMSL level {value:,.0f} m is not above the take-off ground ({takeoff_elev:,.0f} m AMSL).",
+                    f"The AMSL level {level:,.0f} m is not above the take-off ground ({takeoff_elev:,.0f} m AMSL).",
                     details={"altitude_agl_m": value, "takeoff_elevation_m": takeoff_elev},
                 )
         else:
@@ -1262,7 +1286,7 @@ def run(params: SurveyParams, ctx: AnalysisContext) -> SurveyResult:
 
     ctx.step("Heights over the ground", 0.75)
     grounds = _block_ground([b.polygon for b in layout.blocks], dem, ctx)
-    heights = _mapping_heights(params, camera, orientation, altitude, level, takeoff_elev, grounds, issues)
+    heights = _mapping_heights(params, camera, orientation, altitude, level, takeoff_elev, geoid_m, grounds, issues)
 
     blocks = _survey_blocks(layout, grounds, heights.block_agl, heights.block_gsd)
     area_ha = cov.area_m2 / 1e4
@@ -1346,6 +1370,7 @@ def _takeoff_xy(cov: _Coverage, takeoff: TakeoffPoint | None) -> tuple[float, fl
     return float(xs[0]), float(ys[0])
 
 
+# @relation(LLR-SRV-009, LLR-SRV-010, LLR-SRV-015, scope=function)
 def _effort_issues(issues: list[Issue], layout: _Layout, params: SurveyParams, job: _Job) -> None:
     if layout.long_lines:
         if params.coverage == "corridor":
@@ -1399,6 +1424,7 @@ def _gsd_at(camera: CameraSpec, orientation: Orientation, height: float | None) 
     return float(camera_math(camera, height, orientation=orientation)["gsd_cm"])
 
 
+# @relation(LLR-SRV-013, scope=function)
 def _mapping_heights(
     params: SurveyParams,
     camera: CameraSpec,
@@ -1406,6 +1432,7 @@ def _mapping_heights(
     altitude: float,
     level: float | None,
     takeoff_elev: float | None,
+    geoid_m: float | None,
     grounds: list[_BlockGround],
     issues: list[Issue],
 ) -> _Heights:
@@ -1421,7 +1448,7 @@ def _mapping_heights(
         # Terrain following (or no level known): the planned height holds over every block.
         if ref != "agl":
             ground = [v for g in grounds for v in (g.terrain_min, g.terrain_max)] or [math.nan]
-            issues.extend(height_issues(ref, [math.nan if v is None else v for v in ground], takeoff_elev))
+            issues.extend(height_issues(ref, [math.nan if v is None else v for v in ground], takeoff_elev, geoid_m))
         note = None
         if ref == "agl" and relief is not None and z_min is not None and z_max is not None:
             note = (
@@ -1437,7 +1464,7 @@ def _mapping_heights(
             block_agl=same, block_gsd=[(nominal_gsd, nominal_gsd)] * len(grounds),
         )
     ground_values = [math.nan if v is None else v for g in grounds for v in (g.terrain_min, g.terrain_max)]
-    issues.extend(height_issues(ref, ground_values or [math.nan], takeoff_elev))
+    issues.extend(height_issues(ref, ground_values or [math.nan], takeoff_elev, geoid_m))
     if z_min is None or z_max is None:
         # No DEM under the area: flat ground at the take-off level.
         return _Heights(
@@ -1522,6 +1549,7 @@ def _survey_blocks(
     return blocks
 
 
+# @relation(LLR-SRV-016, scope=function)
 def _layers(cov: _Coverage, layout: _Layout, takeoff: TakeoffPoint | None, area_ha: float) -> dict[str, Any]:
     input_features = [_feature(cov.area, {"role": "input", "area_ha": round(area_ha, 4)})]
     if cov.centreline_local is not None:
@@ -1577,6 +1605,7 @@ def _method(mode: str, params: SurveyParams) -> str:
     )
 
 
+# @relation(LLR-SRV-014, scope=function)
 def _run_spraying(params: SurveyParams, ctx: AnalysisContext) -> SurveyResult:
     spray = params.spray
     if spray is None:  # set by SurveyParams for mode "spraying"
@@ -1585,7 +1614,7 @@ def _run_spraying(params: SurveyParams, ctx: AnalysisContext) -> SurveyResult:
     ctx.step("Spray rates", 0.05)
     dem = ctx.datapack.dem() if ctx.datapack is not None else None
     cov = _coverage(params)
-    takeoff = _takeoff(params, cov, dem, params.transit_legs)
+    takeoff = _takeoff(params, cov, ctx, params.transit_legs)
     requested = float(spray.speed_ms)
     needed = spray_flow_l_per_min(spray.rate_l_per_ha, spray.swath_m, requested)
     speed = requested

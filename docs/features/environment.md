@@ -35,8 +35,8 @@ searched around the whole geometry.
 | `height_agl_m` | Height above ground | 120 m | For the wind estimate and the magnetic-field altitude |
 | `surface_wind_ms`, `gust_ms` | Wind at height → Surface wind, Gust | none | Optional section; gust ≥ surface wind |
 | `reference_height_m` | Reference height | 10 m | Height of the surface reading |
-| `shear_exponent` | Terrain presets + Shear exponent α | 1/7 | Presets: open water 0.11, open land 1/7, suburbs 0.25, city 0.40 |
-| `wind_limit_ms` | Rated wind limit | none | Illustrative presets: 10.7 m/s sub-250 g, 12 m/s mapping quadcopter, 15 m/s fixed-wing mapper. Use the aircraft manual's value |
+| `shear_exponent` | Terrain presets + Shear exponent α | 1/7 | Presets (`shear_presets` in `/api/meta/`, each with its source): open water 0.11, open land 1/7, suburbs or woodland 0.25, city 0.40 |
+| `wind_limit_ms` | Rated wind limit | none | Illustrative presets (`wind_limit_presets` in `/api/meta/`): 10.7 m/s sub-250 g, 12 m/s mapping quadcopter or heavy-lift, 15 m/s fixed-wing mapper. Use the aircraft manual's value |
 | `include_emi`, `emi_radius_m` | Interference → Power lines and masts, Search distance | on, 300 m | 10…5000 m |
 | `sun_min_deg`, `sun_max_deg` | Advanced → Sun window from/to | 30°, 60° | Photogrammetry sun window |
 
@@ -170,7 +170,7 @@ feature). The protobuf contract has an additive `EnvironmentEvidence` message.
   dotted, civil twilight striped, day filled, the window outlined, lighting/outside strips under
   it, with a text description and a table); the window by segment; a sun-elevation chart with the
   horizon, −6°, the sun window band and the window band (table alternative every 15 min); the
-  magnetic field details; a wind bar (mean, gusts, rated limit); the power lines and masts table
+  magnetic field details, with the terrain chip (`dem`: synthetic, surface model or terrain model) when the pack's DEM set the evaluation height; a wind bar (mean, gusts, rated limit); the power lines and masts table
   (click a row to zoom to it and highlight it); the photogrammetry sun window; notes, method and
   disclaimer.
 - **Map:** analysed area, power lines (red), minor lines/cables and substations (amber),

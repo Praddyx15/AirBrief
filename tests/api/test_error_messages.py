@@ -1,4 +1,7 @@
-"""User-facing wording of API errors."""
+"""User-facing wording of API errors.
+
+covers: REQ-API-001
+"""
 
 from __future__ import annotations
 

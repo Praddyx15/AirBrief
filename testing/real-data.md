@@ -30,6 +30,7 @@ command exits 1 with the rest of the pack written. Fetch only what is missing la
 ```bash
 python -m seed.datapack --refetch data/datapacks/bengaluru            # the layers its build missed
 python -m seed.datapack --refetch data/datapacks/bengaluru --layers pois,water   # or name them
+python -m seed.datapack --refetch data/datapacks/zurich --layers zones         # the zone file's new issue
 ```
 
 The pack is sealed again afterwards. Downloads are cached in `data/datapacks/.cache/`, so a
@@ -110,3 +111,17 @@ python -m seed.datapack --bbox 85.1,27.5,85.6,27.9 --name kathmandu --iso3 NPL
 
 At most 2° × 2°; `--iso3` picks the country's WorldPop file (without it the pack has no
 population layer). `--lite` uses the 90 m DEM instead of 30 m.
+
+A US area takes the FAA UAS Facility Map as its zones, the FAA Digital Obstacle File in its
+obstacles and the `faa_part107` rules (west longitudes need the `--bbox=` form):
+
+```bash
+python -m seed.datapack --bbox=-122.5,37.35,-122.0,37.7 --name bay-area --iso3 USA
+```
+
+On 2026-11-13 that area held 1,255 facility map cells (409 of them 0 ft, around SFO, Moffett,
+San Carlos, Hayward, Palo Alto and Oakland) and 3,595 DOF obstacles. Check it: an airspace check
+at San Carlos (`-122.2542, 37.5125`) at 60 m gives the cell *FAA facility map 50 ft: KSQL*,
+yellow, permission required, 44.76 m over its ceiling; a point outside the grid is green up to
+121.92 m. `pytest tests/core/test_us_packs.py -m network --run-network` queries both
+FAA sources live (it downloads the 20 MB obstacle file).

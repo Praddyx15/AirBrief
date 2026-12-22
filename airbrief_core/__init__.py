@@ -21,7 +21,7 @@ from . import errors, models
 from .errors import AirBriefError, AnalysisCancelled, AnalysisError, DataPackError, IngestError
 from .models.common import SCHEMA_VERSION
 
-__version__ = "0.1.0"
+__version__ = "1.2.0"
 
 if TYPE_CHECKING:
     from .analyses import REGISTRY

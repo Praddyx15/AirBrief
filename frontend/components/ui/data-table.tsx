@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
 export type SortDirection = "asc" | "desc";
@@ -124,6 +125,7 @@ export function DataTable<T>({
   className,
   containerProps,
 }: DataTableProps<T>) {
+  const t = useTranslations("ui");
   const [uncontrolledSort, setUncontrolledSort] = React.useState<SortState | null>(initialSort);
   const sort = controlledSort !== undefined ? controlledSort : uncontrolledSort;
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -395,7 +397,7 @@ export function DataTable<T>({
           {rows.length === 0 ? (
             <tr>
               <td colSpan={columns.length} className="p-0">
-                {emptyState ?? <p className="px-3 py-6 text-center text-sm text-fg-muted">No rows to show.</p>}
+                {emptyState ?? <p className="px-3 py-6 text-center text-sm text-fg-muted">{t("dataTable.empty")}</p>}
               </td>
             </tr>
           ) : virtualized ? (

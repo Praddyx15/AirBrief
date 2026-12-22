@@ -8,6 +8,7 @@
 
 import * as React from "react";
 import { Crosshair, MapPin, Plus, Trash2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { formatCoord, formatHeight, formatNumber } from "@/lib/format";
 import { cancelMapPick, cancelMapPickToStart, startMapPick, useMapPick } from "@/lib/map-pick";
 import type { ModulePanelProps } from "@/lib/modules";
@@ -112,6 +113,7 @@ function defaultName(rows: readonly ObserverDraft[], index: number): string {
 
 /** Ends a pending map pick when the panel goes away, on Escape, and when plan drawing starts. */
 function useMapPickLifecycle() {
+  const t = useTranslations("lineOfSight.panel");
   const pending = useMapPick((s) => s.request !== null);
   const planDrawing = usePlan((s) => s.drawing);
   React.useEffect(() => () => cancelMapPick(), []);
@@ -125,15 +127,16 @@ function useMapPickLifecycle() {
       e.preventDefault();
       e.stopPropagation();
       cancelMapPickToStart();
-      announce("Placing on the map cancelled.");
+      announce(t("placingCancelled"));
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [pending]);
+  }, [pending, t]);
   return pending;
 }
 
 function PlaceOnMapButton({ id, label, onPlaced }: { id: string; label: string; onPlaced: (lon: number, lat: number) => void }) {
+  const t = useTranslations("lineOfSight.panel");
   const active = useMapPick((s) => s.request?.id === id);
   const onPlacedRef = React.useRef(onPlaced);
   onPlacedRef.current = onPlaced;
@@ -148,7 +151,7 @@ function PlaceOnMapButton({ id, label, onPlaced }: { id: string; label: string; 
       onClick={() => {
         if (active) {
           cancelMapPick();
-          announce("Placing on the map cancelled.");
+          announce(t("placingCancelled"));
           return;
         }
         usePlan.getState().cancelDrawing();
@@ -157,15 +160,15 @@ function PlaceOnMapButton({ id, label, onPlaced }: { id: string; label: string; 
           label,
           onPick: ([lon, lat]) => {
             onPlacedRef.current(lon, lat);
-            announce(`${label} placed at ${formatCoord(lon, lat)}.`);
+            announce(t("placed", { label, coord: formatCoord(lon, lat) }));
           },
           returnFocus: buttonRef.current,
         });
-        announce(`Click the map to place ${label}, or press Space to place it at the centre of the focused map. Escape cancels.`);
+        announce(t("placePrompt", { label }));
       }}
     >
       <Crosshair aria-hidden />
-      {active ? "Click the map… (Esc cancels)" : "Place on map"}
+      {active ? t("picking") : t("placeOnMap")}
     </Button>
   );
 }
@@ -187,6 +190,7 @@ function ObserverRow({
   onChange: (key: string, patch: Partial<ObserverDraft>) => void;
   onRemove: (key: string) => void;
 }) {
+  const t = useTranslations("lineOfSight.panel");
   const units = useUnits();
   const legendId = React.useId();
   const roleId = React.useId();
@@ -196,11 +200,11 @@ function ObserverRow({
       <div className="flex items-center justify-between gap-2">
         <p id={legendId} className="flex items-center gap-1.5 text-sm font-medium">
           <MapPin aria-hidden className="size-3.5 text-accent" />
-          Observer {index + 1}: {shownName}
+          {t("observerHeading", { number: index + 1, name: shownName })}
         </p>
-        <IconButton label={`Remove ${shownName}`} icon={<Trash2 />} size="icon-sm" onClick={() => onRemove(row.key)} />
+        <IconButton label={t("remove", { name: shownName })} icon={<Trash2 />} size="icon-sm" onClick={() => onRemove(row.key)} />
       </div>
-      <Field label="Name" hint={row.name.trim() ? undefined : `Empty: "${shownName}"`}>
+      <Field label={t("name")} hint={row.name.trim() ? undefined : t("emptyName", { name: shownName })}>
         {(p) => (
           <Input
             {...p}
@@ -213,7 +217,7 @@ function ObserverRow({
         )}
       </Field>
       <div className="space-y-1.5">
-        <Label htmlFor={roleId}>Role</Label>
+        <Label htmlFor={roleId}>{t("role")}</Label>
         <Select value={row.role} onValueChange={(v) => set({ role: v as ObserverRole })}>
           <SelectTrigger id={roleId}>
             <SelectValue />
@@ -229,11 +233,11 @@ function ObserverRow({
       </div>
       <React.Fragment key={fieldsKey}>
         <div className="grid grid-cols-2 gap-2">
-          <NumField label="Latitude" unit="°" value={row.lat} onChange={(v) => set({ lat: v })} min={-90} max={90} step={0.0001} form={form} />
-          <NumField label="Longitude" unit="°" value={row.lon} onChange={(v) => set({ lon: v })} min={-180} max={180} step={0.0001} form={form} />
+          <NumField label={t("latitude")} unit="°" value={row.lat} onChange={(v) => set({ lat: v })} min={-90} max={90} step={0.0001} form={form} />
+          <NumField label={t("longitude")} unit="°" value={row.lon} onChange={(v) => set({ lon: v })} min={-180} max={180} step={0.0001} form={form} />
         </div>
         <NumField
-          label={row.role === "gcs" ? "Antenna height above ground" : "Eye height above ground"}
+          label={row.role === "gcs" ? t("antennaHeight") : t("eyeHeight")}
           unit="m"
           value={row.height}
           onChange={(v) => set({ height: v })}
@@ -241,7 +245,7 @@ function ObserverRow({
           max={500}
           step={0.1}
           optional
-          hint={`Empty: ${formatHeight(ROLE_HEIGHT_M[row.role], units)}.`}
+          hint={t("emptyHeight", { height: formatHeight(ROLE_HEIGHT_M[row.role], units) })}
           form={form}
         />
       </React.Fragment>
@@ -251,6 +255,7 @@ function ObserverRow({
 }
 
 export function LineOfSightPanel({ datasetId, file, features, selectedFeatures, analysis }: ModulePanelProps) {
+  const t = useTranslations("lineOfSight.panel");
   const runner = useAnalysisRunner();
   const form = useFormErrors();
   const units = useUnits();
@@ -338,7 +343,7 @@ export function LineOfSightPanel({ datasetId, file, features, selectedFeatures, 
     if (index < 0) return;
     observersSet.current = true;
     cancelMapPick();
-    announce(`${observers[index]?.name.trim() || defaultName(observers, index)} removed.`);
+    announce(t("removed", { name: observers[index]?.name.trim() || defaultName(observers, index) }));
     pendingFocus.current = "add";
     setObservers((rows) => rows.filter((r) => r.key !== key));
   };
@@ -349,17 +354,17 @@ export function LineOfSightPanel({ datasetId, file, features, selectedFeatures, 
     const role: ObserverRole = observers.some((r) => r.role === "pilot") ? "observer" : "pilot";
     pendingFocus.current = key;
     setObservers((rows) => (rows.length >= MAX_OBSERVERS ? rows : [...rows, { key, name: "", role, lon: null, lat: null, height: null }]));
-    announce(`${ROLE_LABEL[role]} added: type its coordinates or place it on the map.`);
+    announce(t("added", { role: ROLE_LABEL[role] }));
   };
 
   const operationCount = React.useMemo(() => operationFeatureCount(features, selectedFeatures), [features, selectedFeatures]);
   const ready = file?.status === "COMPLETED";
   const disabledReason = !file
-    ? "Draw, pin or open a dataset first: line of sight runs on its area, route or points."
+    ? t("noDataset")
     : !ready
-      ? "Wait for the dataset to finish processing."
+      ? t("processing")
       : features && operationCount === 0
-        ? "The dataset has only observer points: add the operation area or route."
+        ? t("onlyObservers")
         : batchDisabledReason("line_of_sight", batch, operationCount);
 
   const onRun = form.guard(() => {
@@ -374,7 +379,7 @@ export function LineOfSightPanel({ datasetId, file, features, selectedFeatures, 
     const targetInput: RadioTargetInput | null =
       radioCheck && useRadioTarget
         ? {
-            name: radioTarget.name.trim() || "Radio target",
+            name: radioTarget.name.trim() || t("radioTarget"),
             lon: radioTarget.lon as number,
             lat: radioTarget.lat as number,
             ...(radioTarget.height !== null ? { height_agl_m: radioTarget.height } : {}),
@@ -403,42 +408,30 @@ export function LineOfSightPanel({ datasetId, file, features, selectedFeatures, 
     });
   });
 
-  const scope =
-    selectedFeatures.length > 0
-      ? `the ${selectedFeatures.length} selected feature${selectedFeatures.length === 1 ? "" : "s"}`
-      : "every feature of the dataset";
+  const scope = selectedFeatures.length > 0 ? t("scopeSelected", { count: selectedFeatures.length }) : t("scopeAll");
   const fromDataset = detected.length;
 
   return (
-    <form ref={formRef} className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label="Line of sight">
+    <form ref={formRef} className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label={t("form")}>
       {/* While placing on the map, the map shows a crosshair (workspace-map.tsx); announce() speaks it. */}
       {picking ? (
-        <p className="rounded border border-accent/60 bg-accent/10 px-2 py-1.5 text-xs">
-          Click the map to place the point, or press Space to place it at the centre of the focused map (arrow keys pan). Escape
-          cancels.
-        </p>
+        <p className="rounded border border-accent/60 bg-accent/10 px-2 py-1.5 text-xs">{t("pickingNote")}</p>
       ) : null}
       <InputHint>
-        Checks {scope} (observer points excluded) at the target height. {EVIDENCE_NOTE}
+        {t("checks", { scope })} {EVIDENCE_NOTE}
       </InputHint>
       <FormErrorSummary form={form} />
 
       <ModuleSection
-        title={`Pilot, observers and ground station (${observers.length})`}
+        title={t("observersTitle", { count: observers.length })}
         aside={
           fromDataset > 0 ? (
-            <span className="text-xs text-fg-muted">
-              {formatNumber(fromDataset)} in the dataset
-            </span>
+            <span className="text-xs text-fg-muted">{t("inDataset", { count: formatNumber(fromDataset) })}</span>
           ) : null
         }
       >
         {observers.length === 0 ? (
-          <p className="text-xs text-fg-muted">
-            No observer yet: the pilot is then assumed at the start of the route or the centre of the area, with a{" "}
-            {formatHeight(ROLE_HEIGHT_M.pilot, units)} eye height. Points named &quot;Pilot&quot;, &quot;Observer&quot; or &quot;GCS&quot; in a dataset are
-            listed here automatically.
-          </p>
+          <p className="text-xs text-fg-muted">{t("noObserver", { height: formatHeight(ROLE_HEIGHT_M.pilot, units) })}</p>
         ) : null}
         <div className="space-y-3">
           {observers.map((row, i) => (
@@ -456,28 +449,28 @@ export function LineOfSightPanel({ datasetId, file, features, selectedFeatures, 
         </div>
         <Button ref={addButtonRef} type="button" variant="outline" size="sm" className="w-full" onClick={addObserver} disabled={observers.length >= MAX_OBSERVERS}>
           <Plus aria-hidden />
-          Add observer
+          {t("addObserver")}
         </Button>
-        {observers.length >= MAX_OBSERVERS ? <p className="text-xs text-fg-muted">At most {MAX_OBSERVERS} observers per run.</p> : null}
+        {observers.length >= MAX_OBSERVERS ? <p className="text-xs text-fg-muted">{t("maxObservers", { max: MAX_OBSERVERS })}</p> : null}
       </ModuleSection>
 
-      <ModuleSection title="Aircraft">
+      <ModuleSection title={t("aircraft")}>
         <NumField
           key={`target-${fieldsKey}`}
-          label="Target height above ground"
+          label={t("targetHeight")}
           unit="m"
           value={target}
           onChange={setTarget}
           min={0}
           max={1500}
-          hint="Height of the aircraft above the ground under it: a cell counts as visible when a line from the eye reaches this height."
-          presets={{ metric: TARGET_PRESETS, label: "Target height presets" }}
+          hint={t("targetHeightHint")}
+          presets={{ metric: TARGET_PRESETS, label: t("targetPresets") }}
           form={form}
         />
       </ModuleSection>
 
       {file ? (
-        <ModuleSection title="Features">
+        <ModuleSection title={t("features")}>
           <BatchToggle
             kind="line_of_sight"
             on={batch}
@@ -491,74 +484,74 @@ export function LineOfSightPanel({ datasetId, file, features, selectedFeatures, 
         </ModuleSection>
       ) : null}
 
-      <ModuleSection title="Radio path">
+      <ModuleSection title={t("radioPath")}>
         <SwitchField
-          label="Radio path check"
+          label={t("radioCheck")}
           checked={radioCheck}
           onChange={setRadioCheck}
-          hint={`First Fresnel zone clearance and free-space loss from the ground station (else the pilot). ${RADIO_NOTE}`}
+          hint={`${t("radioCheckHint")} ${RADIO_NOTE}`}
         />
         {radioCheck ? (
           <React.Fragment key={`radio-${fieldsKey}`}>
             <NumField
-              label="Frequency"
+              label={t("frequency")}
               unit="MHz"
               value={frequency}
               onChange={setFrequency}
               min={30}
               max={100000}
-              presets={{ metric: FREQUENCY_PRESETS, label: "Frequency presets" }}
-              hint="Common C2 bands: 433, 868, 915 MHz, 2.4 and 5.8 GHz."
+              presets={{ metric: FREQUENCY_PRESETS, label: t("frequencyPresets") }}
+              hint={t("frequencyHint")}
               form={form}
             />
             <NumField
-              label="Required Fresnel clearance"
+              label={t("clearance")}
               unit="%"
               value={clearance}
               onChange={setClearance}
               min={0}
               max={100}
-              hint="Share of the first Fresnel zone radius kept clear; 60 % is the usual rule of thumb."
+              hint={t("clearanceHint")}
               form={form}
             />
             <SwitchField
-              label="Fixed radio target"
+              label={t("fixedTarget")}
               checked={useRadioTarget}
               onChange={setUseRadioTarget}
-              hint="A relay mast or far point. Off: paths go to each route point, or to the farthest corner of the area."
+              hint={t("fixedTargetHint")}
             />
             {useRadioTarget ? (
-              <fieldset className="space-y-3 rounded border border-border p-3" aria-label="Radio target">
-                <Field label="Target name">
+              <fieldset className="space-y-3 rounded border border-border p-3" aria-label={t("radioTarget")}>
+                <Field label={t("targetName")}>
                   {(p) => (
                     <Input
                       {...p}
                       value={radioTarget.name}
                       maxLength={80}
-                      placeholder="Radio target"
-                      onChange={(e) => setRadioTarget((t) => ({ ...t, name: e.target.value }))}
+                      placeholder={t("radioTarget")}
+                      onChange={(e) => setRadioTarget((r) => ({ ...r, name: e.target.value }))}
                     />
                   )}
                 </Field>
                 <div className="grid grid-cols-2 gap-2">
-                  <NumField label="Latitude" unit="°" value={radioTarget.lat} onChange={(v) => setRadioTarget((t) => ({ ...t, lat: v }))} min={-90} max={90} step={0.0001} form={form} />
-                  <NumField label="Longitude" unit="°" value={radioTarget.lon} onChange={(v) => setRadioTarget((t) => ({ ...t, lon: v }))} min={-180} max={180} step={0.0001} form={form} />
+                  <NumField label={t("latitude")} unit="°" value={radioTarget.lat} onChange={(v) => setRadioTarget((r) => ({ ...r, lat: v }))} min={-90} max={90} step={0.0001} form={form} />
+                  <NumField label={t("longitude")} unit="°" value={radioTarget.lon} onChange={(v) => setRadioTarget((r) => ({ ...r, lon: v }))} min={-180} max={180} step={0.0001} form={form} />
                 </div>
                 <NumField
-                  label="Antenna height above ground"
+                  label={t("antennaHeight")}
                   unit="m"
                   value={radioTarget.height}
-                  onChange={(v) => setRadioTarget((t) => ({ ...t, height: v }))}
+                  onChange={(v) => setRadioTarget((r) => ({ ...r, height: v }))}
                   min={0}
                   max={1500}
                   optional
-                  hint="Empty: the target height of the aircraft."
+                  hint={t("targetAntennaHint")}
                   form={form}
                 />
                 <PlaceOnMapButton
                   id={RADIO_TARGET_PICK_ID}
-                  label={radioTarget.name.trim() || "the radio target"}
-                  onPlaced={(lon, lat) => setRadioTarget((t) => ({ ...t, lon, lat }))}
+                  label={radioTarget.name.trim() || t("theRadioTarget")}
+                  onPlaced={(lon, lat) => setRadioTarget((r) => ({ ...r, lon, lat }))}
                 />
               </fieldset>
             ) : null}
@@ -567,19 +560,19 @@ export function LineOfSightPanel({ datasetId, file, features, selectedFeatures, 
       </ModuleSection>
 
       <Advanced form={form}>
-        <ModuleSection title="VLOS guidance (non-regulatory)">
+        <ModuleSection title={t("vlosGuidance")}>
           <div className="space-y-1.5">
             <p className="text-sm font-medium" id="los-aircraft">
-              Aircraft type
+              {t("aircraftType")}
             </p>
             <ToggleGroup type="single" value={aircraft} onValueChange={(v) => v && setAircraft(v as typeof aircraft)} aria-labelledby="los-aircraft">
-              <ToggleGroupItem value="multirotor">Multirotor</ToggleGroupItem>
-              <ToggleGroupItem value="fixed_wing">Fixed wing</ToggleGroupItem>
+              <ToggleGroupItem value="multirotor">{t("multirotor")}</ToggleGroupItem>
+              <ToggleGroupItem value="fixed_wing">{t("fixedWing")}</ToggleGroupItem>
             </ToggleGroup>
           </div>
           <React.Fragment key={`vlos-${fieldsKey}`}>
             <NumField
-              label="Characteristic dimension"
+              label={t("dimension")}
               unit="m"
               value={dimension}
               onChange={setDimension}
@@ -587,32 +580,32 @@ export function LineOfSightPanel({ datasetId, file, features, selectedFeatures, 
               max={30}
               step={0.05}
               optional
-              hint="Largest span. Given: EASA's ALOS/DLOS estimate; empty: the commonly cited 500 m (UK CAA)."
+              hint={t("dimensionHint")}
               form={form}
             />
-            <NumField label="Ground visibility" unit="m" value={visibility} onChange={setVisibility} min={500} max={100000} hint="Used for EASA's DLOS = 0.3 × visibility." form={form} />
+            <NumField label={t("visibility")} unit="m" value={visibility} onChange={setVisibility} min={500} max={100000} hint={t("visibilityHint")} form={form} />
           </React.Fragment>
         </ModuleSection>
-        <ModuleSection title="Grid and terrain">
+        <ModuleSection title={t("gridTerrain")}>
           <React.Fragment key={`grid-${fieldsKey}`}>
-            <NumField label="Grid cell size" unit="m" value={grid} onChange={setGrid} min={5} max={500} hint="Coarsened automatically to stay within 400 × 400 cells." form={form} />
-            <NumField label="Maximum range" unit="m" value={maxRange} onChange={setMaxRange} min={1} max={50000} optional hint="Empty: no limit. Cells farther than this from an observer count as not visible from it." form={form} />
-            <NumField label="Earth-radius factor k (visual)" value={kVisible} onChange={setKVisible} min={0.5} max={100} step={0.01} decimals={4} hint="7/6 ≈ 1.1667 for light (GDAL's 0.85714 curvature coefficient)." form={form} />
-            <NumField label="Earth-radius factor k (radio)" value={kRadio} onChange={setKRadio} min={0.5} max={100} step={0.01} decimals={4} hint="4/3 ≈ 1.3333, standard atmosphere." form={form} />
+            <NumField label={t("grid")} unit="m" value={grid} onChange={setGrid} min={5} max={500} hint={t("gridHint")} form={form} />
+            <NumField label={t("maxRange")} unit="m" value={maxRange} onChange={setMaxRange} min={1} max={50000} optional hint={t("maxRangeHint")} form={form} />
+            <NumField label={t("kVisible")} value={kVisible} onChange={setKVisible} min={0.5} max={100} step={0.01} decimals={4} hint={t("kVisibleHint")} form={form} />
+            <NumField label={t("kRadio")} value={kRadio} onChange={setKRadio} min={0.5} max={100} step={0.01} decimals={4} hint={t("kRadioHint")} form={form} />
           </React.Fragment>
           <SwitchField
-            label="Data-pack obstacles"
+            label={t("obstacles")}
             checked={includeObstacles}
             onChange={setIncludeObstacles}
-            hint="Raise each mapped obstacle onto the terrain in its cell and on radio paths."
+            hint={t("obstaclesHint")}
           />
         </ModuleSection>
       </Advanced>
 
       {runner.error ? (
-        <ErrorState compact error={runner.error} title="Line of sight could not start" onRetry={disabledReason ? undefined : onRun} retrying={runner.isPending} />
+        <ErrorState compact error={runner.error} title={t("couldNotStart")} onRetry={disabledReason ? undefined : onRun} retrying={runner.isPending} />
       ) : null}
-      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label="Check line of sight" />
+      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label={t("run")} />
       <ResetFormButton
         onReset={() => {
           cancelMapPick();

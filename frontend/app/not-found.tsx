@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { tr } from "@/lib/messages";
 
 export const metadata: Metadata = {
-  title: "Page not found",
+  title: tr("pages.notFound.title"),
   robots: { index: false, follow: true },
 };
 
@@ -19,15 +20,15 @@ export default function NotFound() {
         <EmptyState
           icon={<MapPinOff />}
           headingLevel="h1"
-          title="Page not found"
-          description="This address does not exist. Links to datasets use the form /w/view?d=<id>; the dataset may also have been deleted."
+          title={tr("pages.notFound.title")}
+          description={tr("pages.notFound.description")}
           action={
             <>
               <Button asChild>
-                <Link href="/w">Go to the workspace</Link>
+                <Link href="/w">{tr("pages.goToWorkspace")}</Link>
               </Button>
               <Button variant="ghost" asChild>
-                <Link href="/">Home</Link>
+                <Link href="/">{tr("pages.notFound.home")}</Link>
               </Button>
             </>
           }

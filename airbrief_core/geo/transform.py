@@ -72,6 +72,8 @@ def transform_geom(geom: BaseGeometry, src: CRS, dst: CRS) -> BaseGeometry:
     Raises:
         AnalysisError: ``invalid_geometry`` if finite input coordinates become non-finite
             (outside the projection's domain).
+
+    @relation(LLR-GEO-011, scope=function)
     """
     if geom.is_empty:
         return geom
@@ -107,6 +109,8 @@ def unwrap_antimeridian(geom: BaseGeometry) -> BaseGeometry:
     If shifting negative longitudes by +360 reduces the geometry's longitude span, it is
     done (results may then hold longitudes in ``(180, 360)``). Otherwise the geometry is
     returned unchanged.
+
+    @relation(LLR-GEO-012, scope=function)
     """
     if geom.is_empty:
         return geom
@@ -151,6 +155,8 @@ def geometry_to_geojson(geom: BaseGeometry, decimals: int | None = 8) -> dict[st
 
     ``decimals`` rounds every ordinate (``None`` keeps full precision). Z is preserved when
     present; NaN Z values (mixed-dimension collections) are dropped for that vertex.
+
+    @relation(LLR-GEO-013, scope=function)
     """
     gtype = geom.geom_type
     if gtype == "GeometryCollection":
@@ -209,6 +215,8 @@ def geojson_to_geometry(obj: dict[str, Any]) -> BaseGeometry:
 
     Raises:
         AnalysisError: ``invalid_geometry`` for anything that is not valid GeoJSON geometry.
+
+    @relation(LLR-GEO-014, scope=function)
     """
     if not isinstance(obj, dict):
         raise AnalysisError("invalid_geometry", "Geometry must be a GeoJSON object")

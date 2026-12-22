@@ -11,6 +11,7 @@
 
 import * as React from "react";
 import { RotateCcw } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { AnalysisInfo } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { announce } from "@/components/workspace/live-region";
@@ -80,6 +81,7 @@ export function useFormFromAnalysis(analysis: AnalysisInfo | null, apply: (param
 
 /** Secondary form action under the Run button: every field back to the module's default. */
 export function ResetFormButton({ onReset }: { onReset: () => void }) {
+  const t = useTranslations("modules");
   return (
     <Button
       type="button"
@@ -88,11 +90,11 @@ export function ResetFormButton({ onReset }: { onReset: () => void }) {
       className="w-full"
       onClick={() => {
         onReset();
-        announce("Form reset to the default values.");
+        announce(t("analysisForm.resetDone"));
       }}
     >
       <RotateCcw aria-hidden />
-      Reset to defaults
+      {t("analysisForm.reset")}
     </Button>
   );
 }

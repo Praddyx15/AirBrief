@@ -1,0 +1,63 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: per-feature runs
+UID: AB-LLR-BAT
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/batch.py`, written from the code as built on 2026-11-22. Design: `docs/lifecycle/06-design/lld-bat.md`.
+<<<
+
+[REQUIREMENT]
+UID: LLR-BAT-001
+STATUS: Active
+STATEMENT: >>>
+`check_batch_size(kind, count)` raises `too_many_features` when `count` is over the per-feature limit of `kind` (1,000; line of sight 500).
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BAT-001
+
+[REQUIREMENT]
+UID: LLR-BAT-002
+STATUS: Active
+STATEMENT: >>>
+`run_batch` runs the kind on every feature on its own, each with its own result or error, and starts no feature after `BATCH_TIME_BUDGET_S` (600 s); the features not run are listed as such. An item's index is the dataset feature number when the features came from a dataset with distinct integer ids, else its position.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BAT-001
+
+[REQUIREMENT]
+UID: LLR-BAT-003
+STATUS: Active
+STATEMENT: >>>
+In a per-feature airspace run a feature whose assessment has a data gap is labelled "Not assessed", never "Free".
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BAT-002
+
+[REQUIREMENT]
+UID: LLR-BAT-004
+STATUS: Active
+STATEMENT: >>>
+`batch_table` gives one row per feature, its result columns first and then its original attributes (renamed `attr.<name>` when the name is already a result column), with dict and list values as JSON text; `export_layers` holds at most `MAX_LAYER_POSITIONS` (200,000) positions.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BAT-001

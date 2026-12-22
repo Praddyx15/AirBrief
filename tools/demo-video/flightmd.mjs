@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { uploadFile } from "./lib/app.mjs";
-import { kpi, openWorkspace, view } from "./scenes.mjs";
+import { ending, kpi, openWorkspace, view } from "./scenes.mjs";
 
 export const FIXTURES = {};
 export const PACKS = ["zurich"];
@@ -31,7 +31,7 @@ export const FLIGHT = {
 };
 
 // the planned operation around the take-off point, a little bigger than the flown track
-const AREA = {
+export const AREA = {
   type: "FeatureCollection",
   features: [{
     type: "Feature",
@@ -40,21 +40,9 @@ const AREA = {
   }],
 };
 
-// Switzerland's open category: 120 m above the ground, and the zones from FOCA's file (in the
-// pack). No rings around airports: those are FOCA zones too.
-const SWISS_RULES = {
-  rules: [],
-  default_zone: "green",
-  default_ceiling_agl_m: 120,
-  default_ceiling_exceeded_zone: "yellow",
-  reference: "Open category in Switzerland: 120 m above the ground. Zones from FOCA's ED-269 file in the data pack.",
-  distance_from: "perimeter",
-  profile: "custom",
-};
-
 const run = { log: "", brief: "", audit: "" };
 
-async function flightLog(cacheDir) {
+export async function flightLog(cacheDir) {
   const dir = path.join(cacheDir, "..", "flights");
   const file = path.join(dir, FLIGHT.file);
   if (!existsSync(file)) {
@@ -83,12 +71,6 @@ export async function setup(config, { health, meta }) {
 
 /** The downloaded flight log, once `setup` has run. */
 export const flightLogFile = () => run.log;
-
-export async function useSwissRules(page) {
-  await page.getByRole("combobox", { name: "Rules", exact: true }).click();
-  await page.getByRole("option", { name: "Custom", exact: true }).click();
-  await page.getByLabel("Custom rules (JSON)").fill(JSON.stringify(SWISS_RULES, null, 2));
-}
 
 /**
  * @param {{ dataNote: string, config: any }} info
@@ -138,7 +120,6 @@ export function buildScenes({ dataNote, config }) {
       speak: "Before the flight, Air Brief checks the planned area in Zurich, against the Swiss zone file and the terrain.",
       prepare: async ({ s, page, ids }) => {
         await openWorkspace(s, page, view(ids, "area", "airspace"), page.getByRole("button", { name: "Check airspace", exact: true }));
-        await useSwissRules(page);
         await page.getByRole("button", { name: "Check airspace", exact: true }).scrollIntoViewIfNeeded();
       },
       run: async ({ s, page }) => {
@@ -228,7 +209,6 @@ export function buildScenes({ dataNote, config }) {
       prepare: async ({ s, page }) => {
         await s.goto(run.audit, page.getByRole("button", { name: "Audit flight", exact: true }));
         await s.tilesQuiet();
-        await useSwissRules(page);
         await page.getByLabel("FlightMD report link").scrollIntoViewIfNeeded();
       },
       run: async ({ s, page }) => {
@@ -257,26 +237,14 @@ export function buildScenes({ dataNote, config }) {
         await s.spotlight(page.getByRole("link", { name: /Open in FlightMD/ }).first(), "And back to the log in FlightMD");
       },
     },
-    {
-      id: "end",
-      say: "FlightMD and AirBrief are free and open source. Both are on GitHub.",
-      speak: "Flight M D and Air Brief are free and open source. Both are on GitHub.",
-      tail: 2.0,
-      prepare: async ({ s }) => {
-        await s.card({});
-      },
-      run: async ({ s }) => {
-        await s.card({
-          wordmark: "FlightMD + AirBrief",
-          title: "Before and after every flight.",
-          chips: ["FlightMD: flight log review", "AirBrief: airspace, terrain, ground risk", "MIT licence"],
-          cta: repos,
-          footnote:
-            "Flight: a public PX4 log from FlightMD's test corpus, flown hardware-in-the-loop at PX4's simulated Zurich home. " +
-            `${dataNote} Results are indicative and do not replace official authorisation.`,
-          staggerMs: 90,
-        });
-      },
-    },
+    ending({
+      cta: repos,
+      ctaLabel: "Try both free",
+      dataNote,
+      wordmark: "FlightMD + AirBrief",
+      title: "Before the flight, and after.",
+      credits: "Flight: a public PX4 log from FlightMD's test corpus, flown hardware-in-the-loop at PX4's simulated Zurich home. ",
+      home: false,
+    }),
   ];
 }

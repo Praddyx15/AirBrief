@@ -1,10 +1,15 @@
-# Ground risk: SORA 2.5 operational volume, adjacent area and assemblies
+# Ground risk: SORA 2.5 operational volume, adjacent area, assemblies and landing candidates
 
 The **Ground risk** module (analysis kind `ground_risk`) produces **evidence for SORA 2.5 Step 2
 and Step 8**: it builds the operational volume of an operation (flight geography, contingency
 volume, ground risk buffer), finds the highest population density in that footprint on a square
 grid and the Table 2 cell it falls in, averages the population of the adjacent area, and lists
-the outdoor assemblies of people within 1 km.
+the outdoor assemblies of people within 1 km. As contingency evidence it also lists **landing
+candidates** inside the contingency volume, scored by slope, land cover and population, each with
+its reasons in words.
+
+Landing candidates are places for the pilot to judge on site, never cleared landing sites: the
+data know nothing of wires, fences, vehicles or people there at the time.
 
 Every result carries the label **"SORA Step 2 / Step 8 evidence — not a GRC, ARC or SAIL"**.
 AirBrief never computes the final ground risk class, mitigations, air risk class, SAIL or OSOs:
@@ -108,6 +113,27 @@ German LBA (Luftfahrt-Bundesamt) operational-volume method for the contingency v
    assemblies as > 50,000 people/km²). A GRB wider than 1 km makes the list context only (§4.8.4 (c);
    issue `assemblies_not_applicable`).
 
+9. **Landing candidates** (contingency evidence; not a SORA step): square cells of 30 m, about one
+   Copernicus GLO-30 pixel (doubled until at most 5,000 cells), centred inside the contingency
+   volume, are scored out of 100:
+
+   | Part | Weight | Score 0–1 | Data |
+   |---|---|---|---|
+   | Slope | 40 % | `1 − min(slope / 15°, 1)`; unknown slope 0 | DEM, finite differences 30 m around the centre |
+   | Land cover | 40 % | grass or open ground 1, farmland 0.8, other or not mapped 0.4, forest or scrub 0.1, built-up 0 | `landcover` layer: the smallest OSM area at the centre |
+   | Population | 20 % | `1 − min(log10(1 + d) / log10(1 + 50,000), 1)`; unknown 0 | population raster, people/km² |
+
+   Cells in water (the `water` layer or the water class) or touching an assembly of step 8 are
+   left out. The best ten, each at least `max(2 cells, √(CV area / 10))` from the others so they
+   spread over the volume, are listed; equal scores (to 0.1) go to the cell nearest the flight
+   geography. Each candidate has three reasons in words, for example "Nearly level (0.1°).",
+   "Grass or open ground (landuse=meadow).", "About 250 people/km² (< 500 people/km²)." Slopes
+   up to 3° read "nearly level", up to 7° "gentle", up to 15° "steep: the aircraft may slide or
+   tip over", beyond that "too steep". A pack with neither a DEM nor a land-cover layer gives no
+   candidates (`landing_not_assessed`); without one of them the other parts still count
+   (`landing_slope_unknown`, `landcover_layer_missing`, the reasons say so); a volume that is all
+   water or venues gives `no_landing_candidates` (warning).
+
 The result's `method` text repeats every formula with its numbers, and every term is returned in
 `volume.terms[]` with its formula and source.
 
@@ -127,13 +153,21 @@ geometry + 1:1 (height) or ballistic buffer, density sampled at H3 cell centroid
 - `adjacent_mean_density_per_km2`, `adjacent_people`, `adjacent_area_km2`, `adjacent_coverage`;
 - `assemblies[{name, source (datapack|user), kind, capacity, band, band_label, distance_m, lon, lat,
   start_utc, end_utc, note}]`;
+- `landing{grid_m, cells_scored, cells_excluded, min_separation_m, weights, land_cover_layer, dem,
+  candidates[{rank, id, lon, lat, score, breakdown{slope, land_cover, population}, slope_deg,
+  land_cover, land_cover_tag, density_per_km2, density_band, reasons[]}]}` (`null` for the
+  footprint method, a pack with neither terrain nor land cover, or a result stored before it;
+  `land_cover` is `null` when the pack has no land-cover layer, `land_cover_tag` `null` where no
+  area is mapped; `dem` is the DEM's own caveat, as in the other modules);
 - layers `flight_geography`, `contingency_volume`, `ground_risk_buffer` (the ring between CV and
-  footprint), `adjacent_area` (the ring), `assemblies`, plus `input` and `footprint`.
+  footprint), `adjacent_area` (the ring), `assemblies`, `landing_candidates` (points with rank,
+  score, slope, land cover, density and the reasons joined), plus `input` and `footprint`.
 
 **Exports** (`GET /api/analyses/{id}/export/`): GeoJSON adds the averaged squares as `density` and
 the top ten as `hotspots` (ranked), corners inverse-projected from the local frame. The CSV of a
 volume result holds several tables, each row naming it in the first column: `volume` (one row of
-sizes and Step 8 figures), `volume_term`, `grid_cell` and `assembly`. Footprint-method results
+sizes and Step 8 figures), `volume_term`, `grid_cell`, `assembly` and `landing_candidate` (reasons
+joined by spaces; also `?table=landing` alone). Footprint-method results
 keep their single H3 `cells` table. The UAOP protobuf contract adds `GroundRiskEvidence.
 operational_volume` (`OperationalVolume` with the sizes, `adjacent_coverage`, `grb_rule` and
 `aircraft`; `VolumeTerm`; `AssemblyEvidence`), additive only.
@@ -143,9 +177,12 @@ preview of the sizes, the terms under *Contingency volume terms* (each with its 
 the adjacent-area switch and the grid size; *Assemblies and events*. Results: the evidence label,
 KPI tiles, the S_CV terms as a stacked bar and a table, SORA 2.5 Table 2 with the applying cell
 marked (accessible table, marker + text, not colour alone), the adjacent-area figures, the
-assemblies table (rows zoom the map), hotspots, method, notes. Map: adjacent ring as a light wash,
-density squares (viridis, log scale), the GRB hatched, the CV dashed, the FG solid, hotspots and
-assemblies with labels; a legend lists each.
+assemblies table (rows zoom the map), the landing-candidates table (rank, score, slope, land cover
+with its OSM tag, density and the reasons; rows zoom the map; the DEM caveat under it), hotspots,
+method, notes. Map: adjacent ring as a light wash, density squares (viridis, log scale), the GRB
+hatched, the CV dashed, the FG solid, hotspots, assemblies with labels and landing candidates
+numbered by rank; a legend lists each. The report and the brief show the candidates too
+([brief](brief.md), section *Containment and contingency*).
 
 ## Data
 
@@ -158,6 +195,27 @@ largest). The synthetic pack has two: "Synthetic Kengeri stadium" (45,000 people
 of the Bengaluru survey sample) and "Synthetic city market" (capacity unknown, near the city
 centre). A pack without the layer still runs (issue `assemblies_layer_missing`: only user entries
 were checked).
+
+The landing candidates read the optional `landcover` layer (`landcover.geojson`: polygons with
+`land_cover`, `tag`, `name`, `area_m2`). `python -m seed.datapack --region …` fetches it from
+OpenStreetMap through Overpass (`wr["natural"~…]`, `wr["landuse"~…]`, `wr["leisure"~…]` for the
+values of `OSM_LAND_COVER` in `airbrief_core/data/landcover.py`, ODbL), keeping areas of at least
+2,500 m²; an existing pack gets it with `python -m seed.datapack --refetch <pack folder> --layers
+landcover`. When Overpass doesn't answer, water and land cover are read from the pack's offline map
+instead (the manifest says `"source": "protomaps", "from_basemap": true`; no names, the same
+classes); `--refetch … --from-basemap` does that on purpose ([`../data-guide.md`](../data-guide.md)). The tags map to six classes: `natural` first (water, wetland → water; wood, scrub →
+forest; grassland, heath, sand, beach → grass or open; bare rock, scree → other), then `landuse`
+(residential, commercial, industrial, retail, construction, railway, education, institutional,
+religious, garages, farmyard, greenhouses → built-up; farmland, orchard, vineyard, plant nursery,
+allotments → farmland; forest; grass, meadow, recreation ground, village green, greenfield → grass
+or open; reservoir, basin → water; cemetery, quarry, landfill, military, brownfield → other), then
+`leisure` (park, pitch, golf course, common → grass or open). Where areas overlap (a pond in a park
+in a residential area), the smallest one gives the class.
+
+The synthetic pack has six areas: around a steep knoll west of the city (60 m high, slopes of about
+10° 150–250 m from its top, `SYNTHETIC_KNOLL` in `seed/datapack.py`) a meadow over flat ground and
+the knoll's flanks with a village east of it, all at 250 people/km²; and around the Bengaluru survey
+sample farmland, a playing field, a grove and a township.
 
 ## Limits and caveats
 
@@ -172,6 +230,12 @@ were checked).
 - The density grid is laid out in a local frame centred on the operation; for very long routes
   (hundreds of km) cells far from the centre are slightly rotated against north (exports use the
   exact corners).
+- Landing candidates are scored at cell centres only. Copernicus DEMs are surface models: roofs and
+  canopy make built-up areas and forests look steeper, and a flat roof can look level. OSM land
+  cover is incomplete in many places ("not mapped" scores as other), is not dated and says nothing
+  of crops, fences, wires, poles, vehicles or people on the day; power lines and obstacles are not
+  part of the score. The weights and limits (15°, 50,000 people/km²) are AirBrief's choice, not a
+  standard. The pilot judges every candidate.
 
 ## Airspace: not assessed, and interim DGCA wording
 
@@ -205,7 +269,11 @@ With the synthetic demo pack (`python -m seed.datapack --synthetic --name demo`)
    as "Your entry", < 40,000 people.
 4. On the map: the survey area solid, a dashed CV line 47 m out, the hatched GRB to 200 m, the
    light adjacent ring to about 5 km, the stadium marker labelled.
-5. Airspace: upload a GeoJSON point at 10.0, 45.0 (outside the pack) and run **Check airspace**:
+5. *Landing candidates (10)*: 1,563 cells of 30 m scored, candidates at least 374 m apart. #1 scores
+   **84.5**: nearly level (0.1°), grass or open ground (landuse=grass, the synthetic playing field),
+   about 3,807 people/km²; farmland candidates follow at about 76; the township and the grove are
+   further down. Clicking a row zooms the map to that numbered marker.
+6. Airspace: upload a GeoJSON point at 10.0, 45.0 (outside the pack) and run **Check airspace**:
    "Airspace: Caution", the banner *Airspace not assessed*, and the *Verify on Digital Sky* link.
 
 Automated: `tests/core/test_groundrisk.py` (all 35 Table 2 cells, 121 m/s at 20 m → 40 m column,
@@ -213,6 +281,10 @@ Automated: `tests/core/test_groundrisk.py` (all 35 Table 2 cells, 121 m/s at 20 
 S_CM = 19.87 m, fixed-wing φ = 30° → 39.74 m at 15 m/s and 70.648 m at 20 m/s, the 5/35 km clamps,
 assembly coordinate ranges and UTC time windows, Table 4 grid sizes, a uniform
 raster giving an adjacent mean equal to its density, FG ⊂ CV ⊂ GRB ⊂ adjacent, assemblies at
-999 m in / 1001 m out, partial coverage), `tests/core/test_airspace.py` (no pack / no aerodrome
+999 m in / 1001 m out, partial coverage), `tests/core/test_landing.py` (OSM tags to classes, the
+smallest area wins, the Overpass converter, the score by hand, and on the synthetic knoll a flat
+field 89.6 > a 10° slope about 63 > a built-up area 49.6 at the same population; water and venues
+left out; a pack without land cover), `tests/core/test_airspace.py` (no pack / no aerodrome
 layer / outside the pack → caution + `not_assessed`; DGCA wording), `tests/api/test_ground_risk_api.py`
-(parameter round trip, exports, 422s, meta), `frontend/e2e/groundrisk.spec.ts`.
+(parameter round trip, exports with the `landing_candidate` table, the brief's containment section,
+422s, meta), `frontend/e2e/groundrisk.spec.ts`.

@@ -62,18 +62,36 @@ Copernicus DEM and WorldPop:
 python -m seed.datapack --bbox 77.3,12.7,77.9,13.2 --name bengaluru --iso3 IND
 ```
 
+Or take a ready-made one (Bengaluru, Zurich, San Francisco) from the latest release:
+
+```bash
+python -m seed.datapack --install https://github.com/Praddyx15/AirBrief/releases/latest/download/airbrief-pack-bengaluru.zip
+```
+
+Not every check needs every layer. [`docs/data-guide.md`](docs/data-guide.md) lists what terrain,
+OpenStreetMap, population and the offline map are each for, what they take on disk, and how to
+build only what your work uses.
+
 ## Works with FlightMD
 
 [FlightMD](https://github.com/Praddyx15/FlightMD) reads the flight log after the flight. Paste a
-brief's hash when you upload the log and the report remembers the plan; from any FlightMD report,
-**Audit airspace in AirBrief** opens the same flight here. Set `FLIGHTMD_API_URL` so AirBrief can
-fetch the report.
+brief's hash when you upload the log and the report remembers the plan, with **Open in AirBrief**
+back to the brief; from any FlightMD report, **Audit airspace in AirBrief** opens the same flight
+here. Set `FLIGHTMD_API_URL` so AirBrief can fetch the report; running the two side by side is in
+[`docs/features/with-flightmd.md`](docs/features/with-flightmd.md).
 
 ## More
 
 - [`docs/SPEC.md`](docs/SPEC.md): the API (also live at http://localhost:8000/docs)
+- [`docs/MCP.md`](docs/MCP.md): the MCP server, for AI assistants
 - [`docs/features/`](docs/features/): how each check works
+- [`docs/data-guide.md`](docs/data-guide.md): which data each use needs, and pack sizes
 - [`docs/rules/dgca.md`](docs/rules/dgca.md): where every DGCA number comes from
+- [`docs/rules/faa.md`](docs/rules/faa.md): where every FAA Part 107 number comes from, and the US packs' FAA data
+- [`docs/rules/nz.md`](docs/rules/nz.md): New Zealand's Part 101 rules, value by value
+- [`docs/rules/au.md`](docs/rules/au.md): Australia's Part 101 rules and its controlled aerodromes
+- [`docs/rules/uk.md`](docs/rules/uk.md): the UK's rules and the NATS restriction zones
+- [`docs/rules/br.md`](docs/rules/br.md): Brazil's ICA 100-40 and its Flight Restriction Zones
 - [`testing/`](testing/README.md): running the tests
 - [`DEPLOYMENT.md`](DEPLOYMENT.md), [`DOCKER.md`](DOCKER.md): hosting it
 - [`SECURITY.md`](SECURITY.md): reporting a vulnerability

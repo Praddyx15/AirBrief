@@ -8,7 +8,7 @@
 
 Airspace permission, SORA ground-risk classes and terrain feasibility are regulatory decisions.
 UAOP already owns mission planning and a compliance engine. If AirBrief also issued decisions, the
-suite would have two sources of truth, and an illustrative map could be mistaken for an official
+two would be two sources of truth, and an illustrative map could be mistaken for an official
 one. In India the authority is DGCA Digital Sky.
 
 ## Decision
@@ -38,7 +38,7 @@ one. In India the authority is DGCA Digital Sky.
 
 ## Consequences
 
-- Ownership across the suite is clear, and no regulatory logic is duplicated.
+- Ownership between AirBrief and UAOP is clear, and no regulatory logic is duplicated.
 - Users must take the final step (the official map, the operator's assessment) themselves, and the
   product says so plainly.
 - The contracts must carry enough provenance (data pack, synthetic flag, versions) for UAOP to judge

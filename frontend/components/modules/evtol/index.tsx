@@ -8,6 +8,7 @@
 import * as React from "react";
 import type { PickingInfo } from "@deck.gl/core";
 import { Building2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 import { VIRIDIS_STOPS, ZONE_LABEL, viridis } from "@/lib/colors";
 import { areaParts, formatCoord, formatHeight, formatLength, formatNumber, formatPercent, heightParts, lengthParts, parseNumberText } from "@/lib/format";
@@ -20,6 +21,7 @@ import {
   type ModulePanelProps,
   type ModuleResultsProps,
 } from "@/lib/modules";
+import { tr } from "@/lib/messages";
 import { useAnalyses, useMyDatasetAnalysisIds } from "@/lib/queries";
 import { OBSTACLE_HEIGHT_SOURCE_LABEL, UNVERIFIED_BANDS, UNVERIFIED_BAND_HINT, UNVERIFIED_BAND_LABEL, ZONE_PROFILE_LABEL } from "@/lib/labels";
 import { useSettings, useUi, useUnits } from "@/lib/store";
@@ -42,6 +44,7 @@ import {
   type UnverifiedBand,
   type ZoneHit,
 } from "@/lib/types";
+import evtol from "@/messages/en/evtol.json";
 import { derived, geoJsonLayer, h3Layer, mapPalette, pointLayer, textLabelLayer } from "@/components/map/layers/common";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
@@ -81,7 +84,14 @@ import {
   type HeightReferenceState,
 } from "../shared";
 import { HeightProfileChart, HeightStretchTable, HeightsNotAssessedBanner, heightRangeParts, heightStretches } from "../height-profile";
-import { ZoneRulesField, useRingsProfile, zoneRulesFromParams, zoneRulesParams, type ZoneRulesValue } from "../airspace/zone-inputs";
+import {
+  ZoneRulesField,
+  useRingsProfile,
+  useRulesJurisdiction,
+  zoneRulesFromParams,
+  zoneRulesParams,
+  type ZoneRulesValue,
+} from "../airspace/zone-inputs";
 import { ChoiceField, ChoicesHint } from "../assessment-choices";
 
 /** Corridor height defaults (airbrief_core EvtolCorridorParams). */
@@ -92,28 +102,25 @@ const CORRIDOR_DEFAULTS = { resolution: 8, maxCells: 60_000, studyMargin: 3, noi
 const DEFAULT_COST_WEIGHTS: CorridorWeights = { ground_risk: 0.5, airspace: 0.3, obstacles: 0.2 };
 
 const COST_FACTORS: { key: keyof CorridorWeights; label: string; hint: string }[] = [
-  { key: "ground_risk", label: "Ground risk cost", hint: "Weight of the population density under the route (relative to the densest cell)." },
-  { key: "airspace", label: "Airspace cost", hint: "Weight of yellow zones, and of red ones when they are not avoided." },
-  { key: "obstacles", label: "Obstacle cost", hint: "Weight of tall structures, relative to the cruise height less the clearance." },
+  { key: "ground_risk", label: tr("evtol.costFactors.groundRisk"), hint: tr("evtol.costFactors.groundRiskHint") },
+  { key: "airspace", label: tr("evtol.costFactors.airspace"), hint: tr("evtol.costFactors.airspaceHint") },
+  { key: "obstacles", label: tr("evtol.costFactors.obstacles"), hint: tr("evtol.costFactors.obstaclesHint") },
 ];
 
 /** Siting defaults (EvtolSitingParams). */
 const SITING_DEFAULTS = { obstacleRadius: 500, maxCells: 20_000 } as const;
 
 /** The corridor's two cruise references, as the shared height-reference control explains them here. */
-const CRUISE_HINTS = {
-  agl: "One level, set by the highest ground (and the tallest obstacle) along the route plus the cruise height.",
-  amsl: "A fixed level above mean sea level: the height above the ground changes along the route.",
-} as const;
+const CRUISE_HINTS = evtol.cruiseHints;
 
 type Criterion = keyof SitingWeights;
 
 const CRITERIA: { key: Criterion; label: string; hint: string }[] = [
-  { key: "demand", label: "Demand", hint: "People living nearby (more is better)." },
-  { key: "access", label: "Access", hint: "Distance to stations and transit (closer is better)." },
-  { key: "airspace", label: "Airspace", hint: "Zone class (green is best, red is excluded)." },
-  { key: "obstacles", label: "Obstacles", hint: "Tall structures nearby (fewer is better)." },
-  { key: "slope", label: "Terrain slope", hint: "Flatter ground is better." },
+  { key: "demand", label: tr("evtol.criteria.demand"), hint: tr("evtol.criteria.demandHint") },
+  { key: "access", label: tr("evtol.criteria.access"), hint: tr("evtol.criteria.accessHint") },
+  { key: "airspace", label: tr("evtol.criteria.airspace"), hint: tr("evtol.criteria.airspaceHint") },
+  { key: "obstacles", label: tr("evtol.criteria.obstacles"), hint: tr("evtol.criteria.obstaclesHint") },
+  { key: "slope", label: tr("evtol.criteria.slope"), hint: tr("evtol.criteria.slopeHint") },
 ];
 
 const DEFAULT_WEIGHTS: SitingWeights = { demand: 0.35, access: 0.2, airspace: 0.2, obstacles: 0.15, slope: 0.1 };
@@ -159,6 +166,7 @@ function WeightControl({
   value: number;
   onChange: (value: number) => void;
 }) {
+  const t = useTranslations("evtol");
   const id = React.useId();
   // A weight typed outside 0–1 is clamped on leaving the field (or on Enter), and the note says so
   // until the weight changes some other way (typing, slider, reopened analysis). Fiddly: leaving
@@ -172,7 +180,7 @@ function WeightControl({
   };
   const clampNote =
     clamped && Math.abs(clamped.used - value) < 1e-9
-      ? `Weights range from 0 to 1: ${formatNumber(clamped.typed)} was set to ${formatNumber(clamped.used, { decimals: 2 })}.`
+      ? t("weight.clamped", { typed: formatNumber(clamped.typed), used: formatNumber(clamped.used, { decimals: 2 }) })
       : null;
   return (
     <div className="space-y-1">
@@ -205,7 +213,7 @@ function WeightControl({
           setClamped(null);
           onChange(v[0] ?? 0);
         }}
-        thumbLabels={[`${label} weight`]}
+        thumbLabels={[t("weight.thumb", { label })]}
         getValueText={(v) => `${formatNumber(v, { maximumFractionDigits: 2 })}`}
       />
       <p id={`${id}-hint`} className="text-xs text-fg-muted">
@@ -220,6 +228,7 @@ function WeightControl({
 }
 
 function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: ModulePanelProps) {
+  const t = useTranslations("evtol");
   const runner = useAnalysisRunner();
   const sitingForm = useFormErrors();
   const corridorForm = useFormErrors();
@@ -262,6 +271,8 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
   // One rule set for both tabs, as the map's context rings show one.
   const [rules, setRules] = React.useState<ZoneRulesValue>(() => zoneRulesFromParams({}));
   useRingsProfile(rules.profile);
+  // the 0–5 km band to verify on Digital Sky exists only under India's rules
+  const indiaRules = useRulesJurisdiction(rules) === "IN";
   // Like the rules, one choice for both tabs; null follows the setting.
   const unverifiedSetting = useSettings((s) => s.unverifiedBand);
   const [unverifiedRun, setUnverifiedBand] = React.useState<UnverifiedBand | null>(null);
@@ -282,7 +293,13 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
       if (!out.some((c) => c.key === choice.key)) out.push(choice);
     };
     for (const c of sitingResult?.candidates ?? []) {
-      add({ key: pointKey(c.lon, c.lat), label: `Site #${c.rank} (score ${fmtScore(c.score)})`, name: `Site #${c.rank}`, lon: c.lon, lat: c.lat });
+      add({
+        key: pointKey(c.lon, c.lat),
+        label: t("panel.siteChoice", { rank: c.rank, score: fmtScore(c.score) }),
+        name: t("panel.siteName", { rank: c.rank }),
+        lon: c.lon,
+        lat: c.lat,
+      });
     }
     for (const f of features?.features ?? []) {
       if (f.geometry?.type !== "Point") continue;
@@ -291,7 +308,7 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
     }
     for (const c of openedEndpoints) add(c);
     return out;
-  }, [sitingResult, features, openedEndpoints]);
+  }, [sitingResult, features, openedEndpoints, t]);
 
   React.useEffect(() => {
     if (choices.length >= 2) {
@@ -351,11 +368,11 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
       const origin = paramLonLat(p.origin);
       const destination = paramLonLat(p.destination);
       if (origin && destination) {
-        const endpoint = ([lon, lat]: [number, number], name: unknown, fallback: string): PointChoice => {
-          const base = typeof name === "string" && name.trim() ? name.trim() : `${fallback} ${formatCoord(lon, lat)}`;
-          return { key: pointKey(lon, lat), label: `${base} (opened corridor)`, name: base, lon, lat };
+        const endpoint = ([lon, lat]: [number, number], name: unknown, fallback: "panel.openedOrigin" | "panel.openedDestination"): PointChoice => {
+          const base = typeof name === "string" && name.trim() ? name.trim() : t(fallback, { coord: formatCoord(lon, lat) });
+          return { key: pointKey(lon, lat), label: t("panel.openedEndpoint", { name: base }), name: base, lon, lat };
         };
-        setOpenedEndpoints([endpoint(origin, p.origin_name, "Origin"), endpoint(destination, p.destination_name, "Destination")]);
+        setOpenedEndpoints([endpoint(origin, p.origin_name, "panel.openedOrigin"), endpoint(destination, p.destination_name, "panel.openedDestination")]);
         setOriginKey(pointKey(origin[0], origin[1]));
         setDestinationKey(pointKey(destination[0], destination[1]));
       }
@@ -387,7 +404,7 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
       setMinAgl(paramNumber(p, "min_agl_m") ?? CORRIDOR_HEIGHTS.minAgl);
       setCeiling(paramNumber(p, "ceiling_agl_m"));
     }
-  }, [analysis]);
+  }, [analysis, t]);
 
   // A run that could not start is reported inline, above the Run button of the form that started it.
   const [lastRunTab, setLastRunTab] = React.useState<typeof tab>("siting");
@@ -410,24 +427,24 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
   const ready = file?.status === "COMPLETED";
   const weightSum = CRITERIA.reduce((s, c) => s + weights[c.key], 0);
   const sitingBlocked = !file
-    ? "Draw or paste the study area, or open a dataset with its polygon."
+    ? t("panel.sitingNoFile")
     : !ready
-      ? "Wait for the dataset to finish processing."
+      ? t("panel.processing")
       : polygonCount === 0
-        ? "Siting needs a study-area polygon."
+        ? t("panel.sitingNoPolygon")
         : weightSum <= 0
-          ? "Give at least one criterion a weight above zero."
+          ? t("panel.sitingNoWeight")
           : null;
 
   const origin = choices.find((c) => c.key === originKey) ?? null;
   const destination = choices.find((c) => c.key === destinationKey) ?? null;
   const corridorBlocked =
     choices.length < 2
-      ? "Run siting first or open a dataset with two point features (origin and destination)."
+      ? t("panel.corridorNoPoints")
       : !origin || !destination
-        ? "Choose an origin and a destination."
+        ? t("panel.corridorNoEndpoints")
         : origin.key === destination.key
-          ? "Origin and destination must differ."
+          ? t("panel.corridorSameEndpoints")
           : null;
 
   const runSiting = sitingForm.guard(() => {
@@ -486,9 +503,9 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
     );
   });
 
-  const unverifiedField = (
+  const unverifiedField = indiaRules ? (
     <ChoiceField
-      legend="Within 5 km of an airport (verify on Digital Sky)"
+      legend={t("panel.unverifiedBand")}
       choices={UNVERIFIED_BANDS}
       labels={UNVERIFIED_BAND_LABEL}
       hints={UNVERIFIED_BAND_HINT}
@@ -496,60 +513,61 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
       setting={unverifiedSetting}
       onChange={setUnverifiedBand}
     />
-  );
+  ) : null;
 
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="space-y-3 text-sm">
       <ChoicesHint choice="unverifiedBand" />
       <TabsList className="grid w-full grid-cols-2">
-        <TabsTrigger value="siting">Vertiport siting</TabsTrigger>
-        <TabsTrigger value="corridor">Corridor</TabsTrigger>
+        <TabsTrigger value="siting">{t("panel.siting")}</TabsTrigger>
+        <TabsTrigger value="corridor">{t("panel.corridor")}</TabsTrigger>
       </TabsList>
 
       <TabsContent value="siting">
-        <form className="space-y-4" onSubmit={(e) => e.preventDefault()} aria-label="Vertiport siting">
+        <form className="space-y-4" onSubmit={(e) => e.preventDefault()} aria-label={t("panel.siting")}>
           {!file ? (
-            <PlanStartHint purpose="Siting scores every hexagon of a study area: draw it, paste it or type its corners." tools={["area"]} paste />
+            <PlanStartHint purpose={t("panel.sitingPurpose")} tools={["area"]} paste />
           ) : (
-            <InputHint>Scores every hexagon in the study area and picks the best separated sites.</InputHint>
+            <InputHint>{t("panel.sitingHint")}</InputHint>
           )}
           <FormErrorSummary form={sitingForm} />
-          <ModuleSection title="Criteria weights" aside={<span className="num text-xs text-fg-muted">sum {formatNumber(weightSum, { maximumFractionDigits: 2 })}</span>}>
+          <ModuleSection
+            title={t("panel.weights")}
+            aside={<span className="num text-xs text-fg-muted">{t("panel.weightSum", { sum: formatNumber(weightSum, { maximumFractionDigits: 2 }) })}</span>}
+          >
             {CRITERIA.map((c) => (
               <WeightControl key={c.key} label={c.label} hint={c.hint} value={weights[c.key]} onChange={(v) => setWeights((w) => ({ ...w, [c.key]: v }))} />
             ))}
-            <p className="text-xs text-fg-muted">Weights are normalised by their sum.</p>
+            <p className="text-xs text-fg-muted">{t("panel.weightsNote")}</p>
           </ModuleSection>
-          <ModuleSection title="Sites">
-            <NumField label="Number of sites" value={topN} onChange={setTopN} min={1} max={50} decimals={0} integer form={sitingForm} />
-            <NumField label="Minimum separation" unit="km" value={separation} onChange={setSeparation} min={0} max={50} step={0.5} form={sitingForm} />
+          <ModuleSection title={t("panel.sites")}>
+            <NumField label={t("panel.topN")} value={topN} onChange={setTopN} min={1} max={50} decimals={0} integer form={sitingForm} />
+            <NumField label={t("panel.separation")} unit="km" value={separation} onChange={setSeparation} min={0} max={50} step={0.5} form={sitingForm} />
           </ModuleSection>
-          <ModuleSection title="Zone rules">
+          <ModuleSection title={t("panel.zoneRules")}>
             <ZoneRulesField value={rules} onChange={setRules} form={sitingForm} />
             <p className="text-xs text-fg-muted">
-              {unverifiedBand === "exclude"
-                ? "A site within 5 km of an airport perimeter (DGCA 2021) is excluded, like one in a red zone: the published rule does not say whether it is red."
-                : "A site within 5 km of an airport perimeter (DGCA 2021) scores as permission required and is marked “Verify on Digital Sky”: the published rule does not say whether it is red."}
+              {unverifiedBand === "exclude" ? t("panel.sitingUnverifiedExclude") : t("panel.sitingUnverifiedPermission")}
             </p>
             {unverifiedField}
           </ModuleSection>
           <Advanced form={sitingForm}>
-            <NumField label="Demand radius" unit="km" value={demandRadius} onChange={setDemandRadius} min={0.1} max={20} form={sitingForm} />
-            <NumField label="Access radius" unit="km" value={accessRadius} onChange={setAccessRadius} min={0.1} max={20} form={sitingForm} />
-            <NumField label="Maximum slope" unit="°" value={maxSlope} onChange={setMaxSlope} min={0.5} max={45} form={sitingForm} />
-            <NumField label="Grid resolution (H3)" value={resolution} onChange={setResolution} min={6} max={9} decimals={0} integer form={sitingForm} />
+            <NumField label={t("panel.demandRadius")} unit="km" value={demandRadius} onChange={setDemandRadius} min={0.1} max={20} form={sitingForm} />
+            <NumField label={t("panel.accessRadius")} unit="km" value={accessRadius} onChange={setAccessRadius} min={0.1} max={20} form={sitingForm} />
+            <NumField label={t("panel.maxSlope")} unit="°" value={maxSlope} onChange={setMaxSlope} min={0.5} max={45} form={sitingForm} />
+            <NumField label={t("panel.resolution")} value={resolution} onChange={setResolution} min={6} max={9} decimals={0} integer form={sitingForm} />
             <NumField
-              label="Obstacle radius"
+              label={t("panel.obstacleRadius")}
               unit="m"
               value={obstacleRadius}
               onChange={setObstacleRadius}
               min={1}
               max={5000}
-              hint="Tall structures this close to a cell lower its obstacle score."
+              hint={t("panel.obstacleRadiusHint")}
               form={sitingForm}
             />
             <NumField
-              label="Cell limit"
+              label={t("panel.cellLimit")}
               value={sitingCells}
               onChange={setSitingCells}
               min={100}
@@ -557,30 +575,30 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
               step={1000}
               decimals={0}
               integer
-              hint="Most hexagons scored; a larger study area at a fine resolution is cut, and the result says so."
+              hint={t("panel.sitingCellsHint")}
               form={sitingForm}
             />
-            <SwitchField label="Exclude water" checked={excludeWater} onChange={setExcludeWater} />
-            <SwitchField label="Exclude red zones" checked={excludeRed} onChange={setExcludeRed} />
+            <SwitchField label={t("panel.excludeWater")} checked={excludeWater} onChange={setExcludeWater} />
+            <SwitchField label={t("panel.excludeRed")} checked={excludeRed} onChange={setExcludeRed} />
           </Advanced>
           {runner.error && lastRunTab === "siting" ? (
-            <ErrorState compact error={runner.error} title="Vertiport siting could not start" onRetry={sitingBlocked ? undefined : runSiting} retrying={runner.isPending} />
+            <ErrorState compact error={runner.error} title={t("panel.sitingFailed")} onRetry={sitingBlocked ? undefined : runSiting} retrying={runner.isPending} />
           ) : null}
-          <RunButton onRun={runSiting} pending={runner.isPending} disabledReason={sitingBlocked} label="Score sites" />
+          <RunButton onRun={runSiting} pending={runner.isPending} disabledReason={sitingBlocked} label={t("panel.runSiting")} />
         </form>
       </TabsContent>
 
       <TabsContent value="corridor">
-        <form className="space-y-4" onSubmit={(e) => e.preventDefault()} aria-label="Corridor routing">
-          <InputHint>Routes the lowest-cost corridor between two sites, avoiding red zones, tall obstacles and dense areas.</InputHint>
+        <form className="space-y-4" onSubmit={(e) => e.preventDefault()} aria-label={t("panel.corridorForm")}>
+          <InputHint>{t("panel.corridorHint")}</InputHint>
           <FormErrorSummary form={corridorForm} />
-          <ModuleSection title="Endpoints">
+          <ModuleSection title={t("panel.endpoints")}>
             {(["origin", "destination"] as const).map((which) => (
               <div key={which} className="space-y-1.5">
-                <Label htmlFor={`evtol-${which}`}>{which === "origin" ? "Origin" : "Destination"}</Label>
+                <Label htmlFor={`evtol-${which}`}>{t(which === "origin" ? "panel.origin" : "panel.destination")}</Label>
                 <Select value={which === "origin" ? originKey : destinationKey} onValueChange={which === "origin" ? setOriginKey : setDestinationKey} disabled={choices.length === 0}>
                   <SelectTrigger id={`evtol-${which}`}>
-                    <SelectValue placeholder="No points available" />
+                    <SelectValue placeholder={t("panel.noPoints")} />
                   </SelectTrigger>
                   <SelectContent>
                     {choices.map((c) => (
@@ -593,7 +611,7 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
               </div>
             ))}
           </ModuleSection>
-          <ModuleSection title="Flight">
+          <ModuleSection title={t("panel.flight")}>
             <HeightReferenceField
               value={cruiseRef}
               onChange={setCruiseRef}
@@ -601,69 +619,67 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
               references={["agl", "amsl"]}
               hints={CRUISE_HINTS}
               position={false}
-              elevationLabel="Origin ground elevation"
+              elevationLabel={t("panel.originElevation")}
               pickId="evtol-origin"
             />
             {cruiseAmslMode ? (
               <NumField
-                label="Cruise level (AMSL)"
+                label={t("panel.cruiseAmsl")}
                 unit="m"
                 value={cruiseAmsl}
                 onChange={setCruiseAmsl}
                 min={1}
                 max={12000}
-                hint="The level flown, above mean sea level."
+                hint={t("panel.cruiseAmslHint")}
                 form={corridorForm}
               />
             ) : null}
             <NumField
-              label="Cruise height above ground"
+              label={t("panel.cruiseAgl")}
               unit="m"
               value={cruise}
               onChange={setCruise}
               min={10}
               max={3000}
-              hint={cruiseAmslMode ? "Used to report the level that would clear the highest ground by this much." : undefined}
+              hint={cruiseAmslMode ? t("panel.cruiseAglHint") : undefined}
               form={corridorForm}
             />
             <NumField
-              label="Minimum height above ground"
+              label={t("panel.minAgl")}
               unit="m"
               value={minAgl}
               onChange={setMinAgl}
               min={0}
               max={3000}
-              hint="Stretches of the route lower than this above the ground are reported."
+              hint={t("panel.minAglHint")}
               form={corridorForm}
             />
             <NumField
-              label="Ceiling above ground"
+              label={t("panel.ceiling")}
               unit="m"
               value={ceiling}
               onChange={setCeiling}
               min={1}
               max={12000}
               optional
-              hint="Empty: none. Stretches of the route higher than this above the ground are reported."
+              hint={t("panel.ceilingHint")}
               form={corridorForm}
             />
-            <NumField label="Cruise speed" unit="km/h" value={speed} onChange={setSpeed} min={10} max={1000} form={corridorForm} />
-            <NumField label="Corridor width" unit="m" value={width} onChange={setWidth} min={10} max={5000} form={corridorForm} />
+            <NumField label={t("panel.speed")} unit="km/h" value={speed} onChange={setSpeed} min={10} max={1000} form={corridorForm} />
+            <NumField label={t("panel.width")} unit="m" value={width} onChange={setWidth} min={10} max={5000} form={corridorForm} />
           </ModuleSection>
-          <ModuleSection title="Zone rules">
+          <ModuleSection title={t("panel.zoneRules")}>
             <ZoneRulesField value={rules} onChange={setRules} form={corridorForm} />
             <p className="text-xs text-fg-muted">
-              Bands are judged at the cruise height. The 0–5 km band (DGCA 2021){" "}
-              {unverifiedBand === "exclude" ? "is impassable, like a red zone," : "costs as much as a permission zone"} and is named in the
-              results: it may hold red zones.
+              {unverifiedBand === "exclude" ? t("panel.corridorUnverifiedExclude") : t("panel.corridorUnverifiedPermission")}
             </p>
             {unverifiedField}
           </ModuleSection>
           <Advanced form={corridorForm}>
-            <NumField label="Energy use" unit="Wh/km" value={energy} onChange={setEnergy} min={1} max={100000} form={corridorForm} />
-            <NumField label="Obstacle clearance" unit="m" value={clearance} onChange={setClearance} min={0} max={1000} form={corridorForm} />
+            <NumField label={t("panel.energy")} unit="Wh/km" value={energy} onChange={setEnergy} min={1} max={100000} form={corridorForm} />
+            <NumField label={t("panel.clearance")} unit="m" value={clearance} onChange={setClearance} min={0} max={1000} form={corridorForm} />
             <NumField
-              label="Noise level at the reference distance"
+              label={t("panel.noiseRef")}
               unit="dB"
               value={noiseRef}
               onChange={setNoiseRef}
@@ -672,20 +688,20 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
               form={corridorForm}
             />
             <NumField
-              label="Noise reference distance"
+              label={t("panel.noiseDistance")}
               unit="m"
               value={noiseDistance}
               onChange={setNoiseDistance}
               min={1}
               max={10_000}
-              hint="Where the noise level above was measured (spherical spreading from there)."
+              hint={t("panel.noiseDistanceHint")}
               form={corridorForm}
             />
-            <NumField label="Noise threshold" unit="dB" value={noiseThreshold} onChange={setNoiseThreshold} min={0} max={200} form={corridorForm} />
-            <SwitchField label="Avoid red zones" checked={avoidRed} onChange={setAvoidRed} />
+            <NumField label={t("panel.noiseThreshold")} unit="dB" value={noiseThreshold} onChange={setNoiseThreshold} min={0} max={200} form={corridorForm} />
+            <SwitchField label={t("panel.avoidRed")} checked={avoidRed} onChange={setAvoidRed} />
             <div role="group" aria-labelledby="evtol-cost-weights" className="space-y-3 rounded border border-border p-3">
               <p id="evtol-cost-weights" className="text-sm font-medium">
-                Route cost weights
+                {t("panel.costWeights")}
               </p>
               {COST_FACTORS.map((f) => (
                 <NumField
@@ -700,11 +716,11 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
                   form={corridorForm}
                 />
               ))}
-              <p className="text-xs text-fg-muted">0 to 5 each; 0 leaves a factor out. Distance always counts, so all at 0 gives the shortest path.</p>
+              <p className="text-xs text-fg-muted">{t("panel.costNote")}</p>
             </div>
-            <NumField label="Grid resolution (H3)" value={corridorResolution} onChange={setCorridorResolution} min={6} max={9} decimals={0} integer form={corridorForm} />
+            <NumField label={t("panel.resolution")} value={corridorResolution} onChange={setCorridorResolution} min={6} max={9} decimals={0} integer form={corridorForm} />
             <NumField
-              label="Cell limit"
+              label={t("panel.cellLimit")}
               value={corridorCells}
               onChange={setCorridorCells}
               min={100}
@@ -712,25 +728,25 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
               step={1000}
               decimals={0}
               integer
-              hint="Most hexagons searched; a larger study area is searched at a coarser resolution, and the result says so."
+              hint={t("panel.corridorCellsHint")}
               form={corridorForm}
             />
             <NumField
-              label="Study area margin"
+              label={t("panel.studyMargin")}
               unit="km"
               value={studyMargin}
               onChange={setStudyMargin}
               min={0}
               max={50}
-              hint="Margin around the two endpoints (or the study area) that the route may use."
+              hint={t("panel.studyMarginHint")}
               form={corridorForm}
             />
-            <NumField label="Profile spacing" unit="m" value={profileSpacing} onChange={setProfileSpacing} min={10} max={2000} form={corridorForm} />
+            <NumField label={t("panel.profileSpacing")} unit="m" value={profileSpacing} onChange={setProfileSpacing} min={10} max={2000} form={corridorForm} />
           </Advanced>
           {runner.error && lastRunTab === "corridor" ? (
-            <ErrorState compact error={runner.error} title="Corridor routing could not start" onRetry={corridorBlocked ? undefined : runCorridor} retrying={runner.isPending} />
+            <ErrorState compact error={runner.error} title={t("panel.corridorFailed")} onRetry={corridorBlocked ? undefined : runCorridor} retrying={runner.isPending} />
           ) : null}
-          <RunButton onRun={runCorridor} pending={runner.isPending} disabledReason={corridorBlocked} label="Route corridor" />
+          <RunButton onRun={runCorridor} pending={runner.isPending} disabledReason={corridorBlocked} label={t("panel.runCorridor")} />
         </form>
       </TabsContent>
     </Tabs>
@@ -739,26 +755,25 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
 
 /** How a site's score adds up: sub-score (0–1) × the criterion's share of the weights × 100. */
 function SiteBreakdown({ site, weights }: { site: SiteCandidate; weights: SitingWeights }) {
+  const t = useTranslations("evtol");
   const total = CRITERIA.reduce((s, c) => s + (weights[c.key] ?? 0), 0);
   return (
     <div className="max-w-lg space-y-1.5">
       <table className="w-full text-sm">
-        <caption className="sr-only">
-          How the score of site {site.rank} adds up: each criterion&apos;s sub-score from 0 to 1, times its share of the weights, gives its points.
-        </caption>
+        <caption className="sr-only">{t("breakdown.caption", { rank: site.rank })}</caption>
         <thead>
           <tr className="text-xs text-fg-muted">
             <th scope="col" className="pb-1 text-left font-medium">
-              Criterion
+              {t("breakdown.criterion")}
             </th>
             <th scope="col" className="pb-1 text-right font-medium">
-              Sub-score
+              {t("breakdown.subScore")}
             </th>
             <th scope="col" className="pb-1 text-right font-medium">
-              Weight
+              {t("breakdown.weight")}
             </th>
             <th scope="col" className="pb-1 text-right font-medium">
-              Points
+              {t("breakdown.points")}
             </th>
           </tr>
         </thead>
@@ -773,7 +788,7 @@ function SiteBreakdown({ site, weights }: { site: SiteCandidate; weights: Siting
                   {c.label}
                 </th>
                 <td className="num py-0.5 text-right">{formatNumber(sub, { decimals: 2 })}</td>
-                <td className="num py-0.5 text-right">× {formatPercent(share, { fraction: true, maximumFractionDigits: 0 })}</td>
+                <td className="num py-0.5 text-right">{t("breakdown.share", { share: formatPercent(share, { fraction: true, maximumFractionDigits: 0 }) })}</td>
                 <td className="py-0.5 pl-3">
                   <div className="flex items-center justify-end gap-2">
                     {/* Track = the criterion's share of 100 points; fill = the points it earned. */}
@@ -792,18 +807,19 @@ function SiteBreakdown({ site, weights }: { site: SiteCandidate; weights: Siting
         <tfoot>
           <tr className="border-t border-border">
             <th scope="row" colSpan={3} className="pt-1 text-left font-medium">
-              Score
+              {t("breakdown.score")}
             </th>
-            <td className="num pt-1 text-right font-semibold">{fmtScore(site.score)} / 100</td>
+            <td className="num pt-1 text-right font-semibold">{t("breakdown.total", { score: fmtScore(site.score) })}</td>
           </tr>
         </tfoot>
       </table>
-      <p className="text-xs text-fg-muted">Points = sub-score × weight share × 100; together they make the score.</p>
+      <p className="text-xs text-fg-muted">{t("breakdown.note")}</p>
     </div>
   );
 }
 
 function SitingResults({ analysis, result }: { analysis: AnalysisInfo; result: EvtolSitingResult }) {
+  const t = useTranslations("evtol");
   const units = useUnits();
   const focus = useFocusMap();
   const highlight = useUi((s) => s.resultHighlight);
@@ -823,47 +839,47 @@ function SitingResults({ analysis, result }: { analysis: AnalysisInfo; result: E
 
   const columns = React.useMemo<DataTableColumn<SiteCandidate>[]>(
     () => [
-      { id: "rank", header: "Rank", numeric: true, width: 56, cell: (c) => c.rank, sortValue: (c) => c.rank },
-      { id: "score", header: "Score", numeric: true, rowHeader: true, cell: (c) => fmtScore(c.score), sortValue: (c) => c.score },
+      { id: "rank", header: t("siting.rank"), numeric: true, width: 56, cell: (c) => c.rank, sortValue: (c) => c.rank },
+      { id: "score", header: t("siting.score"), numeric: true, rowHeader: true, cell: (c) => fmtScore(c.score), sortValue: (c) => c.score },
       {
         id: "zone",
-        header: "Zone",
+        header: t("siting.zone"),
         cell: (c) =>
           c.zone_basis === "verify_official_map" ? (
-            <ToneBadge tone="warn" label="Verify on Digital Sky" />
+            <ToneBadge tone="warn" label={t("verifyDigitalSky")} />
           ) : (
             <Badge variant={`zone-${c.zone}`}>{ZONE_LABEL[c.zone]}</Badge>
           ),
         sortValue: (c) => ZONE_ORDER[c.zone],
       },
-      { id: "people", header: "People nearby", numeric: true, cell: (c) => formatNumber(c.population_nearby, { maximumFractionDigits: 0 }), sortValue: (c) => c.population_nearby },
+      { id: "people", header: t("siting.people"), numeric: true, cell: (c) => formatNumber(c.population_nearby, { maximumFractionDigits: 0 }), sortValue: (c) => c.population_nearby },
       {
         id: "poi",
-        header: "Nearest station",
+        header: t("siting.station"),
         cell: (c) => (c.nearest_poi ? `${c.nearest_poi} (${formatLength((c.nearest_poi_km ?? 0) * 1000, units)})` : "—"),
         sortValue: (c) => c.nearest_poi_km,
       },
-      { id: "slope", header: "Slope", numeric: true, cell: (c) => `${formatNumber(c.slope_deg, { maximumFractionDigits: 1 })}°`, sortValue: (c) => c.slope_deg },
+      { id: "slope", header: t("siting.slope"), numeric: true, cell: (c) => `${formatNumber(c.slope_deg, { maximumFractionDigits: 1 })}°`, sortValue: (c) => c.slope_deg },
     ],
-    [units],
+    [units, t],
   );
 
-  const chartData = result.candidates.slice(0, 15).map((c) => ({ key: keyOf(c), name: `#${c.rank}`, score: c.score }));
+  const chartData = result.candidates.slice(0, 15).map((c) => ({ key: keyOf(c), name: t("rank", { rank: c.rank }), score: c.score }));
   const selectedId = selected ? keyOf(selected) : null;
 
   return (
     <div className="space-y-4">
       <SyntheticNote synthetic={analysis.datapack_synthetic} />
-      <KpiGrid label="Siting summary">
-        <KpiTile label="Candidate sites" value={formatNumber(result.candidates.length)} />
-        <KpiTile label="Best score" value={fmtScore(result.candidates[0]?.score ?? null)} unit="/ 100" />
-        <KpiTile label="Cells evaluated" value={formatNumber(result.cells_evaluated)} explanation={`${formatNumber(result.cells_excluded)} excluded`} />
+      <KpiGrid label={t("siting.summary")}>
+        <KpiTile label={t("siting.candidates")} value={formatNumber(result.candidates.length)} />
+        <KpiTile label={t("siting.bestScore")} value={fmtScore(result.candidates[0]?.score ?? null)} unit="/ 100" />
+        <KpiTile label={t("siting.cellsEvaluated")} value={formatNumber(result.cells_evaluated)} explanation={t("siting.excluded", { count: formatNumber(result.cells_excluded) })} />
       </KpiGrid>
 
       {chartData.length > 0 ? (
-        <figure aria-label="Site scores" className="space-y-1">
+        <figure aria-label={t("siting.chart")} className="space-y-1">
           <figcaption className="text-xs font-medium uppercase tracking-wide text-fg-muted">
-            Scores (sorted){selected ? ` · site #${selected.rank} selected` : ""}
+            {selected ? t("siting.chartCaptionSelected", { rank: selected.rank }) : t("siting.chartCaption")}
           </figcaption>
           <div style={{ height: Math.max(120, chartData.length * 24 + 40) }} className="max-w-3xl">
             <ResponsiveContainer width="100%" height="100%">
@@ -874,9 +890,9 @@ function SitingResults({ analysis, result }: { analysis: AnalysisInfo; result: E
                 <ChartTooltip
                   cursor={{ fill: "var(--elevated)" }}
                   contentStyle={{ background: "var(--elevated)", border: "1px solid var(--border)", fontSize: 12 }}
-                  formatter={(v: number) => [fmtScore(v), "Score"]}
+                  formatter={(v: number) => [fmtScore(v), t("siting.score")]}
                 />
-                <Bar dataKey="score" name="Score" isAnimationActive={false} label={{ position: "right", fontSize: 10, fill: "var(--text-muted)", formatter: (v: number) => fmtScore(v) }}>
+                <Bar dataKey="score" name={t("siting.score")} isAnimationActive={false} label={{ position: "right", fontSize: 10, fill: "var(--text-muted)", formatter: (v: number) => fmtScore(v) }}>
                   {chartData.map((d) => (
                     <Cell
                       key={d.key}
@@ -893,12 +909,12 @@ function SitingResults({ analysis, result }: { analysis: AnalysisInfo; result: E
         </figure>
       ) : null}
 
-      <ModuleSection title="Ranking">
+      <ModuleSection title={t("siting.ranking")}>
         <DataTable
           data={result.candidates}
           columns={columns}
           getRowId={keyOf}
-          caption="Candidate vertiport sites"
+          caption={t("siting.rankingCaption")}
           onRowClick={(c) => {
             setSelectedKey(keyOf(c));
             setHighlight(keyOf(c));
@@ -909,24 +925,24 @@ function SitingResults({ analysis, result }: { analysis: AnalysisInfo; result: E
             setHighlight(c ? keyOf(c) : selectedKey);
           }}
           selectedRowIds={selectedId ? [selectedId] : []}
-          getRowLabel={(c) => `Show site ${c.rank} on the map`}
+          getRowLabel={(c) => t("siting.showSite", { rank: c.rank })}
           initialSort={{ columnId: "rank", direction: "asc" }}
           dense
-          emptyState={<EmptyState compact title="No sites" description="Every cell was excluded. Relax the slope limit or exclusions." />}
+          emptyState={<EmptyState compact title={t("siting.noSites")} description={t("siting.noSitesText")} />}
         />
       </ModuleSection>
 
       {selected ? (
-        <ModuleSection title={`Site #${selected.rank} breakdown`}>
+        <ModuleSection title={t("siting.breakdown", { rank: selected.rank })}>
           <SiteBreakdown site={selected} weights={result.weights} />
           <p className="text-xs text-fg-muted">
-            {formatCoord(selected.lon, selected.lat)} · elevation {formatHeight(selected.elevation_m, units)}
+            {t("siting.location", { coord: formatCoord(selected.lon, selected.lat), elevation: formatHeight(selected.elevation_m, units) })}
             {selected.notes.length > 0 ? ` · ${selected.notes.join(" ")}` : ""}
           </p>
         </ModuleSection>
       ) : null}
 
-      <ModuleSection title="Criteria">
+      <ModuleSection title={t("siting.criteria")}>
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-fg-muted">
           {Object.entries(result.criteria).map(([k, v]) => (
             <li key={k}>
@@ -935,8 +951,8 @@ function SitingResults({ analysis, result }: { analysis: AnalysisInfo; result: E
           ))}
         </ul>
         <p className="text-xs text-fg-muted">
-          Zone rules: {ZONE_PROFILE_LABEL[result.zone_profile ?? "conservative_illustrative"]}.
-          {result.unverified_band === "exclude" ? " Within 5 km of an airport: kept out, like a red zone." : ""}
+          {t("siting.zoneRules", { profile: ZONE_PROFILE_LABEL[result.zone_profile ?? "conservative_illustrative"] })}
+          {result.unverified_band === "exclude" ? ` ${t("keptOut")}` : ""}
         </p>
       </ModuleSection>
 
@@ -947,13 +963,14 @@ function SitingResults({ analysis, result }: { analysis: AnalysisInfo; result: E
 }
 
 function CorridorResults({ analysis, result }: { analysis: AnalysisInfo; result: EvtolCorridorResult }) {
+  const t = useTranslations("evtol");
   const units = useUnits();
   const focus = useFocusMap();
   const zoneColumns = React.useMemo<DataTableColumn<ZoneHit>[]>(
     () => [
       {
         id: "name",
-        header: "Zone",
+        header: t("corridor.zone"),
         rowHeader: true,
         // The ring tells apart two rows of the same aerodrome (e.g. its 0–5 km and 5–8 km bands).
         cell: (z) => (
@@ -966,10 +983,10 @@ function CorridorResults({ analysis, result }: { analysis: AnalysisInfo; result:
       },
       {
         id: "zone",
-        header: "Class",
+        header: t("corridor.class"),
         cell: (z) =>
           z.basis === "verify_official_map" ? (
-            <ToneBadge tone="warn" label="Verify on Digital Sky" />
+            <ToneBadge tone="warn" label={t("verifyDigitalSky")} />
           ) : (
             <Badge variant={`zone-${z.zone}`}>{ZONE_LABEL[z.zone]}</Badge>
           ),
@@ -977,27 +994,32 @@ function CorridorResults({ analysis, result }: { analysis: AnalysisInfo; result:
       },
       {
         id: "ceiling",
-        header: "Ceiling",
+        header: t("corridor.ceiling"),
         numeric: true,
         cell: (z) =>
           z.permission_required
             ? z.agl_margin_m != null && z.agl_margin_m < 0
-              ? `Permission (${formatHeight(-z.agl_margin_m, units)} over)`
-              : "Permission"
+              ? t("corridor.permissionOver", { over: formatHeight(-z.agl_margin_m, units) })
+              : t("corridor.permission")
             : formatHeight(z.ceiling_agl_m, units),
         sortValue: (z) => (z.permission_required ? -1 : z.ceiling_agl_m),
       },
-      { id: "overlap", header: "Overlap", numeric: true, cell: (z) => areaParts(z.overlap_area_m2 ?? null, units).text, sortValue: (z) => z.overlap_area_m2 ?? null },
+      { id: "overlap", header: t("corridor.overlap"), numeric: true, cell: (z) => areaParts(z.overlap_area_m2 ?? null, units).text, sortValue: (z) => z.overlap_area_m2 ?? null },
     ],
-    [units],
+    [units, t],
   );
   const obstacleColumns = React.useMemo<DataTableColumn<ObstacleHit>[]>(
     () => [
-      { id: "name", header: "Obstacle", rowHeader: true, cell: (o) => o.name ?? o.kind, sortValue: (o) => o.name ?? o.kind },
-      { id: "status", header: "Status", cell: (o) => <ToneBadge tone={o.conflict ? "danger" : "ok"} label={o.conflict ? "Conflict" : "Clear"} />, sortValue: (o) => (o.conflict ? 0 : 1) },
+      { id: "name", header: t("corridor.obstacle"), rowHeader: true, cell: (o) => o.name ?? o.kind, sortValue: (o) => o.name ?? o.kind },
+      {
+        id: "status",
+        header: t("corridor.status"),
+        cell: (o) => <ToneBadge tone={o.conflict ? "danger" : "ok"} label={o.conflict ? t("corridor.conflict") : t("corridor.clear")} />,
+        sortValue: (o) => (o.conflict ? 0 : 1),
+      },
       {
         id: "height",
-        header: "Height",
+        header: t("corridor.height"),
         numeric: true,
         cell: (o) =>
           o.height_assumed ? (
@@ -1010,9 +1032,9 @@ function CorridorResults({ analysis, result }: { analysis: AnalysisInfo; result:
           ),
         sortValue: (o) => o.height_m,
       },
-      { id: "distance", header: "From route", numeric: true, cell: (o) => formatLength(o.distance_m, units), sortValue: (o) => o.distance_m },
+      { id: "distance", header: t("corridor.fromRoute"), numeric: true, cell: (o) => formatLength(o.distance_m, units), sortValue: (o) => o.distance_m },
     ],
-    [units],
+    [units, t],
   );
 
   const amslLevel = result.cruise_reference === "amsl" ? (result.cruise_altitude_amsl_m ?? null) : null;
@@ -1025,56 +1047,70 @@ function CorridorResults({ analysis, result }: { analysis: AnalysisInfo; result:
     <div className="space-y-4">
       <HeightsNotAssessedBanner assessed={result.heights_assessed} message={result.issues.find((i) => i.code === "heights_not_assessed")?.message} />
       <SyntheticNote synthetic={analysis.datapack_synthetic} />
-      <KpiGrid label="Corridor summary">
-        <KpiTile label="Route length" value={lengthParts(result.length_km * 1000, units)} explanation={`Straight line ${formatLength(result.straight_km * 1000, units)}`} />
+      <KpiGrid label={t("corridor.summary")}>
         <KpiTile
-          label="Detour"
+          label={t("corridor.routeLength")}
+          value={lengthParts(result.length_km * 1000, units)}
+          explanation={t("corridor.straightLine", { length: formatLength(result.straight_km * 1000, units) })}
+        />
+        <KpiTile
+          label={t("corridor.detour")}
           value={formatNumber(result.detour_pct, { maximumFractionDigits: 1 })}
           unit="%"
           tone={result.detour_pct > 30 ? "warn" : "neutral"}
-          toneLabel={result.detour_pct > 30 ? "Long detour" : undefined}
+          toneLabel={result.detour_pct > 30 ? t("corridor.longDetour") : undefined}
         />
-        <KpiTile label="Flight time" value={formatNumber(result.flight_time_min, { maximumFractionDigits: 1 })} unit="min" />
-        <KpiTile label="Energy" value={formatNumber(result.energy_kwh, { maximumFractionDigits: 1 })} unit="kWh" />
+        <KpiTile label={t("corridor.flightTime")} value={formatNumber(result.flight_time_min, { maximumFractionDigits: 1 })} unit="min" />
+        <KpiTile label={t("corridor.energy")} value={formatNumber(result.energy_kwh, { maximumFractionDigits: 1 })} unit="kWh" />
         {amslLevel !== null ? (
           <KpiTile
-            label="Cruise level (AMSL)"
+            label={t("corridor.cruiseLevel")}
             value={heightParts(amslLevel, units)}
-            explanation={`Fixed level; ${formatHeight(result.required_cruise_amsl_m, units)} would clear the highest ground by ${formatHeight(result.cruise_altitude_agl_m, units)}`}
+            explanation={t("corridor.fixedLevel", {
+              required: formatHeight(result.required_cruise_amsl_m, units),
+              clearance: formatHeight(result.cruise_altitude_agl_m, units),
+            })}
           />
         ) : (
-          <KpiTile label="Required cruise (AMSL)" value={heightParts(result.required_cruise_amsl_m, units)} explanation={`${formatHeight(result.cruise_altitude_agl_m, units)} above the highest ground`} />
+          <KpiTile
+            label={t("corridor.requiredCruise")}
+            value={heightParts(result.required_cruise_amsl_m, units)}
+            explanation={t("corridor.aboveHighest", { height: formatHeight(result.cruise_altitude_agl_m, units) })}
+          />
         )}
         {result.agl_min_m != null ? (
           <KpiTile
-            label="Height above ground"
+            label={t("corridor.agl")}
             value={heightRangeParts(result.agl_min_m, result.agl_max_m, units)}
             tone={result.agl_min_m <= 0 ? "danger" : belowM > 0 ? "warn" : aboveM > 0 ? "danger" : "ok"}
             toneLabel={
               result.agl_min_m <= 0
-                ? "Ground above the cruise level"
+                ? t("corridor.groundAbove")
                 : belowM > 0
-                  ? `Below ${formatHeight(result.min_agl_m ?? null, units)} for ${formatLength(belowM, units)}`
+                  ? t("corridor.belowFor", { min: formatHeight(result.min_agl_m ?? null, units), length: formatLength(belowM, units) })
                   : aboveM > 0
-                    ? `Above the ceiling for ${formatLength(aboveM, units)}`
-                    : "Within limits"
+                    ? t("corridor.aboveFor", { length: formatLength(aboveM, units) })
+                    : t("corridor.withinLimits")
             }
-            explanation="Lowest to highest along the route"
+            explanation={t("corridor.aglRange")}
           />
         ) : null}
         <KpiTile
-          label="People exposed to noise"
+          label={t("corridor.noiseExposed")}
           value={formatNumber(result.noise.exposed_population, { maximumFractionDigits: 0 })}
-          explanation={`≥ ${formatNumber(result.noise.threshold_db)} dB within ${formatLength(result.noise.footprint_half_width_m, units)} of the route`}
+          explanation={t("corridor.noiseFootprint", {
+            db: formatNumber(result.noise.threshold_db),
+            width: formatLength(result.noise.footprint_half_width_m, units),
+          })}
         />
       </KpiGrid>
 
       {result.profile.length > 1 ? (
         <HeightProfileChart
-          title="Height profile along the route"
+          title={t("corridor.profileTitle")}
           points={result.profile}
           units={units}
-          flightLabel={flown != null ? `Cruise level (${formatHeight(flown, units)} AMSL)` : "Cruise level"}
+          flightLabel={flown != null ? t("corridor.cruiseLevelAt", { level: formatHeight(flown, units) }) : t("corridor.cruiseLevelPlain")}
           minAgl={result.min_agl_m ?? null}
           ceilingAgl={result.ceiling_agl_m ?? null}
           below={result.below_min_agl ?? []}
@@ -1085,7 +1121,7 @@ function CorridorResults({ analysis, result }: { analysis: AnalysisInfo; result:
         <HeightStretchTable
           stretches={stretches}
           units={units}
-          caption="Stretches of the route below the minimum height above ground or above the ceiling"
+          caption={t("corridor.stretchesCaption")}
           onSelect={
             stretchFeatures.features.length > 0
               ? (s) => {
@@ -1098,29 +1134,40 @@ function CorridorResults({ analysis, result }: { analysis: AnalysisInfo; result:
       ) : null}
       <DemCaveat dem={result.dem} />
 
-      <ModuleSection title={`Zones crossed (${result.zones.length})`}>
-        <DataTable data={result.zones} columns={zoneColumns} getRowId={(z, i) => `${z.name}-${i}`} caption="Zones crossed by the corridor" dense emptyState={<EmptyState compact title="No zones crossed" />} />
+      <ModuleSection title={t("corridor.zones", { count: result.zones.length })}>
+        <DataTable
+          data={result.zones}
+          columns={zoneColumns}
+          getRowId={(z, i) => `${z.name}-${i}`}
+          caption={t("corridor.zonesCaption")}
+          dense
+          emptyState={<EmptyState compact title={t("corridor.noZones")} />}
+        />
         <p className="text-xs text-fg-muted">
-          Judged at the highest height above ground along the route. Zone rules: {ZONE_PROFILE_LABEL[result.zone_profile ?? "conservative_illustrative"]}.
-          {result.unverified_band === "exclude" ? " Within 5 km of an airport: kept out, like a red zone." : ""}
+          {t("corridor.zonesJudged", { profile: ZONE_PROFILE_LABEL[result.zone_profile ?? "conservative_illustrative"] })}
+          {result.unverified_band === "exclude" ? ` ${t("keptOut")}` : ""}
         </p>
       </ModuleSection>
-      <ModuleSection title={`Obstacles (${result.obstacles.length})`}>
+      <ModuleSection title={t("corridor.obstacles", { count: result.obstacles.length })}>
         <DataTable
           data={result.obstacles}
           columns={obstacleColumns}
           getRowId={(o) => o.id}
-          caption="Obstacles inside the corridor"
+          caption={t("corridor.obstaclesCaption")}
           onRowClick={(o) => focus(pointBounds(o.lon, o.lat, 400))}
-          getRowLabel={(o) => `Zoom to ${o.name ?? o.kind}`}
+          getRowLabel={(o) => t("corridor.zoomTo", { name: o.name ?? o.kind })}
           dense
-          emptyState={<EmptyState compact title="No obstacles in the corridor" />}
+          emptyState={<EmptyState compact title={t("corridor.noObstacles")} />}
         />
       </ModuleSection>
       <p className="text-xs text-fg-muted">
-        Noise: {formatNumber(result.noise.cells.length)} cells at or above {formatNumber(result.noise.threshold_db)} dB covering{" "}
-        {areaParts(result.noise.exposed_area_km2 * 1_000_000, units).text}. Density along the corridor: max{" "}
-        {formatNumber(result.max_density_per_km2, { maximumFractionDigits: 0 })}, mean {formatNumber(result.mean_density_per_km2, { maximumFractionDigits: 0 })} people/km².
+        {t("corridor.noise", {
+          cells: formatNumber(result.noise.cells.length),
+          db: formatNumber(result.noise.threshold_db),
+          area: areaParts(result.noise.exposed_area_km2 * 1_000_000, units).text,
+          max: formatNumber(result.max_density_per_km2, { maximumFractionDigits: 0 }),
+          mean: formatNumber(result.mean_density_per_km2, { maximumFractionDigits: 0 }),
+        })}
       </p>
       <IssueList issues={result.issues} />
       <Disclaimer text={result.disclaimer} />
@@ -1129,22 +1176,23 @@ function CorridorResults({ analysis, result }: { analysis: AnalysisInfo; result:
 }
 
 function EvtolResults({ analysis }: ModuleResultsProps) {
+  const t = useTranslations("evtol");
   if (!analysis) return null;
   const siting = analysisResult(analysis, "evtol_siting");
   if (siting) return <SitingResults key={analysis.id} analysis={analysis} result={siting} />;
   const corridor = analysisResult(analysis, "evtol_corridor");
   if (corridor) return <CorridorResults analysis={analysis} result={corridor} />;
-  return analysis.status === "COMPLETED" ? <EmptyState compact icon={<Building2 />} title="No result" /> : null;
+  return analysis.status === "COMPLETED" ? <EmptyState compact icon={<Building2 />} title={t("noResult")} /> : null;
 }
 
 const LAYERS = [
-  { id: "evtol:cells", label: "Site scores", kinds: ["evtol_siting"] },
-  { id: "evtol:candidates", label: "Candidate sites", kinds: ["evtol_siting"], resultLayer: "candidates" },
-  { id: "evtol:noise", label: "Noise footprint", kinds: ["evtol_corridor"] },
-  { id: "evtol:corridor", label: "Corridor", kinds: ["evtol_corridor"], resultLayer: "corridor" },
-  { id: "evtol:route", label: "Route", kinds: ["evtol_corridor"], resultLayer: "route" },
-  { id: "evtol:obstacles", label: "Obstacles", kinds: ["evtol_corridor"], resultLayer: "obstacles" },
-  { id: "evtol:heights", label: "Height stretches", kinds: ["evtol_corridor"], resultLayer: "heights" },
+  { id: "evtol:cells", label: tr("evtol.layers.cells"), kinds: ["evtol_siting"] },
+  { id: "evtol:candidates", label: tr("evtol.layers.candidates"), kinds: ["evtol_siting"], resultLayer: "candidates" },
+  { id: "evtol:noise", label: tr("evtol.layers.noise"), kinds: ["evtol_corridor"] },
+  { id: "evtol:corridor", label: tr("evtol.layers.corridor"), kinds: ["evtol_corridor"], resultLayer: "corridor" },
+  { id: "evtol:route", label: tr("evtol.layers.route"), kinds: ["evtol_corridor"], resultLayer: "route" },
+  { id: "evtol:obstacles", label: tr("evtol.layers.obstacles"), kinds: ["evtol_corridor"], resultLayer: "obstacles" },
+  { id: "evtol:heights", label: tr("evtol.layers.heights"), kinds: ["evtol_corridor"], resultLayer: "heights" },
 ] as const;
 
 type AnyFc = FeatureCollection<Geometry | null, Record<string, unknown>>;
@@ -1155,8 +1203,23 @@ function buildSitingLayers(analysisId: string, result: EvtolSitingResult, ctx: M
   const excluded = derived(result.cells, "evtol:excluded", () => result.cells.filter((c) => c.excluded));
   const candidates = derived(result.candidates, "evtol:candidate-points", (): CandidatePoint[] => result.candidates.map((c) => ({ ...c, analysisId })));
   const legends: LegendSpec[] = [
-    { id: "evtol:cells", title: "Site score", kind: "ramp", stops: VIRIDIS_STOPS, breaks: [0, 25, 50, 75, 100], unit: "score", layerId: "evtol:cells", note: "Grey hexagons are excluded (water, red zone or steep)." },
-    { id: "evtol:candidates", title: "Candidates", kind: "categorical", layerId: "evtol:candidates", items: [{ label: "Candidate site (rank)", color: "var(--accent)", shape: "point" }] },
+    {
+      id: "evtol:cells",
+      title: tr("evtol.legend.siteScore"),
+      kind: "ramp",
+      stops: VIRIDIS_STOPS,
+      breaks: [0, 25, 50, 75, 100],
+      unit: tr("evtol.legend.scoreUnit"),
+      layerId: "evtol:cells",
+      note: tr("evtol.legend.excludedNote"),
+    },
+    {
+      id: "evtol:candidates",
+      title: tr("evtol.legend.candidates"),
+      kind: "categorical",
+      layerId: "evtol:candidates",
+      items: [{ label: tr("evtol.legend.candidateSite"), color: "var(--accent)", shape: "point" }],
+    },
   ];
   return {
     layers: [
@@ -1184,7 +1247,7 @@ function buildSitingLayers(analysisId: string, result: EvtolSitingResult, ctx: M
         id: "evtol:candidates/labels",
         data: result.candidates,
         getPosition: (c) => [c.lon, c.lat],
-        getText: (c) => `#${c.rank}`,
+        getText: (c) => tr("evtol.rank", { rank: c.rank }),
         pixelOffset: [0, -18],
         size: 11,
         updateTriggers: [ctx.theme],
@@ -1210,16 +1273,16 @@ function buildCorridorLayers(result: EvtolCorridorResult, ctx: ModuleLayerContex
   const lo = result.noise.threshold_db;
   const hi = Math.max(lo + 1, ...levels);
   const legends: LegendSpec[] = [
-    { id: "evtol:noise", title: "Noise level", kind: "ramp", stops: VIRIDIS_STOPS, breaks: [lo, lo + (hi - lo) / 2, hi].map((v) => Math.round(v)), unit: "dB", layerId: "evtol:noise" },
+    { id: "evtol:noise", title: tr("evtol.legend.noiseLevel"), kind: "ramp", stops: VIRIDIS_STOPS, breaks: [lo, lo + (hi - lo) / 2, hi].map((v) => Math.round(v)), unit: "dB", layerId: "evtol:noise" },
     {
       id: "evtol:route",
-      title: "Corridor",
+      title: tr("evtol.layers.corridor"),
       kind: "categorical",
       layerId: "evtol:route",
       items: [
-        { label: "Route", color: "var(--accent)", shape: "line" },
-        { label: "Corridor edge", color: "var(--text)", shape: "dashed-line" },
-        { label: "Obstacle in corridor", color: "var(--danger)", shape: "point" },
+        { label: tr("evtol.layers.route"), color: "var(--accent)", shape: "line" },
+        { label: tr("evtol.legend.corridorEdge"), color: "var(--text)", shape: "dashed-line" },
+        { label: tr("evtol.legend.obstacleInCorridor"), color: "var(--danger)", shape: "point" },
       ],
     },
   ];
@@ -1264,12 +1327,12 @@ function corridorStretchLayers(result: EvtolCorridorResult, ctx: ModuleLayerCont
   const above = derived(stretches, "evtol:stretches-above", () => stretches.features.filter((f) => f.properties.kind === "above_ceiling"));
   legends.push({
     id: "evtol:heights",
-    title: "Heights above ground",
+    title: tr("evtol.legend.heights"),
     kind: "categorical",
     layerId: "evtol:heights",
     items: [
-      ...(above.length > 0 ? [{ label: "Above the ceiling", color: "var(--danger)", shape: "line" as const }] : []),
-      ...(below.length > 0 ? [{ label: "Below the minimum height", color: "var(--warn)", shape: "dashed-line" as const }] : []),
+      ...(above.length > 0 ? [{ label: tr("evtol.legend.aboveCeiling"), color: "var(--danger)", shape: "line" as const }] : []),
+      ...(below.length > 0 ? [{ label: tr("evtol.legend.belowMinimum"), color: "var(--warn)", shape: "dashed-line" as const }] : []),
     ],
   });
   return [
@@ -1290,25 +1353,26 @@ function describeEvtolPick(info: PickingInfo): string | null {
   if (!obj) return null;
   if (id === "evtol:candidates") {
     const c = obj as unknown as SiteCandidate;
-    return `Site #${c.rank}: score ${fmtScore(c.score)}`;
+    return tr("evtol.pick.site", { rank: c.rank, score: fmtScore(c.score) });
   }
   if (id === "evtol:cells") {
     const c = obj as unknown as SitingCell;
-    return `Score ${fmtScore(c.score)}`;
+    return tr("evtol.pick.score", { score: fmtScore(c.score) });
   }
-  if (id === "evtol:cells/excluded") return `Excluded: ${String((obj as unknown as SitingCell).reason ?? "constraint")}`;
+  if (id === "evtol:cells/excluded") return tr("evtol.pick.excluded", { reason: String((obj as unknown as SitingCell).reason ?? tr("evtol.pick.constraint")) });
   if (id === "evtol:noise") return `${formatNumber((obj as unknown as NoiseCell).level_db, { maximumFractionDigits: 0 })} dB`;
   if (id === "evtol:obstacles") {
     const o = obj as unknown as ObstacleHit;
-    return `${o.name ?? o.kind}: ${formatHeight(o.height_m, currentUnits())}${o.height_assumed ? " (assumed height)" : ""}`;
+    const values = { name: o.name ?? o.kind, height: formatHeight(o.height_m, currentUnits()) };
+    return o.height_assumed ? tr("evtol.pick.obstacleAssumed", values) : tr("evtol.pick.obstacle", values);
   }
   if (id.startsWith("evtol:heights")) {
     const p = (obj.properties ?? {}) as Partial<HeightSegment & { kind: string }>;
     if (p.length_m === undefined || p.peak_agl_m === undefined) return null;
     const units = currentUnits();
     return p.kind === "above_ceiling"
-      ? `Above the ceiling for ${formatLength(p.length_m, units)}: up to ${formatHeight(p.peak_agl_m, units)} above ground`
-      : `Below the minimum for ${formatLength(p.length_m, units)}: down to ${formatHeight(p.peak_agl_m, units)} above ground`;
+      ? tr("evtol.pick.aboveCeiling", { length: formatLength(p.length_m, units), peak: formatHeight(p.peak_agl_m, units) })
+      : tr("evtol.pick.belowMinimum", { length: formatLength(p.length_m, units), peak: formatHeight(p.peak_agl_m, units) });
   }
   return null;
 }

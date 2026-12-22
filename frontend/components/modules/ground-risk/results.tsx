@@ -3,35 +3,42 @@
 /**
  * Result parts of the SORA 2.5 operational volume: the evidence label, the contingency-volume
  * terms (stacked bar + table), SORA 2.5 Table 2 with the cell that applies, the adjacent-area
- * figures and the outdoor assemblies within 1 km.
+ * figures, the outdoor assemblies within 1 km and the landing candidates in the contingency volume.
  */
 
 import * as React from "react";
 import { Check, Info } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { categorical, rgbaCss } from "@/lib/colors";
-import { formatArea, formatDate, formatLength, formatNumber, formatPercent, lengthParts, plural } from "@/lib/format";
-import { ASSEMBLY_BAND_LABEL, ASSEMBLY_KIND_LABEL, ASSEMBLY_SOURCE_LABEL, GRID_SOURCE_LABEL, GRB_RULE_LABEL } from "@/lib/labels";
+import { formatArea, formatDate, formatLength, formatNumber, formatPercent, lengthParts } from "@/lib/format";
+import {
+  ASSEMBLY_BAND_LABEL,
+  ASSEMBLY_KIND_LABEL,
+  ASSEMBLY_SOURCE_LABEL,
+  GRID_SOURCE_LABEL,
+  GRB_RULE_LABEL,
+  LAND_COVER_LABEL,
+} from "@/lib/labels";
+import { tr } from "@/lib/messages";
 import type { Units } from "@/lib/store";
-import type { AssemblyHit, GroundRiskResult, IgrcTable, OperationalVolumeResult, VolumeTerm } from "@/lib/types";
+import type { AssemblyHit, GroundRiskResult, IgrcTable, LandingCandidate, OperationalVolumeResult, VolumeTerm } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { KpiGrid, KpiTile } from "@/components/ui/kpi-tile";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ModuleSection, ToneBadge, pointBounds, useFocusMap } from "../shared";
+import { DemCaveat, ModuleSection, ToneBadge, pointBounds, useFocusMap } from "../shared";
 
 /** The persistent scope label of the operational-volume evidence. */
-export const EVIDENCE_LABEL = "SORA Step 2 / Step 8 evidence — not a GRC, ARC or SAIL";
+export const EVIDENCE_LABEL = tr("groundRisk.evidence.label");
 
 export function EvidenceLabel({ text }: { text?: string | null }) {
+  const t = useTranslations("groundRisk");
   return (
     <Alert variant="info" role="note" icon={<Info aria-hidden />}>
       <AlertTitle>{text || EVIDENCE_LABEL}</AlertTitle>
-      <AlertDescription>
-        Sizes, densities and assemblies for a SORA application. The final ground risk class, mitigations, air risk and
-        SAIL are decided elsewhere (by the operator, the authority or a compliance tool).
-      </AlertDescription>
+      <AlertDescription>{t("evidence.description")}</AlertDescription>
     </Alert>
   );
 }
@@ -73,46 +80,55 @@ function ScvBar({ terms, total, units }: { terms: readonly VolumeTerm[]; total: 
 const AXIS_ORDER: Record<VolumeTerm["axis"], number> = { horizontal: 0, vertical: 1, buffer: 2, adjacent: 3 };
 
 export function VolumeTerms({ volume, units }: { volume: OperationalVolumeResult; units: Units }) {
+  const t = useTranslations("groundRisk");
   const columns = React.useMemo<DataTableColumn<VolumeTerm>[]>(
     () => [
       {
         id: "term",
-        header: "Term",
+        header: t("terms.term"),
         rowHeader: true,
-        cell: (t) => (
+        cell: (term) => (
           <span>
-            <span className="font-mono">{t.name}</span>
-            <span className="block text-xs text-fg-muted">{t.label}</span>
+            <span className="font-mono">{term.name}</span>
+            <span className="block text-xs text-fg-muted">{term.label}</span>
           </span>
         ),
-        sortValue: (t) => AXIS_ORDER[t.axis],
+        sortValue: (term) => AXIS_ORDER[term.axis],
       },
-      { id: "value", header: "Value", numeric: true, cell: (t) => formatLength(t.value_m, units), sortValue: (t) => t.value_m },
+      { id: "value", header: t("terms.value"), numeric: true, cell: (term) => formatLength(term.value_m, units), sortValue: (term) => term.value_m },
       {
         id: "formula",
-        header: "Formula (SI) and source",
-        cell: (t) => (
+        header: t("terms.formula"),
+        cell: (term) => (
           <span className="block min-w-48">
-            <span className="font-mono text-xs">{t.formula}</span>
-            <span className="block text-xs text-fg-muted">{t.source}</span>
+            <span className="font-mono text-xs">{term.formula}</span>
+            <span className="block text-xs text-fg-muted">{term.source}</span>
           </span>
         ),
       },
     ],
-    [units],
+    [t, units],
   );
   return (
-    <ModuleSection title="Operational volume">
-      <KpiGrid label="Operational volume sizes">
-        <KpiTile label="Flight geography height" value={lengthParts(volume.fg_height_m, units)} explanation="H_FG, planned maximum above ground" />
-        <KpiTile label="Contingency volume" value={lengthParts(volume.s_cv_m, units)} explanation={`S_CV around the flight geography; ceiling H_CV ${formatLength(volume.h_cv_m, units)} AGL`} />
-        <KpiTile label="Ground risk buffer" value={lengthParts(volume.grb_m, units)} explanation={`S_GRB beyond the contingency volume (${GRB_RULE_LABEL[volume.grb_rule]})`} />
+    <ModuleSection title={t("terms.title")}>
+      <KpiGrid label={t("terms.sizes")}>
+        <KpiTile label={t("terms.fgHeight")} value={lengthParts(volume.fg_height_m, units)} explanation={t("terms.fgHeightExplanation")} />
         <KpiTile
-          label="Density grid"
+          label={t("terms.contingencyVolume")}
+          value={lengthParts(volume.s_cv_m, units)}
+          explanation={t("terms.contingencyExplanation", { height: formatLength(volume.h_cv_m, units) })}
+        />
+        <KpiTile
+          label={t("terms.groundRiskBuffer")}
+          value={lengthParts(volume.grb_m, units)}
+          explanation={t("terms.bufferExplanation", { rule: GRB_RULE_LABEL[volume.grb_rule] })}
+        />
+        <KpiTile
+          label={t("terms.densityGrid")}
           value={lengthParts(volume.grid_m, units)}
-          explanation={`Cell side: ${GRID_SOURCE_LABEL[volume.grid_source]}`}
+          explanation={t("terms.cellSide", { source: GRID_SOURCE_LABEL[volume.grid_source] })}
           tone={volume.grid_source === "coarsened" ? "warn" : undefined}
-          toneLabel={volume.grid_source === "coarsened" ? "Coarsened" : undefined}
+          toneLabel={volume.grid_source === "coarsened" ? t("terms.coarsened") : undefined}
         />
       </KpiGrid>
       <ScvBar terms={volume.terms} total={volume.s_cv_m} units={units} />
@@ -120,7 +136,7 @@ export function VolumeTerms({ volume, units }: { volume: OperationalVolumeResult
         data={volume.terms}
         columns={columns}
         getRowId={(t) => t.name}
-        caption="Contingency volume, ground risk buffer and adjacent-area terms"
+        caption={t("terms.caption")}
         dense
       />
       <p className="text-xs text-fg-muted">{volume.reference}</p>
@@ -129,22 +145,20 @@ export function VolumeTerms({ volume, units }: { volume: OperationalVolumeResult
 }
 
 export function IgrcGrid({ table, igrc, smallUasRule }: { table: IgrcTable; igrc: number | null; smallUasRule: boolean }) {
+  const t = useTranslations("groundRisk");
   const col = table.column_index;
   const row = table.row_index;
   return (
-    <ModuleSection title="SORA 2.5 Table 2">
-      <Table scrollLabel="SORA 2.5 Table 2">
-        <TableCaption>
-          Intrinsic ground risk class by population density (rows) and aircraft (columns: maximum characteristic dimension
-          and speed). The cell that applies is marked.
-        </TableCaption>
+    <ModuleSection title={t("table2.title")}>
+      <Table scrollLabel={t("table2.title")}>
+        <TableCaption>{t("table2.caption")}</TableCaption>
         <TableHeader>
           <TableRow>
-            <TableHead>Density band</TableHead>
+            <TableHead>{t("table2.densityBand")}</TableHead>
             {table.columns.map((c, j) => (
               <TableHead key={c.label} className={cn("text-right", j === col && "text-accent-text")}>
                 {c.label}
-                {j === col ? <span className="sr-only"> (this aircraft)</span> : null}
+                {j === col ? <span className="sr-only">{t("table2.thisAircraft")}</span> : null}
               </TableHead>
             ))}
           </TableRow>
@@ -154,7 +168,7 @@ export function IgrcGrid({ table, igrc, smallUasRule }: { table: IgrcTable; igrc
             <TableRow key={r.label}>
               <TableHead scope="row" className={cn("font-normal text-fg", i === row && "font-medium text-accent-text")}>
                 {r.label}
-                {i === row ? <span className="sr-only"> (this operation)</span> : null}
+                {i === row ? <span className="sr-only">{t("table2.thisOperation")}</span> : null}
               </TableHead>
               {r.values.map((v, j) => {
                 const active = i === row && j === col;
@@ -169,9 +183,9 @@ export function IgrcGrid({ table, igrc, smallUasRule }: { table: IgrcTable; igrc
                   >
                     <span className="inline-flex items-center justify-end gap-1">
                       {active ? <Check aria-hidden className="size-3.5 text-accent" /> : null}
-                      {v === null ? <abbr title="Not part of SORA (certified category)">—</abbr> : v}
-                      {v === null ? <span className="sr-only">not part of SORA</span> : null}
-                      {active ? <span className="sr-only">, applies</span> : null}
+                      {v === null ? <abbr title={t("table2.notSoraTitle")}>—</abbr> : v}
+                      {v === null ? <span className="sr-only">{t("table2.notSora")}</span> : null}
+                      {active ? <span className="sr-only">{t("table2.applies")}</span> : null}
                     </span>
                   </TableCell>
                 );
@@ -180,15 +194,11 @@ export function IgrcGrid({ table, igrc, smallUasRule }: { table: IgrcTable; igrc
           ))}
         </TableBody>
       </Table>
-      {smallUasRule ? (
-        <p className="text-xs text-fg-muted">
-          Small-UAS rule: take-off mass ≤ 250 g and speed ≤ 25 m/s give iGRC 1 whatever the cell.
-        </p>
-      ) : null}
+      {smallUasRule ? <p className="text-xs text-fg-muted">{t("table2.smallUasRule")}</p> : null}
       {col === null ? (
-        <p className="text-xs text-warn">The aircraft is beyond the last column (over 40 m or 200 m/s): no iGRC from this table.</p>
+        <p className="text-xs text-warn">{t("table2.beyondTable")}</p>
       ) : igrc === null ? (
-        <p className="text-xs text-warn">The cell is not part of SORA (certified category).</p>
+        <p className="text-xs text-warn">{t("table2.certifiedCell")}</p>
       ) : null}
       <p className="text-xs text-fg-muted">{table.reference}</p>
     </ModuleSection>
@@ -204,6 +214,7 @@ function bandOf(table: IgrcTable | null | undefined, density: number): string | 
 }
 
 export function AdjacentArea({ result, units }: { result: GroundRiskResult; units: Units }) {
+  const t = useTranslations("groundRisk");
   const volume = result.volume;
   if (!volume) return null;
   const mean = result.adjacent_mean_density_per_km2 ?? null;
@@ -211,39 +222,39 @@ export function AdjacentArea({ result, units }: { result: GroundRiskResult; unit
   const note = result.issues.find((i) => i.code === "adjacent_not_required")?.message;
   const raw = formatLength(volume.adjacent_distance_km * 1000, units);
   return (
-    <ModuleSection title="Adjacent area (Step 8)">
+    <ModuleSection title={t("adjacent.title")}>
       {mean === null && result.adjacent_area_km2 == null ? (
-        <p className="text-sm text-fg-muted">
-          {note ?? "The adjacent area was not computed (switched off in the form)."}
-        </p>
+        <p className="text-sm text-fg-muted">{note ?? t("adjacent.notComputed")}</p>
       ) : (
-        <KpiGrid label="Adjacent area">
+        <KpiGrid label={t("adjacent.label")}>
           <KpiTile
-            label="Average density"
-            value={mean === null ? "Unknown" : formatNumber(mean, { maximumFractionDigits: 0 })}
-            unit={mean === null ? undefined : "people/km²"}
-            explanation={mean === null ? "Outside the data pack" : `Band ${bandOf(result.igrc_table, mean) ?? "—"}`}
+            label={t("adjacent.averageDensity")}
+            value={mean === null ? t("adjacent.unknown") : formatNumber(mean, { maximumFractionDigits: 0 })}
+            unit={mean === null ? undefined : t("peoplePerKm2")}
+            explanation={mean === null ? t("adjacent.outsidePack") : t("adjacent.band", { band: bandOf(result.igrc_table, mean) ?? "—" })}
           />
           <KpiTile
-            label="People in the ring"
-            value={result.adjacent_people == null ? "Unknown" : formatNumber(result.adjacent_people, { maximumFractionDigits: 0 })}
+            label={t("adjacent.peopleInRing")}
+            value={result.adjacent_people == null ? t("adjacent.unknown") : formatNumber(result.adjacent_people, { maximumFractionDigits: 0 })}
             explanation={
               result.adjacent_area_km2 == null
                 ? undefined
-                : `Ring of ${formatArea(result.adjacent_area_km2 * 1_000_000, units)}${coverage !== null && coverage < 0.999 ? ", counted inside the data pack only" : ""}`
+                : t(coverage !== null && coverage < 0.999 ? "adjacent.ringPartial" : "adjacent.ring", {
+                    area: formatArea(result.adjacent_area_km2 * 1_000_000, units),
+                  })
             }
           />
           <KpiTile
-            label="Outer limit"
+            label={t("adjacent.outerLimit")}
             value={lengthParts(volume.adjacent_outer_km * 1000, units)}
-            explanation={`From the operational volume: v × 180 s = ${raw}, kept between ${formatLength(5_000, units)} and ${formatLength(35_000, units)}`}
+            explanation={t("adjacent.outerLimitExplanation", { raw, min: formatLength(5_000, units), max: formatLength(35_000, units) })}
           />
           <KpiTile
-            label="Data coverage"
+            label={t("adjacent.coverage")}
             value={coverage === null ? "—" : formatPercent(coverage, { fraction: true, maximumFractionDigits: 1 })}
             tone={coverage !== null && coverage < 0.999 ? "warn" : undefined}
-            toneLabel={coverage !== null && coverage < 0.999 ? "Partly outside the pack" : undefined}
-            explanation="Share of the ring inside the data pack"
+            toneLabel={coverage !== null && coverage < 0.999 ? t("adjacent.partlyOutside") : undefined}
+            explanation={t("adjacent.coverageExplanation")}
           />
         </KpiGrid>
       )}
@@ -257,6 +268,7 @@ function windowText(a: AssemblyHit): string {
 }
 
 export function Assemblies({ result, units }: { result: GroundRiskResult; units: Units }) {
+  const t = useTranslations("groundRisk");
   const focus = useFocusMap();
   const hits = result.assemblies ?? [];
   const layerMissing = result.issues.some((i) => i.code === "assemblies_layer_missing");
@@ -264,7 +276,7 @@ export function Assemblies({ result, units }: { result: GroundRiskResult; units:
     () => [
       {
         id: "name",
-        header: "Assembly",
+        header: t("assemblies.assembly"),
         rowHeader: true,
         cell: (a) => (
           <span>
@@ -278,51 +290,139 @@ export function Assemblies({ result, units }: { result: GroundRiskResult; units:
       },
       {
         id: "size",
-        header: "Size",
+        header: t("assemblies.size"),
         cell: (a) => (
           <span>
             <ToneBadge tone={a.band === "lt_40k" ? "neutral" : "warn"} label={ASSEMBLY_BAND_LABEL[a.band]} />
-            {a.capacity !== null ? <span className="block text-xs text-fg-muted">{formatNumber(a.capacity)} people</span> : null}
+            {a.capacity !== null ? (
+              <span className="block text-xs text-fg-muted">{t("assemblies.people", { count: formatNumber(a.capacity) })}</span>
+            ) : null}
           </span>
         ),
         sortValue: (a) => a.capacity,
       },
       {
         id: "distance",
-        header: "Distance",
+        header: t("assemblies.distance"),
         numeric: true,
-        cell: (a) => (a.distance_m <= 0 ? "Inside" : formatLength(a.distance_m, units)),
+        cell: (a) => (a.distance_m <= 0 ? t("assemblies.inside") : formatLength(a.distance_m, units)),
         sortValue: (a) => a.distance_m,
       },
-      { id: "when", header: "When", cell: (a) => <span className="text-xs">{windowText(a)}</span> },
+      { id: "when", header: t("assemblies.when"), cell: (a) => <span className="text-xs">{windowText(a)}</span> },
     ],
-    [units],
+    [t, units],
   );
   return (
-    <ModuleSection title={`Outdoor assemblies within 1 km (${hits.length})`}>
+    <ModuleSection title={t("assemblies.title", { count: hits.length })}>
       <DataTable
         data={hits}
         columns={columns}
         getRowId={(a, i) => `${a.source}-${a.name}-${i}`}
-        caption="Outdoor assemblies within 1 km of the operational volume"
+        caption={t("assemblies.caption")}
         onRowClick={(a) => focus(pointBounds(a.lon, a.lat, 1500))}
-        getRowLabel={(a) => `Show ${a.name} on the map`}
+        getRowLabel={(a) => t("assemblies.showOnMap", { name: a.name })}
         dense
         emptyState={
           <EmptyState
             compact
-            title="No assemblies within 1 km"
-            description={
-              layerMissing
-                ? "The data pack has no assemblies layer; only your entries were checked."
-                : "No stadium, market, theme park or entered event lies within 1 km of the operational volume."
-            }
+            title={t("assemblies.none")}
+            description={layerMissing ? t("assemblies.noLayer") : t("assemblies.noneNearby")}
           />
         }
       />
+      <p className="text-xs text-fg-muted">{t("assemblies.found", { count: hits.length })}</p>
+    </ModuleSection>
+  );
+}
+
+function slopeText(c: LandingCandidate): string {
+  return c.slope_deg === null ? "—" : `${formatNumber(c.slope_deg, { maximumFractionDigits: 1 })}°`;
+}
+
+/** The land-cover class of a candidate, with the OSM tag it comes from (or why there is none). */
+function landCoverText(c: LandingCandidate): string {
+  if (c.land_cover === null) return tr("groundRisk.landing.unknown");
+  return c.land_cover_tag ? LAND_COVER_LABEL[c.land_cover] : tr("groundRisk.landing.notMapped");
+}
+
+export function LandingCandidates({ result, units }: { result: GroundRiskResult; units: Units }) {
+  const t = useTranslations("groundRisk");
+  const focus = useFocusMap();
+  const landing = result.landing ?? null;
+  const columns = React.useMemo<DataTableColumn<LandingCandidate>[]>(
+    () => [
+      { id: "rank", header: t("landing.rank"), numeric: true, width: 48, cell: (c) => c.rank, sortValue: (c) => c.rank },
+      {
+        id: "score",
+        header: t("landing.score"),
+        numeric: true,
+        rowHeader: true,
+        cell: (c) => formatNumber(c.score, { maximumFractionDigits: 1 }),
+        sortValue: (c) => c.score,
+      },
+      { id: "slope", header: t("landing.slope"), numeric: true, cell: slopeText, sortValue: (c) => c.slope_deg },
+      {
+        id: "cover",
+        header: t("landing.landCover"),
+        cell: (c) => (
+          <span>
+            {landCoverText(c)}
+            {c.land_cover_tag ? <span className="block font-mono text-xs text-fg-muted">{c.land_cover_tag}</span> : null}
+          </span>
+        ),
+        sortValue: (c) => c.breakdown.land_cover,
+      },
+      {
+        id: "density",
+        header: t("landing.density"),
+        numeric: true,
+        cell: (c) => (c.density_per_km2 === null ? "—" : `${formatNumber(c.density_per_km2, { maximumFractionDigits: 0 })} /km²`),
+        sortValue: (c) => c.density_per_km2,
+      },
+      {
+        id: "why",
+        header: t("landing.why"),
+        cell: (c) => (
+          <ul className="min-w-56 space-y-0.5 text-xs">
+            {c.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        ),
+      },
+    ],
+    [t],
+  );
+  if (!landing) {
+    const note = result.issues.find((i) => i.code === "landing_not_assessed")?.message;
+    return (
+      <ModuleSection title={t("landing.title")}>
+        <p className="text-sm text-fg-muted">{note ?? t("landing.notScored")}</p>
+      </ModuleSection>
+    );
+  }
+  const candidates = landing.candidates;
+  return (
+    <ModuleSection title={t("landing.titleCount", { count: candidates.length })}>
+      <DataTable
+        data={candidates}
+        columns={columns}
+        getRowId={(c) => c.id}
+        caption={t("landing.caption")}
+        onRowClick={(c) => focus(pointBounds(c.lon, c.lat, Math.max(300, landing.grid_m * 6)))}
+        getRowLabel={(c) => t("landing.showOnMap", { rank: c.rank })}
+        dense
+        emptyState={<EmptyState compact title={t("landing.none")} description={t("landing.noneDescription")} />}
+      />
+      <DemCaveat dem={landing.dem} />
       <p className="text-xs text-fg-muted">
-        {plural(hits.length, "assembly", "assemblies")} found. Population maps do not include event crowds: check scheduled
-        events with the organisers or the authority. Bands follow SORA 2.5 Tables 8–13 (&lt; 40k, 40k–400k, &gt; 400k).
+        {t("landing.note", {
+          scored: landing.cells_scored,
+          grid: formatLength(landing.grid_m, units),
+          excluded: landing.cells_excluded,
+          separation: formatLength(landing.min_separation_m, units),
+        })}
+        {landing.land_cover_layer ? "" : ` ${t("landing.noLandCover")}`}
       </p>
     </ModuleSection>
   );

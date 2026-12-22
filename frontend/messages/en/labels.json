@@ -1,0 +1,236 @@
+{
+  "fileType": {
+    "shapefile": "Shapefile",
+    "kml": "KML",
+    "kmz": "KMZ",
+    "geojson": "GeoJSON",
+    "csv": "CSV"
+  },
+  "crsSource": {
+    "prj": "the .prj file",
+    "kml": "KML (always WGS 84)",
+    "geojson": "the GeoJSON file",
+    "csv": "the CSV track (WGS 84)",
+    "override": "the CRS override",
+    "assumed": "an assumption (WGS 84)"
+  },
+  "exportBusyNote": {
+    "self": "Exporting…",
+    "other": "Another export is still running: wait for it"
+  },
+  "fileExport": {
+    "csv": {
+      "label": "Measurements (CSV)",
+      "description": "One row per feature, SI units"
+    },
+    "geojson": {
+      "label": "Features (GeoJSON)",
+      "description": "WGS84 geometry with measurements"
+    },
+    "kml": {
+      "label": "Features (KML)",
+      "description": "For Google Earth and GIS tools"
+    },
+    "ed318": {
+      "label": "Zones (ED-318)",
+      "description": "Its polygons as an ED-318 zone file; one without a zone column is exported as red (prohibited)"
+    }
+  },
+  "analysisExport": {
+    "json": {
+      "label": "Analysis (JSON)",
+      "description": "The full result, as the API returns it"
+    },
+    "geojson": {
+      "label": "Analysis (GeoJSON)",
+      "description": "Every result layer in WGS84, grid cells as polygons"
+    },
+    "kml": {
+      "label": "Analysis (KML)",
+      "description": "Evidence layers for Google Earth and GIS tools (no routes)"
+    },
+    "csv": {
+      "label": "Analysis (CSV)",
+      "description": "One result table; choose which"
+    },
+    "ed318": {
+      "label": "Zones (ED-318)",
+      "description": "Aerodrome bands and zones as an ED-318 zone file"
+    }
+  },
+  "datapackLayer": {
+    "dem": "Terrain (DEM)",
+    "population": "Population",
+    "aerodromes": "Aerodromes",
+    "obstacles": "Obstacles",
+    "pois": "Points of interest",
+    "water": "Water",
+    "zones": "Zones",
+    "power": "Power lines and substations",
+    "assemblies": "Outdoor assembly venues",
+    "landcover": "Land cover",
+    "aerodrome_perimeters": "Aerodrome boundaries",
+    "runways": "Runways",
+    "geoid": "Geoid heights",
+    "basemap": "Offline map",
+    "labels": "Place names on the offline map",
+    "dof": "FAA obstacles"
+  },
+  "daylightProfile": {
+    "india_daylight": "Daylight only (sunrise to sunset)",
+    "faa_107": "FAA Part 107 (US)",
+    "custom": "Custom minimum sun elevation"
+  },
+  "daylightProfileShort": {
+    "india_daylight": "daylight only",
+    "faa_107": "FAA Part 107",
+    "custom": "minimum sun elevation"
+  },
+  "daylightSegment": {
+    "night": "Night",
+    "civil_twilight": "Civil twilight",
+    "day": "Day"
+  },
+  "daylightStatus": {
+    "allowed": "Within the profile",
+    "lighting": "Lighting required",
+    "outside": "Outside the profile"
+  },
+  "emiKind": {
+    "power_line": "Power line",
+    "minor_line": "Minor power line",
+    "cable": "Power cable",
+    "substation": "Substation",
+    "plant": "Power plant",
+    "comm_tower": "Communication tower",
+    "mast": "Mast",
+    "pylon": "Pylon"
+  },
+  "aircraftType": {
+    "multirotor": "Multirotor",
+    "fixed_wing": "Fixed-wing"
+  },
+  "grbRule": {
+    "one_to_one": "1:1 rule",
+    "ballistic": "Ballistic"
+  },
+  "assemblySource": {
+    "datapack": "Data pack",
+    "user": "Your entry"
+  },
+  "assemblyKind": {
+    "stadium": "Stadium",
+    "sports_centre": "Sports centre",
+    "theme_park": "Theme park",
+    "marketplace": "Marketplace",
+    "event": "Event"
+  },
+  "assemblyBand": {
+    "lt_40k": "< 40,000 people",
+    "40k_400k": "40,000–400,000 people",
+    "gt_400k": "> 400,000 people",
+    "unknown": "Capacity unknown"
+  },
+  "landCover": {
+    "built_up": "Built-up",
+    "farmland": "Farmland",
+    "forest": "Forest or scrub",
+    "grass_open": "Grass or open ground",
+    "water": "Water or wetland",
+    "other": "Other"
+  },
+  "gridSource": {
+    "auto": "SORA 2.5 Table 4",
+    "user": "set by you",
+    "coarsened": "coarsened to the cell limit"
+  },
+  "heightReference": {
+    "agl": "AGL",
+    "takeoff": "Above take-off",
+    "amsl": "AMSL",
+    "ellipsoid": "Ellipsoid (GNSS)"
+  },
+  "heightReferenceSuffix": {
+    "agl": "AGL",
+    "takeoff": "above take-off",
+    "amsl": "AMSL",
+    "ellipsoid": "above the ellipsoid"
+  },
+  "heightReferenceHint": {
+    "agl": "Above the ground directly below the aircraft (terrain following).",
+    "takeoff": "Above the take-off point, as DJI and ArduPilot show altitude: the ground below changes along the flight.",
+    "amsl": "Above mean sea level (the terrain model's geoid): one fixed level.",
+    "ellipsoid": "Above the WGS84 ellipsoid, as a GNSS receiver gives height: one fixed level, made AMSL with the data pack's geoid grid."
+  },
+  "takeoffSource": {
+    "given": "set by you",
+    "first_vertex": "first point of the route",
+    "centroid": "centre of the area",
+    "point": "the point itself",
+    "origin": "the corridor origin"
+  },
+  "obstacleHeightSource": {
+    "tag": "Mapped height",
+    "levels": "From building levels",
+    "default": "Assumed height",
+    "published": "Published height"
+  },
+  "cameraKind": {
+    "rgb": "RGB",
+    "thermal": "Thermal",
+    "multispectral": "Multispectral"
+  },
+  "zoneProfile": {
+    "dgca_2021": "DGCA 2021",
+    "conservative_illustrative": "Conservative (illustrative)",
+    "eu_open": "EU open category",
+    "faa_part107": "FAA Part 107 (US)",
+    "nz_part101": "New Zealand Part 101",
+    "au_part101": "Australia CASR Part 101",
+    "uk_caa": "UK open category",
+    "br_decea": "Brazil ICA 100-40",
+    "custom": "Custom"
+  },
+  "zoneProfileHint": {
+    "dgca_2021": "Drone airspace map rules (MoCA, Sept 2021), measured from the airport perimeter: 0–5 km verify on Digital Sky, 5–8 km yellow, 8–12 km green to 60 m and yellow above, elsewhere green to 120 m.",
+    "conservative_illustrative": "The rules before zone profiles: 0–8 km permission and 8–12 km up to 60 m, from the reference point minus an assumed radius, plus rings around small airports and heliports.",
+    "eu_open": "The open category's 120 m limit (Regulation (EU) 2019/947). No rings around airports: the zones are the national ones in the data pack's zone file, and your own layers.",
+    "faa_part107": "14 CFR Part 107: 400 ft (121.92 m) above ground. No rings around airports: controlled airspace is the data pack's FAA UAS Facility Map, where every cell needs ATC authorisation and its ceiling is the most the FAA may authorise there.",
+    "nz_part101": "CATI 101-1 (Part 101, Dec 2025): 400 ft (121.92 m) above ground; on or within 4 km of an aerodrome's boundary a pilot qualification and ATC authorisation or the operator's agreement. Check AirShare before flight.",
+    "au_part101": "CASR 101.238 and MOS 4.02: 400 ft (121.92 m) above ground by day; no RPA or model over 250 g within 3 NM of a controlled aerodrome (the 42 the Designated Airspace Handbook names). Check a CASA-verified drone safety app before flight.",
+    "uk_caa": "UK open category: never more than 120 m (400 ft) from the surface. No rings around airports: the Flight Restriction Zones, and the restricted, danger and prohibited areas, are the NATS UK AIP ENR 5.1 dataset in the data pack. Check NOTAMs and the UK AIP, or an app built on them, before flight.",
+    "br_decea": "Brazil, ICA 100-40 (2026): at most 120 m (400 ft), and every flight needs a SARPAS authorisation. Around airports and heliports the FRZ starts at the ground within 1.74 km and above 100, 200 and 300 ft out to 3.57 km; off each runway end, 20° either side of the centreline, it reaches further: the ground to 3.55 km, then steps out to 6.32 km. Security areas and restricted airspace are not drawn: check SARPAS.",
+    "custom": "Your own aerodrome rules, as JSON (the format of zone_rules in the API). The brief flags custom rules."
+  },
+  "distanceFrom": {
+    "perimeter": "the mapped airport boundary",
+    "runway_hull": "the runways (no mapped boundary)",
+    "reference_point": "the reference point (assumed radius)",
+    "runway_end": "the runway end (approach sector)"
+  },
+  "bandCeiling": {
+    "exceedance": "An exceedance (fail)",
+    "permission": "Permission required (caution)"
+  },
+  "bandCeilingHint": {
+    "exceedance": "Flying above a band's ceiling, such as 60 m in the DGCA 8–12 km band, fails the audit as if the ceiling were your limit: pick this unless you fly there with Digital Sky permission.",
+    "permission": "Flying above it is reported as flight in yellow airspace, permission required, with the same segments and margins: pick this when you routinely get Digital Sky permission for yellow zones."
+  },
+  "unverifiedBand": {
+    "permission": "Permission required",
+    "exclude": "Keep out, like a red zone"
+  },
+  "unverifiedBandHint": {
+    "permission": "Sites within 5 km of an airport score 0 for airspace and corridors pay the highest cost to cross that band, both named in the results: pick this to still see airport sites.",
+    "exclude": "Sites within 5 km of an airport are excluded and corridors never cross that band, as for a red zone: pick this to keep eVTOL studies clear of airports."
+  },
+  "ed318Limits": {
+    "geometry": "In the geometry",
+    "properties": "In the properties"
+  },
+  "ed318LimitsHint": {
+    "geometry": "Vertical limits go in each geometry's layer, as EUROCAE ED-318 and the U-space exchange files put them: pick this unless the tool reading the file wants them elsewhere.",
+    "properties": "Vertical limits go in each feature's properties, as some national zone feeds put them: pick this when the tool reading the file expects them there."
+  },
+  "ed318Export": "Zones (ED-318, limits in {limits})"
+}

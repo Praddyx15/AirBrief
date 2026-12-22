@@ -1,0 +1,258 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: zone classification
+UID: AB-LLR-ZON
+VERSION: Issue 1
+DATE: 2026-11-21
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/zones.py`, written from the code as read on 2026-11-21 (RS-13): `ZoneState` ordering, the default state, aerodrome band states, user and pack zone states, time and vertical applicability, and `classify_points`. Design: `docs/lifecycle/06-design/lld-zon.md`.
+
+Not yet covered (planned): aerodrome outlines and approach sectors (`_outline`, `_sectors`, `_bands`, `_masks`), band geometry, `band_evidence`, `unverified_bands`, and the geometry overlap helpers. The tests that appear to cover these requirements are `tests/core/test_zones.py`, `test_zones_followups.py`, `test_country_rules.py` and `test_geoid.py`; none carries a trace tag yet and none was run. Not machine-checked.
+<<<
+
+[REQUIREMENT]
+UID: LLR-ZON-001
+STATUS: Active
+STATEMENT: >>>
+`state_key(state)` returns `(tier, ceiling, colour)`: tier 0 for a red zone, 1 for any other zone with `permission_required`, 2 otherwise; `ceiling` is `ceiling_agl_m` as a float, or +infinity when it is None; `colour` is 0 for yellow and 1 for anything else. A smaller key is more restrictive.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-004
+
+[REQUIREMENT]
+UID: LLR-ZON-002
+STATUS: Active
+STATEMENT: >>>
+`most_restrictive(states)` returns the state with the smallest key; of equal keys it keeps the first given; an empty input raises `AnalysisError("invalid_params")`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-004
+
+[REQUIREMENT]
+UID: LLR-ZON-003
+STATUS: Active
+STATEMENT: >>>
+`default_state(rules, agl)`: when `rules.default_zone` is red it returns a red state with no ceiling and permission required; otherwise, when `rules.default_ceiling_exceeded_zone` is set and `agl` is given and greater than `default_ceiling_agl_m` + 1e-6 m, it returns the exceeded state (that zone, no ceiling, permission required, `rule_ceiling_agl_m` = the default ceiling); otherwise it returns the default zone with `ceiling_agl_m` = the default ceiling and no permission required. All have `source = "default"`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-008
+
+[REQUIREMENT]
+UID: LLR-ZON-004
+STATUS: Active
+STATEMENT: >>>
+An aerodrome band's state (`_ring_state`) has `permission_required` true when the ring is red, has no ceiling, or is marked `verify_official_map`; `ceiling_agl_m` is the ring's ceiling only when permission is not required, else None; `basis` is `verify_official_map` for a ring so marked, else `rule`; `rule_ceiling_agl_m` keeps the ring's ceiling whenever it has one; `source = "aerodrome"` with the aerodrome's name and ident.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_country_rules.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-010
+- TYPE: Parent
+  VALUE: REQ-ZON-002
+
+[REQUIREMENT]
+UID: LLR-ZON-005
+STATUS: Active
+STATEMENT: >>>
+Inside a band whose ring has both a ceiling and a `ceiling_exceeded_zone`, a point whose planned height is greater than the ceiling + 1e-6 m gets the exceeded state (that zone, no free-flight ceiling, permission required, `rule_ceiling_agl_m` = the ring's ceiling); every other point inside the band gets the band's own state. Without a planned height the band's own state applies to all.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-002
+
+[REQUIREMENT]
+UID: LLR-ZON-006
+STATUS: Active
+STATEMENT: >>>
+`needs_permission(zone)` is true for a red zone, and for a yellow zone that has no `ceiling_agl_m` or whose `restriction` is `REQ_AUTHORISATION` or `REQ_AUTHORIZATION`; false otherwise.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_zones_followups.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-007
+
+[REQUIREMENT]
+UID: LLR-ZON-007
+STATUS: Active
+STATEMENT: >>>
+A user or pack zone's state (`_user_state`): red gives red, no ceiling, permission required; yellow without a ceiling, or yellow needing authorisation, gives yellow, no free-flight ceiling, permission required (the second keeps `rule_ceiling_agl_m`); yellow with a ceiling gives yellow free up to that ceiling; green gives green free up to its ceiling, or up to `rules.default_ceiling_agl_m` when it has none. The label is the zone's note when it has one.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-007
+
+[REQUIREMENT]
+UID: LLR-ZON-008
+STATUS: Active
+STATEMENT: >>>
+`zone_active(zone, window)` returns None when there is no window, else true when the zone has at least one schedule interval inside the window and false when it has none. `classify_points` leaves out only the zones for which it returns false.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-005
+
+[REQUIREMENT]
+UID: LLR-ZON-009
+STATUS: Active
+STATEMENT: >>>
+A zone has a vertical band only when it has a lower or an upper limit; a missing lower limit is -infinity and a missing upper limit +infinity. Limits referred to the WGS84 ellipsoid, when the pack has no geoid grid, are widened by 86.0 m downward and 107.0 m upward (the EGM2008 and EGM96 undulation ranges rounded outwards); with a geoid grid they are compared with the ground plus the geoid height instead.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+COMMENT: >>>
+The widening was 85.4 m and 106.2 m (the EGM96 range) until 2026-11-22; packs carry an EGM2008 grid (PR-004, fixed).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-006
+
+[REQUIREMENT]
+UID: LLR-ZON-010
+STATUS: Active
+STATEMENT: >>>
+A (point, zone) pair reaches the flight (`_reaches`) when the zone has no vertical band, or the planned height at the point is not finite, or `lower <= planned height + 1e-6 m` and `upper >= 0`, with limits that are not above ground first reduced by the ground elevation at the point; where that ground elevation is unknown the limits become -infinity and +infinity, so the pair reaches. With no planned height at all every pair reaches.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_geoid.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-006
+
+[REQUIREMENT]
+UID: LLR-ZON-011
+STATUS: Active
+STATEMENT: >>>
+`classify_points(lons, lats, ...)` flattens both arrays to float64, raises `AnalysisError("invalid_params")` with both sizes in the details when they differ, returns an empty list for no points, and otherwise returns exactly one `ZoneState` per point in input order.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-001
+
+[REQUIREMENT]
+UID: LLR-ZON-012
+STATUS: Active
+STATEMENT: >>>
+`classify_points` raises `AnalysisError("invalid_geometry")` when any longitude or latitude is not finite, with the number of such points and the index of the first in the details; no state is returned for any point.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Until 2026-11-22 such a point got the default state, usually free airspace: the less restrictive answer for an unknown position (PR-003, fixed).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-008
+
+[REQUIREMENT]
+UID: LLR-ZON-013
+STATUS: Active
+STATEMENT: >>>
+Polygon zones (user, dataset and pack zones, the last only when `include_datapack_zones` is true) are matched to points through a spatial index with the predicate "intersects", so a point on a zone's boundary is inside it.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_zone_packs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-007
+
+[REQUIREMENT]
+UID: LLR-ZON-014
+STATUS: Active
+STATEMENT: >>>
+The default "ceiling exceeded" state is a candidate at a point only when the rules set `default_ceiling_exceeded_zone`, the default zone is not red, a planned height is given and is greater than the default ceiling + 1e-6 m, and the point is not inside an aerodrome band with a ceiling or a matched polygon zone with a ceiling of its own.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_zones_followups.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-008
+
+[REQUIREMENT]
+UID: LLR-ZON-015
+STATUS: Active
+STATEMENT: >>>
+Candidates are ranked by `(state_key, order of insertion)`; each point takes the best-ranked candidate that covers it, and the default state when none does. Aerodrome band candidates are inserted before polygon zones, and those before the default "ceiling exceeded" state.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-004
+
+[REQUIREMENT]
+UID: LLR-ZON-016
+STATUS: Active
+STATEMENT: >>>
+`reach_agl`, when given (one value per point), is used only to decide which vertical bands reach the flight; band ceilings and the default "ceiling exceeded" rule keep using `agl`. Without `reach_agl`, `agl` serves both.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones_followups.py, test_flight_audit.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-006
+
+[REQUIREMENT]
+UID: LLR-ZON-017
+STATUS: Active
+STATEMENT: >>>
+An aerodrome's rule is the first in `rules.rules` whose `aerodrome_types` include its type and whose `idents`, when set, include its ident in upper case; an aerodrome with no rule has no bands.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_country_rules.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-001
+
+[REQUIREMENT]
+UID: LLR-ZON-018
+STATUS: Active
+STATEMENT: >>>
+A rule's bands apply to an aerodrome (`is_operational`) as the caller's override for its ident says (idents compared in upper case, surrounding spaces removed); without an override they apply, except that under a `scheduled_service_only` rule they apply only when the aerodrome's scheduled service is not known to be false.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_country_rules.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-002

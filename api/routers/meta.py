@@ -11,12 +11,14 @@ from starlette.concurrency import run_in_threadpool
 from airbrief_core import __version__
 from airbrief_core.analyses import REGISTRY
 from airbrief_core.models.common import SCHEMA_VERSION
+from airbrief_core.models.environment import SHEAR_PRESETS, WIND_LIMIT_PRESETS
 from airbrief_core.models.presets import CAMERA_PRESETS, UAS_PRESETS, ZONE_RULE_PROFILES
 
 from ..config import FLIGHTMD_MAX_BYTES, MB
 from ..deps import AppContext, get_ctx
 from ..schemas import DatapackInfo, FlightmdMeta, MetaResponse, ModuleMeta, SigningMeta
 from . import route
+from .context import label_assets_ready
 
 router = APIRouter(tags=["meta"])
 
@@ -57,9 +59,13 @@ async def meta(ctx: AppContext = Depends(get_ctx)) -> MetaResponse:
         modules=list(_modules()),
         cameras=dict(CAMERA_PRESETS),
         uas_presets=dict(UAS_PRESETS),
+        shear_presets=dict(SHEAR_PRESETS),
+        wind_limit_presets=dict(WIND_LIMIT_PRESETS),
         zone_rules=ZONE_RULE_PROFILES["dgca_2021"],
         zone_profiles=dict(ZONE_RULE_PROFILES),
         datapacks=datapacks,
+        basemap_labels=label_assets_ready(ctx),
+        pack_builds=settings.pack_builds_enabled and ctx.builds is not None and ctx.builds.available,
         limits={
             "max_upload_mb": settings.max_upload_mb,
             "max_unzipped_mb": settings.max_unzipped_mb,

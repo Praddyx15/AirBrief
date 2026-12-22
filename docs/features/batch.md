@@ -109,6 +109,9 @@ litres and sorties.
 3. **Survey** the same way: Plot A 1.998 ha, Plot B 2.248 ha, Plot C 1.498 ha, 1 battery each (the
    true areas, about 0.11 % below the sample's grid areas of 20,000, 22,500 and 15,000 m²).
 4. Export CSV: one row per plot with `crop` Ragi / Tomato / Mulberry and `owner`.
+5. The static demo (`python -m seed.demo_export`, `NEXT_PUBLIC_DEMO=1`) holds the run of step 1:
+   its analysis list has an Airspace run on the farm plots with the same three rows, keyed by
+   `name`.
 
 ## Parameters that were API-only
 

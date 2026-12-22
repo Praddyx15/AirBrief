@@ -10,6 +10,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { ClipboardPaste, FolderOpen, Keyboard, MapPin, MapPinned, Pentagon, Spline } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { PlanTool } from "@/lib/plan";
 import { usePlan } from "@/lib/plan-store";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ export interface PlanStartHintProps {
 }
 
 export function PlanStartHint({ purpose, tools = ["pin", "line", "area"], paste = false }: PlanStartHintProps) {
+  const t = useTranslations("workspace.planStart");
   // Phones plan with a pin only (the map's Pin / My location); drawing and typing need more room.
   const phone = useWorkspaceBreakpoint() === "mobile";
   const shown = phone ? tools.filter((t) => t === "pin") : tools;
@@ -41,10 +43,10 @@ export function PlanStartHint({ purpose, tools = ["pin", "line", "area"], paste 
       <p className="flex items-start gap-2">
         <MapPinned aria-hidden className="mt-0.5 size-3.5 shrink-0" />
         <span>
-          <span className="font-medium text-fg">Draw, pin or open a dataset.</span> {purpose}
+          <span className="font-medium text-fg">{t("lead")}</span> {purpose}
         </span>
       </p>
-      <div role="group" aria-label="Define the operation on the map" className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label={t("group")} className="flex flex-wrap gap-1.5">
         {shown.map((tool) => (
           <Button key={tool} size="sm" variant="secondary" onClick={() => startPlanTool(tool)}>
             {ICON[tool]}
@@ -54,19 +56,19 @@ export function PlanStartHint({ purpose, tools = ["pin", "line", "area"], paste 
         {phone ? null : (
           <Button size="sm" variant="secondary" onClick={() => usePlan.getState().openDialog("coordinates", firstTool)}>
             <Keyboard aria-hidden />
-            Type coordinates
+            {t("type")}
           </Button>
         )}
         {paste && !phone ? (
           <Button size="sm" variant="secondary" onClick={() => usePlan.getState().openDialog("paste")}>
             <ClipboardPaste aria-hidden />
-            Paste…
+            {t("paste")}
           </Button>
         ) : null}
         <Button asChild size="sm" variant="ghost">
           <Link href="/w">
             <FolderOpen aria-hidden />
-            Open a dataset
+            {t("open")}
           </Link>
         </Button>
       </div>

@@ -32,6 +32,7 @@ import {
   Sun,
   Upload,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   CommandDialog,
   CommandEmpty,
@@ -43,10 +44,11 @@ import {
 } from "@/components/ui/command";
 import { toast } from "@/components/ui/toaster";
 import { useWorkspaceBreakpoint } from "@/components/workspace/use-media-query";
-import { describeError, fileExportUrl } from "@/lib/api";
+import { DEMO_MODE, describeError, fileExportUrl } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
 import { MODULE_LIST, type ModuleId } from "@/lib/modules";
-import { useFile, usePlaces, useRecentFiles, useLoadSample, useSamples } from "@/lib/queries";
+import { useFile, useMeta, usePlaces, useRecentFiles, useLoadSample, useSamples } from "@/lib/queries";
+import { usePlan } from "@/lib/plan-store";
 import { moduleAnalysisKey, useSettings, useUi } from "@/lib/store";
 import type { FileExportFormat } from "@/lib/types";
 import { parseWorkspaceParams, workspaceHref } from "@/lib/url-state";
@@ -58,12 +60,6 @@ import { goToPlace } from "@/components/workspace/plan-actions";
 import { briefHref } from "@/components/report/brief-href";
 import type { PlaceResult } from "@/lib/types";
 
-const STATUS_TEXT = {
-  PENDING: "Queued",
-  PROCESSING: "Processing",
-  COMPLETED: "Ready",
-  FAILED: "Failed",
-} as const;
 
 /** Short search words per module (the long descriptions matched almost any query). */
 const MODULE_KEYWORDS: Record<ModuleId, string[]> = {
@@ -78,11 +74,11 @@ const MODULE_KEYWORDS: Record<ModuleId, string[]> = {
   "line-of-sight": ["vlos", "viewshed", "observer", "visibility", "radio", "fresnel", "c2 link", "ground station"],
 };
 
-const EXPORTS: { format: FileExportFormat; label: string; keywords: string }[] = [
-  { format: "csv", label: "Export measurements (CSV)", keywords: "csv spreadsheet download" },
-  { format: "geojson", label: "Export features (GeoJSON)", keywords: "geojson gis download" },
-  { format: "kml", label: "Export features (KML)", keywords: "kml google earth download" },
-];
+const EXPORTS = [
+  { format: "csv", label: "exportCsv", keywords: "csv spreadsheet download" },
+  { format: "geojson", label: "exportGeojson", keywords: "geojson gis download" },
+  { format: "kml", label: "exportKml", keywords: "kml google earth download" },
+] as const satisfies readonly { format: FileExportFormat; label: string; keywords: string }[];
 
 function words(text: string): string[] {
   return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -128,6 +124,7 @@ function isPaletteShortcut(event: KeyboardEvent): boolean {
 }
 
 export function CommandPalette() {
+  const t = useTranslations("layout.palette");
   const open = useUi((s) => s.commandOpen);
   const setOpen = useUi((s) => s.setCommandOpen);
   // The highlighted item (controlled, so results that arrive later can be highlighted too).
@@ -151,12 +148,12 @@ export function CommandPalette() {
     <CommandDialog
       open={open}
       onOpenChange={setOpen}
-      title="Command palette"
-      description="Go to a page, open a sample or dataset, switch module, control the map, or change a preference."
+      title={t("title")}
+      description={t("description")}
       commandProps={{ filter: paletteFilter, value: selected, onValueChange: setSelected }}
     >
       {open ? (
-        <Suspense fallback={<CommandInput placeholder="Type a command or search…" disabled />}>
+        <Suspense fallback={<CommandInput placeholder={t("placeholderLoading")} disabled />}>
           <PaletteBody close={() => setOpen(false)} highlight={setSelected} />
         </Suspense>
       ) : null}
@@ -165,6 +162,10 @@ export function CommandPalette() {
 }
 
 function PaletteBody({ close, highlight }: { close: () => void; highlight: (value: string) => void }) {
+  const t = useTranslations("layout.palette");
+  const tc = useTranslations("layout");
+  const tb = useTranslations("workspace.packBuild");
+  const canBuild = Boolean(useMeta().data?.pack_builds) && !DEMO_MODE;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -252,10 +253,10 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
     close();
     const promise = loadSample.mutateAsync(name);
     toast.promise(promise, {
-      loading: `Opening sample "${title}"…`,
+      loading: t("openingSample", { title }),
       success: (info) => {
         router.push(workspaceHref({ datasetId: info.id, module }));
-        return `Opened "${title}"`;
+        return t("openedSample", { title });
       },
       error: (error: unknown) => {
         const d = describeError(error);
@@ -273,7 +274,7 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
     datasetReady && file
       ? EXPORTS.flatMap((e) => {
           const url = fileExportUrl(file.id, e.format);
-          return url ? [{ ...e, url }] : [];
+          return url ? [{ ...e, label: t(e.label), url }] : [];
         })
       : [];
   const withPanels = breakpoint !== "mobile";
@@ -281,17 +282,17 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
   return (
     <>
       <CommandInput
-        placeholder="Type a command, coordinates or an airport…"
-        aria-label="Search commands"
+        placeholder={t("placeholder")}
+        aria-label={t("input")}
         value={search}
         onValueChange={setSearch}
       />
       <CommandList>
-        <CommandEmpty>No matching commands.</CommandEmpty>
+        <CommandEmpty>{t("empty")}</CommandEmpty>
 
         {/* Places are matched by the API, not by the palette filter: always shown when found. */}
         {placeResults.length > 0 ? (
-          <CommandGroup heading="Go to place" forceMount>
+          <CommandGroup heading={t("goToPlace")} forceMount>
             {placeResults.map((p) => (
               <CommandItem
                 key={`${p.kind}:${p.ident ?? p.label}`}
@@ -308,14 +309,14 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
           </CommandGroup>
         ) : null}
 
-        <CommandGroup heading="Go to">
+        <CommandGroup heading={t("goTo")}>
           <CommandItem value="go home landing" onSelect={() => go("/")}>
             <Home aria-hidden />
-            Home
+            {t("home")}
           </CommandItem>
           <CommandItem value="go workspace upload datasets" onSelect={() => go("/w")}>
             <Upload aria-hidden />
-            Workspace: upload and samples
+            {t("workspace")}
           </CommandItem>
           {ws.datasetId && !inWorkspace ? (
             <CommandItem
@@ -325,7 +326,7 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
               }
             >
               <LayoutGrid aria-hidden />
-              Back to the workspace
+              {t("backToWorkspace")}
             </CommandItem>
           ) : null}
           {ws.datasetId ? (
@@ -334,7 +335,7 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
               onSelect={() => go(workspaceHref({ datasetId: ws.datasetId, analysisId: ws.analysisId }, "/w/report"))}
             >
               <FileText aria-hidden />
-              Report for this dataset
+              {t("report")}
             </CommandItem>
           ) : null}
           <CommandItem
@@ -343,25 +344,34 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
             onSelect={() => go(briefHref(ws.datasetId, ws.analysisId))}
           >
             <FileStack aria-hidden />
-            Create an operation evidence brief
+            {t("brief")}
           </CommandItem>
           <CommandItem value="go settings preferences" onSelect={() => go("/settings")}>
             <Settings aria-hidden />
-            Settings
+            {tc("settings")}
           </CommandItem>
+          {canBuild ? (
+            <CommandItem
+              value="build a data pack for an area download offline"
+              onSelect={() => (inWorkspace ? run(() => usePlan.getState().openDialog("packBuild")) : go("/w/view?plan=pack"))}
+            >
+              <Database aria-hidden />
+              {tb("open")}
+            </CommandItem>
+          ) : null}
         </CommandGroup>
 
         {inWorkspace && ws.datasetId ? (
-          <CommandGroup heading="Map and dataset">
+          <CommandGroup heading={t("mapAndDataset")}>
             {bbox ? (
               <CommandItem value="fit map to the data zoom extent" onSelect={() => run(() => focusMap(bbox))}>
                 <Maximize2 aria-hidden />
-                Fit the map to the data
+                {t("fitMap")}
               </CommandItem>
             ) : null}
             <CommandItem value={`map view ${view3d ? "2d flat" : "3d tilted"} perspective`} onSelect={() => run(() => setView3d(!view3d))}>
               {view3d ? <MapIcon aria-hidden /> : <Box aria-hidden />}
-              {view3d ? "Switch to the 2D map" : "Switch to the 3D map (tilted)"}
+              {view3d ? t("to2d") : t("to3d")}
             </CommandItem>
             <CommandItem
               value={`basemap map tiles ${basemap === "none" ? "openfreemap online" : "none offline"}`}
@@ -369,27 +379,41 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
                 run(() => {
                   const next = basemap === "none" ? "openfreemap" : "none";
                   setBasemap(next);
-                  toast(next === "none" ? "Basemap: none (offline)" : "Basemap: OpenFreeMap");
+                  toast(next === "none" ? t("basemapNone") : t("basemapOpenFreeMap"));
                 })
               }
             >
               <Layers aria-hidden />
-              {basemap === "none" ? "Basemap: use OpenFreeMap" : "Basemap: none (offline)"}
+              {basemap === "none" ? t("useOpenFreeMap") : t("basemapNone")}
             </CommandItem>
+            {basemap !== "pmtiles" ? (
+              <CommandItem
+                value="basemap map tiles offline data pack pmtiles"
+                onSelect={() =>
+                  run(() => {
+                    setBasemap("pmtiles");
+                    toast(t("basemapPacks"));
+                  })
+                }
+              >
+                <Layers aria-hidden />
+                {t("basemapPacks")}
+              </CommandItem>
+            ) : null}
             <CommandItem value={`${drawerOpen ? "hide" : "show"} results drawer`} onSelect={() => run(() => setDrawerOpen(!drawerOpen))}>
               <PanelBottom aria-hidden />
-              {drawerOpen ? "Hide results" : "Show results"}
+              {drawerOpen ? t("hideResults") : t("showResults")}
             </CommandItem>
             {withPanels ? (
               <CommandItem value={`${leftOpen ? "hide" : "show"} layers and features panel legend`} onSelect={() => run(() => setLeftOpen(!leftOpen))}>
                 <PanelLeft aria-hidden />
-                {leftOpen ? "Hide layers and features" : "Show layers and features"}
+                {leftOpen ? t("hideLayers") : t("showLayers")}
               </CommandItem>
             ) : null}
             {withPanels ? (
               <CommandItem value={`${rightOpen ? "hide" : "show"} inspector panel form`} onSelect={() => run(() => setRightOpen(!rightOpen))}>
                 <PanelRight aria-hidden />
-                {rightOpen ? "Hide inspector" : "Show inspector"}
+                {rightOpen ? t("hideInspector") : t("showInspector")}
               </CommandItem>
             ) : null}
             {exports.map((e) => (
@@ -401,7 +425,7 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
           </CommandGroup>
         ) : null}
 
-        <CommandGroup heading={ws.datasetId ? "Switch module" : "Open module"}>
+        <CommandGroup heading={ws.datasetId ? t("switchModule") : t("openModule")}>
           {MODULE_LIST.map((m) => (
             <CommandItem
               key={m.id}
@@ -411,13 +435,13 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
             >
               <ModuleIcon module={m.id} />
               <span className="min-w-0 flex-1 truncate">{m.label}</span>
-              {inWorkspace && ws.module === m.id ? <CommandShortcut>Current</CommandShortcut> : null}
+              {inWorkspace && ws.module === m.id ? <CommandShortcut>{t("current")}</CommandShortcut> : null}
             </CommandItem>
           ))}
         </CommandGroup>
 
         {demoSamples.length > 0 ? (
-          <CommandGroup heading="Open a sample">
+          <CommandGroup heading={t("openSample")}>
             {demoSamples.map((s) => {
               const moduleId = sampleModule(s);
               return (
@@ -444,7 +468,7 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
         ) : null}
 
         {recent.length > 0 ? (
-          <CommandGroup heading="Recent datasets">
+          <CommandGroup heading={t("recentDatasets")}>
             {recent.map((f) => (
               <CommandItem
                 key={f.id}
@@ -454,14 +478,14 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
                 <Database aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{f.filename}</span>
                 <CommandShortcut>
-                  {STATUS_TEXT[f.status]} · {formatRelative(f.created_at)}
+                  {t(`status.${f.status}`)} · {formatRelative(f.created_at)}
                 </CommandShortcut>
               </CommandItem>
             ))}
           </CommandGroup>
         ) : null}
 
-        <CommandGroup heading="Preferences">
+        <CommandGroup heading={t("preferences")}>
           {mounted ? (
             <CommandItem
               value="toggle theme dark light"
@@ -471,7 +495,7 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
               }}
             >
               {resolved === "dark" ? <Sun aria-hidden /> : <Moon aria-hidden />}
-              {resolved === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              {resolved === "dark" ? tc("theme.toLight") : tc("theme.toDark")}
             </CommandItem>
           ) : null}
           <CommandItem
@@ -479,23 +503,23 @@ function PaletteBody({ close, highlight }: { close: () => void; highlight: (valu
             onSelect={() => {
               const next = units === "metric" ? "imperial" : "metric";
               setUnits(next);
-              toast(`Units: ${next === "metric" ? "metric (m, km, m²)" : "imperial (ft, mi, ft²)"}`);
+              toast(next === "metric" ? t("unitsMetric") : t("unitsImperial"));
               close();
             }}
           >
             <Ruler aria-hidden />
-            {units === "metric" ? "Use imperial units" : "Use metric units"}
+            {units === "metric" ? t("useImperial") : t("useMetric")}
           </CommandItem>
         </CommandGroup>
 
-        <CommandGroup heading="Help">
+        <CommandGroup heading={t("help")}>
           <CommandItem value="help runbook documentation run locally" onSelect={() => openExternal(RUNBOOK_URL)}>
             <BookOpen aria-hidden />
-            RUNBOOK: run and check AirBrief
+            {t("runbook")}
           </CommandItem>
           <CommandItem value="help github source code" onSelect={() => openExternal(REPO_URL)}>
             <Github aria-hidden />
-            Source code on GitHub
+            {t("source")}
           </CommandItem>
         </CommandGroup>
       </CommandList>

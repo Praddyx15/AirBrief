@@ -101,6 +101,7 @@ def sun_declination_eqtime(t_unix: ArrayLike) -> tuple[FloatArray, FloatArray]:
     return declination, eqtime
 
 
+# @relation(LLR-ENV-001, scope=function)
 def refraction_deg(geometric_elevation_deg: ArrayLike) -> FloatArray:
     """NOAA's atmospheric refraction approximation (degrees) for a geometric elevation.
 
@@ -163,6 +164,7 @@ def apparent_elevation(lon: float, lat: float, t_unix: ArrayLike) -> FloatArray:
     return geo + refraction_deg(geo)
 
 
+# @relation(LLR-ENV-001, scope=function)
 def solar_position(lon: float, lat: float, t_unix: ArrayLike) -> SolarPosition:
     """Sun elevation (geometric and apparent) and azimuth at Unix timestamps (NOAA ``calcAzEl``)."""
     t = np.atleast_1d(np.asarray(t_unix, dtype=np.float64))

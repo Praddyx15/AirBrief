@@ -51,6 +51,7 @@ def _authalic_q(lat_deg: np.ndarray) -> np.ndarray:
     return s / (1.0 - _WGS84_E2 * s * s) + (1.0 / (2.0 * _WGS84_E)) * np.log((1.0 + es) / (1.0 - es))
 
 
+# @relation(LLR-RAS-003, scope=function)
 def geographic_cell_area_km2(lat1_deg: ArrayLike, lat2_deg: ArrayLike, dlon_deg: ArrayLike) -> np.ndarray:
     """Exact area (km²) of WGS84 quadrangles bounded by two parallels and ``dlon_deg`` of longitude.
 
@@ -208,6 +209,7 @@ class RasterSampler:
                     self._density = dens
         return self._density
 
+    # @relation(LLR-RAS-001, scope=function)
     @property
     def array(self) -> np.ndarray:
         """The (read-only) pixel array, float32 with NaN for nodata."""
@@ -298,14 +300,17 @@ class RasterSampler:
         out[inside] = result
         return out.reshape(shape)
 
+    # @relation(LLR-RAS-002, scope=function)
     def sample(self, lons: ArrayLike, lats: ArrayLike, method: SampleMethod = "bilinear") -> np.ndarray:
         """Pixel values at WGS84 points (NaN for nodata or outside). Shape follows the inputs."""
         return self._sample_grid(self.array, lons, lats, method)
 
+    # @relation(LLR-RAS-004, scope=function)
     def density_per_km2(self, lons: ArrayLike, lats: ArrayLike, method: SampleMethod = "bilinear") -> np.ndarray:
         """Population density (people/km²) at WGS84 points, for a people-per-pixel raster."""
         return self._sample_grid(self._density_array(), lons, lats, method)
 
+    # @relation(LLR-RAS-004, scope=function)
     def integrate_density(self, polygon_wgs84: BaseGeometry, step_m: float = 100.0, *, max_points: int = 250_000) -> float:
         """Estimated number of people inside a WGS84 polygon.
 
@@ -369,6 +374,7 @@ class RasterSampler:
             return np.empty(0), np.empty(0)
         return np.concatenate(xs), np.concatenate(ys)
 
+    # @relation(LLR-RAS-006, scope=function)
     def stats(self, polygon: BaseGeometry, step_m: float = 100.0, *, max_points: int = 250_000) -> dict[str, Any]:
         """Summary statistics of pixel values over a geometry.
 
@@ -396,6 +402,7 @@ class RasterSampler:
             result.update(min=None, max=None, mean=None, median=None, p95=None, std=None)
         return result
 
+    # @relation(LLR-RAS-005, scope=function)
     def slope_deg(self, lons: ArrayLike, lats: ArrayLike, delta_m: float = 30.0) -> np.ndarray:
         """Terrain slope in degrees from finite differences ``delta_m`` metres around each point."""
         from ..geo.geodesic import GEOD
@@ -437,6 +444,7 @@ class RasterSampler:
         slope = np.where(np.isfinite(z_c), slope, np.nan)
         return slope.reshape(shape)
 
+    # @relation(LLR-RAS-006, scope=function)
     def info(self) -> dict[str, Any]:
         """JSON-friendly description (name, kind, units, bounds, shape, resolution)."""
         rows, cols = self.shape

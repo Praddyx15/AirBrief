@@ -1,5 +1,7 @@
 """Pydantic models: the data contract of AirBrief (mirrored in frontend/lib/types.ts)."""
 
+from __future__ import annotations
+
 from .analyses import *  # noqa: F401,F403
 from .analyses import ANALYSIS_KINDS, PARAMS_MODELS, RESULT_MODELS, AnalysisEnvelope, AnalysisKind
 from .common import *  # noqa: F401,F403

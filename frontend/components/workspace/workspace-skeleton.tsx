@@ -1,3 +1,4 @@
+import { tr } from "@/lib/messages";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /**
@@ -8,7 +9,7 @@ export function WorkspaceSkeleton() {
   return (
     <div className="flex h-dvh overflow-hidden bg-bg" aria-busy="true">
       <p role="status" className="sr-only">
-        Loading the workspace
+        {tr("workspace.loading")}
       </p>
       <div className="hidden w-rail shrink-0 flex-col items-center gap-3 border-r border-border bg-surface py-3 md:flex">
         {Array.from({ length: 8 }, (_, i) => (

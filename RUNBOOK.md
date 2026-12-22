@@ -134,7 +134,7 @@ rm -rf data/                           # Windows PowerShell: Remove-Item -Recurs
 
 ### 2.1 After an upgrade: regenerate the data pack and the static demo **[M12–M13]**
 
-The 2026-10 upgrade added data-pack layers (`power.geojson`, `assemblies.geojson`, the aerodromes' `iata_code`) and static-demo files (`demo/context.json`, `demo/briefs/{id}.json`). A pack built before it still works, but the environment module reports `power_not_assessed`, ground risk `assemblies_layer_missing`, and "Go to" does not find IATA codes. Rebuild both (stop the API first on Windows, so no file in the pack is locked):
+The 2026-10 upgrade added data-pack layers (`power.geojson`, `assemblies.geojson`, the aerodromes' `iata_code`) and static-demo files (`demo/context.json`, `demo/briefs/{id}.json`). A pack built before it still works, but the environment module reports `power_not_assessed`, ground risk `assemblies_layer_missing`, and "Go to" does not find IATA codes. The land-cover layer (`landcover.geojson`) and the synthetic pack's knoll came later: without them ground risk reports `landcover_layer_missing` and its landing candidates count land cover as unknown (a real pack gets the layer with `python -m seed.datapack --refetch <pack folder> --layers landcover`). Rebuild both (stop the API first on Windows, so no file in the pack is locked):
 
 ```bash
 python -m seed.datapack --synthetic --name demo
@@ -143,7 +143,7 @@ python -m seed.demo_export --out frontend/public/demo --datapack-dir data/datapa
 
 | Command | Expected |
 |---|---|
-| `seed.datapack` | Confirms the `demo` pack (synthetic) in `data/datapacks/demo/`; `manifest.json` lists `assemblies` and `power` among the layers. The old pack is moved aside and replaced only when the new one is complete |
+| `seed.datapack` | Confirms the `demo` pack (synthetic) in `data/datapacks/demo/`; `manifest.json` lists `assemblies`, `power` and `landcover` among the layers. The old pack is moved aside and replaced only when the new one is complete |
 | `seed.demo_export` | A summary of the datasets and analyses written (including the Training flight GPX, line of sight and environment), then `frontend/public/demo/` holds `context.json` and a `briefs/` folder. A failed run leaves the previous export as it was |
 
 The database needs migration `0002_job_heartbeat` (job heartbeats); it runs on the next API start (`AUTO_MIGRATE=true`) or with `alembic upgrade head`.
@@ -225,7 +225,7 @@ The full guides, with what to install and what a good run prints, are in [`testi
 | `make test-native` | `pytest -m native` | C++ ↔ Python parity (skipped if the kernel isn't built) | `native` |
 | `make test-network` | `pytest -m network --run-network` | OurAirports and the national zone files of Switzerland, Spain, Ireland, Luxembourg and the German DFS sample, downloaded and read ([`testing/real-data.md`](testing/real-data.md)) | never in CI |
 | `make contracts` | `cd contracts/proto && buf lint` | Protobuf STANDARD lint (needs the free `buf` CLI) | `contracts` |
-| `make web-check` | `cd frontend && npm run lint && npm run typecheck && npm run build` | ESLint + TypeScript + production build | `web` |
+| `make web-check` | `cd frontend && npm run lint && npm run typecheck && npm test && npm run build` | ESLint + TypeScript + Vitest unit tests + production build | `web` |
 | `make e2e` | `cd frontend && PLAYWRIGHT_BROWSERS_PATH=0 npm run e2e` | 25 spec files in `frontend/e2e/`: `smoke` and `workflows` (upload → map → measurements → analysis, screenshots at 375/768/1024/1440 px), six for the UI/UX audit fixes (`shell`, `map-input`, `shared-ui`, `pages`, `module-forms`, `evtol-shows-audit`), one per 2026-10 feature (`plan`, `environment`, `line-of-sight`, `groundrisk`, `tracks`, `heights`, `brief`), one per 2026-10-19 security area (`access`, `abuse`, `fetch`, `evidence`, `deploy`), `zones`, `zones-followups`, `batch`, `choices` and `flightmd-schema17`; axe-core accessibility checks in most of them (`expectNoSeriousA11yViolations`). **Needs the API and web running** (§2 steps 7–8, with `DEFAULT_DATAPACK=demo` and a pack regenerated as in §2.1). One spec file: `npm run e2e -- e2e/environment.spec.ts`. `PLAYWRIGHT_BROWSERS_PATH=0` makes Playwright use the Chromium build that matches it, which sits inside `frontend/node_modules`; without it, it looks in the user-wide cache, where an older build may be all there is | `e2e` |
 
 **Reading failures:**
@@ -233,9 +233,9 @@ The full guides, with what to install and what a good run prints, are in [`testi
 - **Playwright:** each failure saves a trace and screenshots to `frontend/test-results/`. View one with `./node_modules/.bin/playwright show-trace <file>` (from `frontend/`). The HTML report is in `frontend/playwright-report/`.
 - **axe-core:** a failure lists the rule id (e.g. `color-contrast`) and the selector of the element at fault.
 - **Time zones:** `environment.spec.ts` runs the browser in `Asia/Kolkata` (`test.use({ timezoneId })`), so its expected local times do not depend on your machine's zone.
-- **Stale data pack:** failures in `environment`, `groundrisk` or `plan` that mention power lines, assemblies or IATA codes, or in `zones` that show circles instead of bands around the runways, usually mean the pack predates the upgrade: redo §2.1.
+- **Stale data pack:** failures in `environment`, `groundrisk` or `plan` that mention power lines, assemblies, land cover, landing candidates or IATA codes, or in `zones` that show circles instead of bands around the runways, usually mean the pack predates the upgrade: redo §2.1.
 
-**CI:** every push runs the jobs above in GitHub Actions (`.github/workflows/ci.yml`). A green tick on the commit means the same commands passed there. The `e2e` job uploads its Playwright report and server logs as the `playwright-report` artifact.
+**CI:** every push runs the jobs above in GitHub Actions (`.github/workflows/ci.yml`). A green tick on the commit means the same commands passed there. The end-to-end tests run in two halves, `e2e (1/2)` and `e2e (2/2)`; each uploads its Playwright report and server logs as the `playwright-report-<n>` artifact.
 
 ---
 

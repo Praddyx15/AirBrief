@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { AlertCircle } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { Label } from "./label";
 
@@ -56,6 +57,7 @@ export function Field({
   labelAside,
   children,
 }: FieldProps) {
+  const t = useTranslations("ui.field");
   const autoId = React.useId();
   const controlId = id ?? `field-${autoId.replace(/:/g, "")}`;
   const hintId = hint ? `${controlId}-hint` : undefined;
@@ -80,7 +82,7 @@ export function Field({
               <span aria-hidden className="ml-0.5 text-danger">
                 *
               </span>
-              <span className="sr-only"> (required)</span>
+              <span className="sr-only"> {t("required")}</span>
             </>
           ) : null}
         </Label>
@@ -115,7 +117,8 @@ export interface ErrorSummaryItem {
 export const ErrorSummary = React.forwardRef<
   HTMLDivElement,
   { errors: ErrorSummaryItem[]; title?: string; className?: string }
->(({ errors, title = "Please fix the following", className }, ref) => {
+>(({ errors, title, className }, ref) => {
+  const t = useTranslations("ui.field");
   const titleId = `error-summary-${React.useId().replace(/:/g, "")}`;
   if (errors.length === 0) return null;
   return (
@@ -128,7 +131,7 @@ export const ErrorSummary = React.forwardRef<
     >
       <p id={titleId} className="flex items-center gap-1.5 font-medium text-fg">
         <AlertCircle className="size-4 text-danger" aria-hidden />
-        {title}
+        {title ?? t("errorSummaryTitle")}
       </p>
       <ul className="mt-1.5 list-disc space-y-0.5 pl-6">
         {errors.map((e) => (

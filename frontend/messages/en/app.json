@@ -1,0 +1,400 @@
+{
+  "apiErrors": {
+    "network_error": {
+      "title": "Cannot reach the server",
+      "fix": "Check that the AirBrief API is running and that NEXT_PUBLIC_API_URL points to it, then retry."
+    },
+    "aborted": {
+      "title": "Request cancelled",
+      "fix": "Start the action again when you are ready."
+    },
+    "demo_readonly": {
+      "title": "Not available in the demo",
+      "fix": "The public demo is read-only. Run AirBrief locally to upload files and run new analyses."
+    },
+    "not_found": {
+      "title": "Not found",
+      "fix": "It may have been deleted or expired. Go back and pick another item."
+    },
+    "unsupported_format": {
+      "title": "Unsupported file",
+      "fix": "Upload a .zip (shapefile, or KML/GeoJSON/GPX/CSV files), .kml, .kmz, .geojson/.json, .gpx or .csv file."
+    },
+    "file_too_large": {
+      "title": "File too large",
+      "fix": "Split the file or simplify its geometry, then upload again."
+    },
+    "empty_file": {
+      "title": "Empty file",
+      "fix": "Check that the file was exported completely and try again."
+    },
+    "unsafe_archive": {
+      "title": "Unsafe archive",
+      "fix": "Re-create the zip without absolute paths, '..' entries or symbolic links."
+    },
+    "archive_too_large": {
+      "title": "Archive too large",
+      "fix": "Reduce the uncompressed size of the zip and try again."
+    },
+    "too_many_files": {
+      "title": "Too many files in the archive",
+      "fix": "Zip only the layers you need."
+    },
+    "missing_component": {
+      "title": "Shapefile incomplete",
+      "fix": "Include the .shp, .shx and .dbf files (and .prj for the coordinate system) in the zip."
+    },
+    "no_supported_content": {
+      "title": "Nothing to read",
+      "fix": "The file has no supported layers. Check its contents."
+    },
+    "corrupt_file": {
+      "title": "File could not be read",
+      "fix": "Re-export the file from its source application."
+    },
+    "flightmd_report": {
+      "title": "This is a FlightMD report",
+      "fix": "Open the Flight audit module and drop the report there: it checks the flight against height limits and zones."
+    },
+    "too_many_features": {
+      "title": "Too many features",
+      "fix": "Split the dataset into smaller files."
+    },
+    "invalid_crs": {
+      "title": "Unknown coordinate system",
+      "fix": "Enter a valid CRS override such as EPSG:32643, or include a .prj file."
+    },
+    "invalid_params": {
+      "title": "Invalid parameters",
+      "fix": "Correct the highlighted fields and run again."
+    },
+    "invalid_geometry": {
+      "title": "Invalid geometry",
+      "fix": "Select a different feature or repair the geometry."
+    },
+    "geometry_type_not_supported": {
+      "title": "Geometry type not supported",
+      "fix": "Select features of the type this module expects (for example a polygon)."
+    },
+    "area_too_large": {
+      "title": "Area too large",
+      "fix": "Select a smaller area or lower the grid resolution."
+    },
+    "datapack_missing": {
+      "title": "No data for this area",
+      "fix": "Install a data pack that covers the area — `python -m seed.datapack --synthetic` (offline demo) or `--region bengaluru` (real data) — or pick an area inside the covered region."
+    },
+    "layer_missing": {
+      "title": "Data layer missing",
+      "fix": "Re-create the data pack with the required layers."
+    },
+    "out_of_coverage": {
+      "title": "Outside data coverage",
+      "fix": "Pick an area inside an installed data pack."
+    },
+    "no_tracks": {
+      "title": "No flight tracks",
+      "fix": "Upload a CSV or KML with timed tracks for every drone."
+    },
+    "report_invalid": {
+      "title": "Unrecognised FlightMD report",
+      "fix": "Use a FlightMD report JSON (schema 1.0 to 1.5)."
+    },
+    "no_features": {
+      "title": "No features",
+      "fix": "Upload a file with at least one feature."
+    },
+    "fetch_failed": {
+      "title": "Download failed",
+      "fix": "Check the URL is a public https link and try again, or download the report JSON and upload it on the Upload JSON tab."
+    },
+    "rate_limited": {
+      "title": "Too many requests",
+      "fix": "Wait for the time shown and try again."
+    },
+    "cancelled": {
+      "title": "Cancelled",
+      "fix": "Run the analysis again when you are ready."
+    },
+    "interrupted": {
+      "title": "Interrupted",
+      "fix": "The server restarted while this ran. Run it again."
+    },
+    "internal_error": {
+      "title": "Server error",
+      "fix": "Retry. If it keeps failing, check the API logs."
+    },
+    "url_not_allowed": {
+      "title": "Link not allowed",
+      "fix": "Use a public https link to a FlightMD report (private, local and plain-http addresses are blocked), or upload the JSON."
+    },
+    "dataset_not_ready": {
+      "title": "Dataset still processing",
+      "fix": "Wait until the dataset shows Completed, then run again."
+    },
+    "analysis_not_finished": {
+      "title": "Analysis not finished",
+      "fix": "Wait for the analysis to complete before exporting it."
+    },
+    "sample_not_dataset": {
+      "title": "This sample is not a map file",
+      "fix": "FlightMD sample reports are used in the Flight audit module: open it and choose the sample there."
+    },
+    "method_not_allowed": {
+      "title": "Action not supported",
+      "fix": "This request is not supported by the server version you are running."
+    },
+    "too_complex": {
+      "title": "Geometry too complex",
+      "fix": "Simplify the geometry (fewer vertices) or split the file, then upload again."
+    },
+    "request_too_large": {
+      "title": "Request too large",
+      "fix": "Send a smaller request (for example a smaller report file)."
+    },
+    "listing_disabled": {
+      "title": "Listing is off on this server",
+      "fix": "This public server only shows the datasets and analyses created in your own browser."
+    },
+    "owner_token_required": {
+      "title": "Only the creator can do this",
+      "fix": "Deleting or cancelling needs the owner token, which only the browser that created the item has."
+    },
+    "owner_token_invalid": {
+      "title": "Not the owner",
+      "fix": "The owner token does not match. Use the browser that created this item."
+    },
+    "no_route": {
+      "title": "No corridor found",
+      "fix": "Turn off red-zone avoidance, lower the cruise height clearance or widen the study area, then try again."
+    },
+    "invalid_coordinates": {
+      "title": "Coordinates not understood",
+      "fix": "Type latitude, longitude in degrees, e.g. 12.9716, 77.5946 or 12°58′17.8″N 77°35′40.6″E, one point per line."
+    },
+    "demo_unavailable": {
+      "title": "Not available in the demo",
+      "fix": "Paste GeoJSON or coordinates instead, or run AirBrief yourself to read WKT."
+    },
+    "bundle_too_large": {
+      "title": "Bundle too large",
+      "fix": "Include fewer analyses, or ones with smaller grids, in the brief and download it again."
+    }
+  },
+  "api": {
+    "requestFailed": "Request failed ({status})",
+    "invalidParams": "Invalid parameters",
+    "cancelled": "The request was cancelled.",
+    "demoData": "Could not load the demo data.",
+    "unreachable": "Could not reach the AirBrief API at {url}.",
+    "rateWait": "Wait {seconds} s and try again.",
+    "failed": "Something went wrong",
+    "retrySoon": "Retry in a moment.",
+    "checkInput": "Check your input and try again.",
+    "unknown": "Unknown error",
+    "reload": "Retry. If it keeps failing, reload the page.",
+    "notInDemo": "This item is not part of the demo.",
+    "demoReadonly": "{action} is not available in the read-only demo.",
+    "demoAction": {
+      "deleteDatasets": "Deleting datasets",
+      "upload": "Uploading files",
+      "run": "Running new analyses",
+      "cancel": "Cancelling analyses",
+      "deleteAnalyses": "Deleting analyses",
+      "bundle": "Downloading the brief bundle",
+      "flightmd": "Fetching FlightMD reports",
+      "buildPack": "Building data packs"
+    },
+    "uploadCancelled": "The upload was cancelled.",
+    "uploadTimeout": "The upload timed out.",
+    "sampleMissing": "Sample \"{name}\" is not part of the demo.",
+    "sampleNoDataset": "Sample \"{name}\" has no pre-built dataset in the demo.",
+    "csvTables": "CSV tables are built by the AirBrief API.",
+    "contextLayers": "Context layers are not part of this demo build.",
+    "wkt": "Reading WKT needs the AirBrief API; the static demo reads GeoJSON and coordinates."
+  },
+  "batch": {
+    "band": "Band",
+    "outsideZones": "Outside mapped zones",
+    "ceiling": "Free-flight ceiling",
+    "permission": "Permission",
+    "conflicts": "Obstacle conflicts",
+    "aerodrome": "Nearest aerodrome",
+    "igrc": "iGRC",
+    "beyondTable": "Beyond table",
+    "densityBand": "Density band",
+    "density": "Highest density",
+    "perKm2": "{value} /km²",
+    "people": "People in footprint",
+    "adjacent": "Adjacent density",
+    "area": "Area",
+    "photos": "Photos",
+    "minutes": "Total time",
+    "batteries": "Batteries",
+    "gsd": "GSD",
+    "gsdValue": "{value} cm/px",
+    "emi": "Nearest power line or mast",
+    "notChecked": "Not checked",
+    "none": "None",
+    "withKv": "{label}, {kv} kV",
+    "nearby": "Nearby",
+    "daylight": "Outside daylight",
+    "declination": "Declination",
+    "wind": "Wind margin",
+    "visible": "Visible",
+    "hidden": "Hidden area",
+    "fresnel": "Worst Fresnel clearance",
+    "beyond": "Beyond VLOS guidance"
+  },
+  "choices": {
+    "use": {
+      "plan": "Planning my own flights",
+      "review": "Reviewing flights after the fact",
+      "evtol": "eVTOL or vertiport studies",
+      "mix": "A mix of these"
+    },
+    "permission": {
+      "routinely": "Routinely",
+      "sometimes": "Sometimes",
+      "green_only": "No, green zones only"
+    },
+    "airport": {
+      "avoid": "Avoid them where possible",
+      "keep_out": "Keep out completely"
+    },
+    "reader": {
+      "ed318": "A U-space or EUROCAE ED-318 tool",
+      "national": "A national feed with the limits in the properties",
+      "not_sure": "Not sure"
+    },
+    "reason": {
+      "routinely": "You fly in yellow zones with permission, so flying above a band's ceiling is reported as such, not as a fail.",
+      "sometimes": "Only sometimes: the audit stays strict, so a flight without permission is never missed.",
+      "greenOnly": "You stay in green zones, so anything above a band's ceiling is an exceedance.",
+      "keepOut": "Sites and corridors stay out of every airport's 0–5 km band.",
+      "avoid": "Airport sites are still scored (0 for airspace) and named, so you can weigh them.",
+      "national": "Your feed reads the vertical limits from the feature properties.",
+      "ed318": "ED-318 tools read the vertical limits from each geometry's layer.",
+      "notSure": "Not sure: the ED-318 layout is the standard one."
+    }
+  },
+  "zone": {
+    "green": "Green zone",
+    "yellow": "Yellow zone",
+    "red": "Red zone"
+  },
+  "verdict": {
+    "pass": "Pass",
+    "caution": "Caution",
+    "fail": "Fail"
+  },
+  "measurementStatus": {
+    "measured": "Measured",
+    "not_applicable": "Not applicable",
+    "unsupported": "Unsupported",
+    "skipped": "Skipped",
+    "error": "Error"
+  },
+  "moduleMeta": {
+    "measure": {
+      "label": "Measure",
+      "description": "Area, perimeter and length of every feature, with the CRS and geodesic check used."
+    },
+    "airspace": {
+      "label": "Airspace",
+      "description": "Indicative airspace zones, ceilings, terrain and obstacles for a planned flight."
+    },
+    "groundRisk": {
+      "label": "Ground risk",
+      "description": "SORA 2.5 evidence: the operational volume, people under and around it, and the intrinsic ground risk class."
+    },
+    "evtol": {
+      "label": "eVTOL",
+      "description": "Score vertiport sites and route an air-taxi corridor between two of them."
+    },
+    "shows": {
+      "label": "Shows",
+      "description": "Validate a drone-show choreography: separation, dynamics, geofence and audience safety."
+    },
+    "survey": {
+      "label": "Survey",
+      "description": "Estimate mapping or spraying effort over an area or a corridor: GSD over relief, photos, batteries, time, GCPs and spray mix."
+    },
+    "flightAudit": {
+      "label": "Flight audit",
+      "description": "Audit a flown track (FlightMD, GPX, KML or CSV) against height limits, zones, a training area and distance from take-off."
+    },
+    "environment": {
+      "label": "Environment",
+      "description": "Sun and civil twilight, magnetic declination, wind at height and nearby power lines and masts, as evidence."
+    },
+    "lineOfSight": {
+      "label": "Line of sight",
+      "description": "Terrain viewshed from the pilot and observers, and radio path Fresnel clearance, as geometric evidence."
+    }
+  },
+  "summary": {
+    "agl": "{height} AGL",
+    "aboveTakeoff": "{height} above take-off",
+    "amsl": "{height} AMSL",
+    "aboveEllipsoid": "{height} above the ellipsoid",
+    "customRules": "custom rules",
+    "conservativeRules": "conservative rules",
+    "grid": "grid",
+    "zoneLayers": "zones from {count, plural, one {# layer} other {# layers}}",
+    "span": "{length} span",
+    "ballisticBuffer": "ballistic buffer",
+    "soraVolume": "SORA 2.5 volume",
+    "events": "{count, plural, one {# event} other {# events}}",
+    "top": "top {count}",
+    "apart": "{length} apart",
+    "airportBandsOut": "airport bands kept out",
+    "wide": "{length} wide",
+    "drones": "{count, plural, one {# drone} other {# drones}}",
+    "separation": "{length} separation",
+    "ballisticAudience": "ballistic audience distance",
+    "oneToOneAudience": "1:1 audience distance",
+    "spraying": "Spraying",
+    "rate": "{rate} L/ha",
+    "swath": "{length} swath",
+    "corridor": "corridor {length} wide",
+    "gsd": "{gsd} cm/px",
+    "overlap": "{front}/{side}% overlap",
+    "transitLegs": "transit legs",
+    "ceiling": "{height} ceiling",
+    "fromTakeoff": "{length} from take-off",
+    "bandCeilingsPermission": "band ceilings as permission",
+    "sun": "sun ≥ {degrees}°",
+    "observers": "{count, plural, one {# observer} other {# observers}}",
+    "ghz": "{value} GHz",
+    "mhz": "{value} MHz",
+    "perFeature": "one result per feature",
+    "perFeatureCount": "one result per feature ({count})"
+  },
+  "plan": {
+    "radius": "The radius must be between {min} m and {max} m.",
+    "pole": "The circle reaches a pole: move the pin or reduce the radius.",
+    "meridian": "The circle crosses the ±180° meridian: move the pin or reduce the radius.",
+    "file": {
+      "pin": "Pin {position}.geojson",
+      "location": "My location {position}.geojson",
+      "typedLine": "Typed line.geojson",
+      "drawnLine": "Drawn line.geojson",
+      "typedArea": "Typed area.geojson",
+      "drawnArea": "Drawn area.geojson",
+      "pasted": "Pasted geometry.geojson"
+    },
+    "draft": {
+      "pin": "Pin",
+      "line": "Drawn line",
+      "area": "Drawn area"
+    }
+  },
+  "flightmdUrl": {
+    "notUrl": "Enter a full URL including https://, for example https://flightmd.example.org.",
+    "protocol": "Only http:// and https:// URLs are supported.",
+    "host": "The URL needs a host name.",
+    "credentials": "Do not put a user name or password in the URL.",
+    "baseOnly": "Enter the base URL only, without ?query or #fragment."
+  }
+}

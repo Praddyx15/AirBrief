@@ -17,6 +17,7 @@
 
 import type { Feature, FeatureCollection, Geometry, Issue, Position } from "./types";
 import { formatLatLon, type LonLat } from "./coords";
+import { tr } from "./messages";
 
 /** WGS84 semi-major axis (m) and flattening. */
 const WGS84_A = 6_378_137;
@@ -58,6 +59,7 @@ export interface PlanDraft {
 }
 
 /** Ring (closed, `n + 1` positions) of the `n`-gon inscribed in the circle of `radiusM` around a point. */
+// @relation(LLR-WEB-004, scope=function)
 export function circleRing(lon: number, lat: number, radiusM: number, n = PIN_CIRCLE_SIDES): Position[] {
   const phi = (lat * Math.PI) / 180;
   const w = Math.sqrt(1 - WGS84_E2 * Math.sin(phi) ** 2);
@@ -80,19 +82,21 @@ export function circleRing(lon: number, lat: number, radiusM: number, n = PIN_CI
  * Why a pin's circle cannot be saved, or null: the polygon is built in plain longitude/latitude,
  * so it must stay clear of the poles and of the ±180° meridian.
  */
+// @relation(LLR-WEB-004, scope=function)
 export function pinCircleProblem(lon: number, lat: number, radiusM: number): string | null {
   if (!(radiusM >= MIN_PIN_RADIUS_M && radiusM <= MAX_PIN_RADIUS_M)) {
-    return `The radius must be between ${MIN_PIN_RADIUS_M} m and ${MAX_PIN_RADIUS_M.toLocaleString("en-US")} m.`;
+    return tr("app.plan.radius", { min: MIN_PIN_RADIUS_M, max: MAX_PIN_RADIUS_M.toLocaleString("en-US") });
   }
   const ring = circleRing(lon, lat, radiusM);
   const lats = ring.map((p) => p[1] as number);
   const lons = ring.map((p) => p[0] as number);
-  if (Math.max(...lats.map(Math.abs)) > 89.5) return "The circle reaches a pole: move the pin or reduce the radius.";
-  if (Math.max(...lons.map(Math.abs)) > 180) return "The circle crosses the ±180° meridian: move the pin or reduce the radius.";
+  if (Math.max(...lats.map(Math.abs)) > 89.5) return tr("app.plan.pole");
+  if (Math.max(...lons.map(Math.abs)) > 180) return tr("app.plan.meridian");
   return null;
 }
 
 /** Great-circle distance on the mean sphere (haversine), metres. */
+// @relation(LLR-WEB-004, scope=function)
 export function sphereDistanceM(a: LonLat, b: LonLat): number {
   const toRad = Math.PI / 180;
   const dLat = (b[1] - a[1]) * toRad;
@@ -154,11 +158,11 @@ export function positionSlug(lon: number, lat: number): string {
 export function operationFileName(draft: PlanDraft): string {
   const at = draft.vertices[0];
   if (draft.kind === "pin" && at) {
-    return `${draft.source === "location" ? "My location" : "Pin"} ${positionSlug(at[0], at[1])}.geojson`;
+    return tr(draft.source === "location" ? "app.plan.file.location" : "app.plan.file.pin", { position: positionSlug(at[0], at[1]) });
   }
-  if (draft.kind === "line") return draft.source === "coordinates" ? "Typed line.geojson" : "Drawn line.geojson";
-  if (draft.kind === "area") return draft.source === "coordinates" ? "Typed area.geojson" : "Drawn area.geojson";
-  return "Pasted geometry.geojson";
+  if (draft.kind === "line") return tr(draft.source === "coordinates" ? "app.plan.file.typedLine" : "app.plan.file.drawnLine");
+  if (draft.kind === "area") return tr(draft.source === "coordinates" ? "app.plan.file.typedArea" : "app.plan.file.drawnArea");
+  return tr("app.plan.file.pasted");
 }
 
 /** The FeatureCollection a draft is saved as (see the module comment for pins). */

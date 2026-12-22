@@ -1,4 +1,7 @@
-"""Height reference and survey upgrades through the API: input resolution and stored results."""
+"""Height reference and survey upgrades through the API: input resolution and stored results.
+
+covers: LLR-MOD-003
+"""
 
 from __future__ import annotations
 
@@ -179,7 +182,31 @@ def test_airspace_panel_payload_amsl_route(api_client: TestClient, helpers: Simp
     assert result["agl_min_m"] < 30.0 < result["agl_max_m"] + 1.0
     assert result["below_min_agl"], "a stretch below the 30 m minimum"
     assert result["layers"]["heights"]["features"][0]["properties"]["kind"] == "below_min_agl"
-    assert any(i["code"] == "vertical_reference_approximated" for i in result["issues"])
+    # the pack has a geoid grid: AMSL means above the geoid, nothing approximated
+    assert not any(i["code"] == "vertical_reference_approximated" for i in result["issues"])
+    assert result["takeoff"]["geoid_height_m"] is not None
+
+
+def test_airspace_route_above_the_ellipsoid(api_client: TestClient, helpers: SimpleNamespace) -> None:
+    from seed.datapack import synthetic_geoid_height
+
+    dataset = helpers.load_sample(api_client, "climb_line_z")
+    info = helpers.run_analysis(api_client, {
+        "kind": "airspace",
+        "dataset_id": dataset["id"],
+        "params": {"altitude_agl_m": 863.84, "height_reference": "ellipsoid", "min_agl_m": 30, "grid": False},
+    })
+    assert info["status"] == "COMPLETED", info["error"]
+    result = info["result"]
+    takeoff = result["takeoff"]
+    n = float(synthetic_geoid_height(takeoff["lon"], takeoff["lat"]))
+    assert takeoff["geoid_height_m"] == pytest.approx(n, abs=1e-3)
+    # 863.84 m above the ellipsoid with N ≈ −86.16 m is the 950 m AMSL level of the test above
+    assert result["flight_level_amsl_m"] == pytest.approx(863.84 - n, abs=0.01)
+    assert result["flight_level_amsl_m"] == pytest.approx(950.0, abs=0.01)
+    assert result["height_reference"] == "ellipsoid" and result["below_min_agl"]
+    assert any(i["code"] == "geoid_applied" for i in result["issues"])
+    assert "above the WGS84 ellipsoid" in result["summary"]
 
 
 def test_survey_panel_payloads(api_client: TestClient, helpers: SimpleNamespace) -> None:

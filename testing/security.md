@@ -26,7 +26,7 @@ Run from the repository root, in the venv. All of them are free; the first three
 pip install pip-audit bandit==1.9.4
 pip-audit --skip-editable                       # known advisories in the installed Python packages
 bandit -r airbrief_core api seed -ll -ii        # medium and high findings only; expect none
-cd frontend && npm audit --omit=dev --audit-level=moderate   # the web app's runtime packages
+cd frontend && node scripts/audit-prod.mjs   # npm audit of the web app's runtime packages
 ```
 
 On 2026-10-30 all three were clean, after upgrading Next.js to 15.5.28 and zod to 4.6.7
@@ -36,6 +36,10 @@ every week: when one of these fails, upgrade the package, update `requirements/c
 or the lockfile, and run the tests. `npm audit`
 without `--omit=dev` still lists advisories in build and lint tools; they never reach the browser
 or the server.
+
+An advisory with no fixed release yet, which cannot reach AirBrief, can be accepted in
+`frontend/audit-allowlist.json` with the reason and a review-by date; the audit fails again once
+that date has passed.
 
 Secrets in the history: CI runs gitleaks over every commit. To run it before pushing, take the
 binary for your system from https://github.com/gitleaks/gitleaks/releases (check it against the

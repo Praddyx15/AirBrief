@@ -167,6 +167,7 @@ UK_CAA_REFERENCE = (
 _TWO_PI = 2.0 * math.pi
 
 
+# @relation(LLR-LOS-001, scope=function)
 def curvature_drop_m(distance: float, k: float) -> float:
     """Apparent drop (m) of a point ``distance`` metres away: d²/(2·k·R), R = 6,371,000 m.
 
@@ -180,6 +181,7 @@ def curvature_drop_m(distance: float, k: float) -> float:
     return d * d / (2.0 * k * EARTH_RADIUS_M)
 
 
+# @relation(LLR-LOS-002, scope=function)
 def fresnel_radius_m(d1_m: float, d2_m: float, frequency_mhz: float) -> float:
     """First Fresnel zone radius (m) at ``d1_m`` from one end of a ``d1_m + d2_m`` path.
 
@@ -195,6 +197,7 @@ def fresnel_radius_m(d1_m: float, d2_m: float, frequency_mhz: float) -> float:
     return FRESNEL_CONSTANT * math.sqrt(d1 * d2 / ((frequency_mhz / 1000.0) * total))
 
 
+# @relation(LLR-LOS-002, scope=function)
 def fspl_db(distance: float, frequency_mhz: float) -> float:
     """Free-space path loss (dB): 20·log10(d_km) + 20·log10(f_MHz) + 32.44. 2.4 GHz, 1 km: 100.04 dB."""
     if distance <= 0 or frequency_mhz <= 0:
@@ -206,6 +209,7 @@ def fspl_db(distance: float, frequency_mhz: float) -> float:
     return 20.0 * math.log10(distance / 1000.0) + 20.0 * math.log10(frequency_mhz) + FSPL_CONSTANT_DB
 
 
+# @relation(LLR-LOS-003, scope=function)
 def fresnel_profile(
     distances_m: np.ndarray,
     surface_m: np.ndarray,
@@ -244,6 +248,7 @@ def fresnel_profile(
     return los, r1, clearance
 
 
+# @relation(LLR-LOS-006, scope=function)
 def vlos_guidance(
     aircraft: str,
     characteristic_dimension_m: float | None,
@@ -310,6 +315,7 @@ def grid_bilinear(values: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndar
         return np.where(weight > 1e-12, total / np.where(weight > 0.0, weight, 1.0), np.nan)
 
 
+# @relation(LLR-LOS-004, scope=function)
 def viewshed(
     terrain_m: np.ndarray,
     cell_m: float,
@@ -945,6 +951,7 @@ def _method_text(
     return text
 
 
+# @relation(LLR-LOS-005, scope=function)
 def run(params: LineOfSightParams, ctx: AnalysisContext) -> LineOfSightResult:
     """Run the line-of-sight analysis. Requires the ``dem`` layer; uses ``obstacles`` when present."""
     pack = ctx.require("dem")

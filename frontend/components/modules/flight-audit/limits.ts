@@ -4,6 +4,7 @@
  */
 
 import { formatHeight } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import type { Units } from "@/lib/store";
 import type { FlightAuditResult } from "@/lib/types";
 
@@ -39,26 +40,39 @@ export function auditLimits(result: Pick<FlightAuditResult, "ceiling_agl_m" | "p
     lowest,
     cappedEverywhere: highest < requested - 1e-6,
     varies: lowest < highest - 1e-6,
-    capSource: result.zones.length === 0 ? "the default rules outside mapped zones" : "the zone rules",
+    capSource: tr(result.zones.length === 0 ? "flightAudit.limits.capDefaultRules" : "flightAudit.limits.capZoneRules"),
   };
 }
 
 /** The limit used, never the requested one alone when rules lowered it: "Limit 120 m: the default rules … cap your 150 m". */
 export function describeLimit(limits: AuditLimits, units: Units): string {
   const fmt = (m: number) => formatHeight(m, units);
+  const { capSource } = limits;
   if (limits.varies) {
     return limits.cappedEverywhere
-      ? `Limit ${fmt(limits.lowest)} to ${fmt(limits.highest)} along the flight: ${limits.capSource} cap your ${fmt(limits.requested)}`
-      : `Limit ${fmt(limits.requested)}, down to ${fmt(limits.lowest)} inside some zones`;
+      ? tr("flightAudit.limits.variesCapped", { lowest: fmt(limits.lowest), highest: fmt(limits.highest), capSource, requested: fmt(limits.requested) })
+      : tr("flightAudit.limits.varies", { requested: fmt(limits.requested), lowest: fmt(limits.lowest) });
   }
   return limits.cappedEverywhere
-    ? `Limit ${fmt(limits.highest)}: ${limits.capSource} cap your ${fmt(limits.requested)}`
-    : `Limit ${fmt(limits.requested)}`;
+    ? tr("flightAudit.limits.capped", { limit: fmt(limits.highest), capSource, requested: fmt(limits.requested) })
+    : tr("flightAudit.limits.plain", { limit: fmt(limits.requested) });
 }
 
 /** The verdict sentence for a flight without exceedances, naming the limit actually used. */
 export function describeWithinLimit(limits: AuditLimits, maxAglM: number, units: Units): string {
-  if (limits.varies) return `Stayed within the height limit everywhere; highest ${formatHeight(maxAglM, units)} above ground.`;
-  const cap = limits.cappedEverywhere ? ` (${limits.capSource} cap your ${formatHeight(limits.requested, units)})` : "";
-  return `Stayed at or below ${formatHeight(limits.highest, units)} above ground${cap}.`;
+  if (limits.varies) return tr("flightAudit.limits.withinVaries", { height: formatHeight(maxAglM, units) });
+  const height = formatHeight(limits.highest, units);
+  return limits.cappedEverywhere
+    ? tr("flightAudit.limits.withinCapped", { height, capSource: limits.capSource, requested: formatHeight(limits.requested, units) })
+    : tr("flightAudit.limits.within", { height });
+}
+
+/** The other checks that set the verdict, one sentence each, so a Fail never reads as all clear. */
+export function describeOtherChecks(result: Pick<FlightAuditResult, "zones" | "area_exits" | "distance_exceedances">): string[] {
+  const out: string[] = [];
+  if (result.zones.some((z) => z.zone === "red")) out.push(tr("flightAudit.limits.crossedRed"));
+  if (result.area_exits?.length) out.push(tr("flightAudit.limits.leftArea", { count: result.area_exits.length }));
+  if (result.distance_exceedances?.length) out.push(tr("flightAudit.limits.tooFar", { count: result.distance_exceedances.length }));
+  if (result.zones.some((z) => z.zone === "yellow" && z.permission_required)) out.push(tr("flightAudit.limits.needsPermission"));
+  return out;
 }

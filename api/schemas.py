@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from airbrief_core.models.analyses import AnalysisKind
 from airbrief_core.models.common import AnalysisStatus, FileStatus, Issue, ZoneRules
+from airbrief_core.models.environment import ShearPreset, WindLimitPreset
 from airbrief_core.models.features import LayerInfo, Measurement, MeasurementTotals
 from airbrief_core.models.presets import CameraSpec, UasPreset
 
@@ -145,6 +146,24 @@ class ModuleMeta(ApiModel):
     params_schema: dict[str, Any] = Field(default_factory=dict)
 
 
+class ZoneFileInfo(ApiModel):
+    """The national zone file a pack's zones layer came from (``seed.datapack --zones``; ``aixm``
+    for an AIXM 5.1 file), the FAA UAS Facility Map of a US pack (``faa_uasfm``) or the NATS
+    dataset of a UK one (``nats_uas``)."""
+
+    source: Literal["ed269", "ed318", "faa_uasfm", "aixm", "nats_uas"]
+    feature_count: int | None = Field(default=None, description="Zones kept: those reaching into the pack's area")
+    zones_in_file: int | None = None
+    published: str | None = Field(default=None, description="The date the file gives itself (YYYY-MM-DD), if any")
+    published_from: str | None = Field(default=None, description="Where that date was read in the file")
+    provider: str | None = None
+    licence: str = ""
+    redistributable: bool = False
+    url: str | None = None
+    file_name: str | None = None
+    imported_utc: str | None = None
+
+
 class DatapackInfo(ApiModel):
     name: str
     bbox: list[float]
@@ -159,6 +178,8 @@ class DatapackInfo(ApiModel):
         "without hashes; mismatch: a file changed or is missing, so analyses refuse the pack",
     )
     content_sha256: str | None = Field(default=None, description="SHA-256 over the layer hashes, as the manifest states it")
+    zone_file: ZoneFileInfo | None = None
+    rule_profile: str | None = Field(default=None, description="The zone_profile analyses in the pack's area default to; null: dgca_2021")
 
 
 class SigningMeta(ApiModel):
@@ -180,6 +201,8 @@ class MetaResponse(ApiModel):
     modules: list[ModuleMeta]
     cameras: dict[str, CameraSpec]
     uas_presets: dict[str, UasPreset]
+    shear_presets: dict[str, ShearPreset] = Field(default_factory=dict)
+    wind_limit_presets: dict[str, WindLimitPreset] = Field(default_factory=dict)
     zone_rules: ZoneRules = Field(description="The rules of default_zone_profile (what every module uses unless told otherwise)")
     zone_profiles: dict[str, ZoneRules] = Field(
         default_factory=dict,
@@ -187,6 +210,12 @@ class MetaResponse(ApiModel):
     )
     default_zone_profile: str = "dgca_2021"
     datapacks: list[DatapackInfo]
+    basemap_labels: bool = Field(
+        default=False,
+        description="The offline map can show place names: its fonts and sprites are installed beside the packs "
+        "(seed.datapack --label-assets), served under /api/basemap-assets/",
+    )
+    pack_builds: bool = Field(default=False, description="POST /api/datapacks/build/ builds a pack (ALLOW_PACK_BUILDS)")
     limits: dict[str, float]
     flightmd: FlightmdMeta
     global_listing: bool = True
@@ -240,6 +269,33 @@ class PlaceResult(ApiModel):
     lat: float
     detail: str = ""
     datapack: str | None = None
+
+
+class PackBuildRequest(BaseModel):
+    """Body of ``POST /api/datapacks/build/``: what ``python -m seed.datapack --bbox`` takes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", description="Folder name of the new pack")
+    bbox: tuple[float, float, float, float] = Field(description="min_lon, min_lat, max_lon, max_lat; at most 2° × 2°")
+    iso3: str | None = Field(
+        default=None, pattern=r"^[A-Za-z]{3}$",
+        description="Country (ISO 3166-1 alpha-3) of the WorldPop population file; without it the pack has no population",
+    )
+    skip: list[str] = Field(default_factory=list, max_length=20, description="Layers to leave out (docs/data-guide.md)")
+    lite: bool = Field(default=False, description="90 m terrain (Copernicus GLO-90) instead of 30 m")
+
+
+class PackBuildInfo(ApiModel):
+    name: str
+    bbox: tuple[float, float, float, float]
+    state: Literal["running", "done", "failed", "cancelled"]
+    layers: dict[str, Literal["running", "done", "failed", "skipped"]] = Field(
+        description="Each layer the build has reached, in build order"
+    )
+    log: list[str] = Field(description="The builder's last lines of output")
+    started_at: datetime
+    finished_at: datetime | None = None
 
 
 class GeometryParseRequest(BaseModel):

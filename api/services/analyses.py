@@ -33,11 +33,10 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-import shapely
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ValidationError
 from shapely.geometry.base import BaseGeometry
@@ -49,8 +48,15 @@ from airbrief_core.analyses import REGISTRY
 from airbrief_core.errors import AirBriefError, AnalysisError
 from airbrief_core.geo.parse import check_json_limits
 from airbrief_core.geo.transform import geojson_to_geometry, geometry_to_geojson
-from airbrief_core.geo.validity import lineal_part, polygonal_part
-from airbrief_core.integrations.flightmd import parse_flightmd_report
+from airbrief_core.geo.validity import polygonal_part
+from airbrief_core.inputs import (
+    GEOMETRY_KINDS,
+    MAX_PARAM_VERTICES,
+    POLYGON_KINDS,
+    corridor_centreline,
+    input_bbox,
+    union_geometry,
+)
 from airbrief_core.io.geozones import Ed318Limits
 from airbrief_core.models.common import SCHEMA_VERSION
 
@@ -66,20 +72,15 @@ from .datasets import export_basename, get_dataset, load_features
 from .exports import analysis_kml, evidence_labels, geojson_document, table_catalog, table_csv
 from .exports import h3_layers as h3_layers  # re-exported: the export layers live in .exports
 from .exports import merged_layers as merged_layers
-from .line_of_sight import line_of_sight_bounds, resolve_line_of_sight
-from .tracks import flight_audit_track_bounds, resolve_flight_audit_track
+from .line_of_sight import resolve_line_of_sight
+from .tracks import resolve_flight_audit_track
 from .zones import ZONE_PROFILE_KINDS, analysis_ed318, record_zone_profile, resolve_zone_inputs
 
 log = logging.getLogger("airbrief.api.analyses")
 
-GEOMETRY_KINDS = frozenset({"airspace", "ground_risk", "survey", "evtol_siting", "environment"})
-POLYGON_KINDS = frozenset({"survey", "evtol_siting"})
 SHOW_BOX_RE = re.compile(r"show\s*box", re.IGNORECASE)
 AUDIENCE_RE = re.compile(r"audience", re.IGNORECASE)
 ACTIVE_STATUSES = ("PENDING", "RUNNING")
-# The UI copies dataset polygons into params (training area, show box), so this is well above
-# the 10k of typed or pasted text; the JSON body limit still bounds the request.
-MAX_PARAM_VERTICES = 100_000
 
 _EXPORT_MEDIA_TYPES = {
     "json": "application/json",
@@ -102,61 +103,12 @@ def _feature_shape(feature: Feature) -> BaseGeometry | None:
 
 
 def _union_geometry(kind: str, features: list[Feature], polygonal: bool) -> dict[str, Any]:
-    geoms = [g for g in (_feature_shape(f) for f in features) if g is not None]
-    if not geoms:
-        raise AnalysisError(
-            "no_features",
-            "The selection has no features with a known position (unknown CRS or empty geometry).",
-            details={"kind": kind},
-        )
-    if len({g.has_z for g in geoms}) > 1:
-        # 2D and 3D features together (e.g. a GPX route and its track): every geometry module
-        # works in 2D, and a union of mixed dimensions does not survive the GeoJSON round trip.
-        geoms = [shapely.force_2d(g) for g in geoms]
-    if polygonal:
-        parts = [p for p in (polygonal_part(g) for g in geoms) if p is not None and not p.is_empty]
-        if not parts:
-            raise AnalysisError(
-                "geometry_type_not_supported",
-                f"The {kind.replace('_', ' ')} module needs a polygon. Select a polygon feature.",
-                details={"kind": kind, "expected": "Polygon"},
-            )
-        geoms = list(parts)
-    merged = geoms[0] if len(geoms) == 1 else shapely.unary_union(geoms)
-    if polygonal:
-        part = polygonal_part(merged)
-        if part is None or part.is_empty:
-            raise AnalysisError(
-                "geometry_type_not_supported",
-                f"The {kind.replace('_', ' ')} module needs a polygon. Select a polygon feature.",
-                details={"kind": kind, "expected": "Polygon"},
-            )
-        merged = part
-    return geometry_to_geojson(merged, decimals=8)
+    return union_geometry(kind, (f.geometry_wgs84 for f in features), polygonal)
 
 
 def _corridor_centreline(features: list[Feature]) -> dict[str, Any]:
     """The line parts of the selection, merged, for a corridor survey (422 without any)."""
-    lines = [
-        shapely.force_2d(part)
-        for part in (lineal_part(g) for g in (_feature_shape(f) for f in features) if g is not None)
-        if part is not None and not part.is_empty
-    ]
-    if not lines:
-        raise AnalysisError(
-            "geometry_type_not_supported",
-            "Corridor mapping needs a centreline. Select a line feature.",
-            details={"kind": "survey", "coverage": "corridor", "expected": "LineString"},
-        )
-    merged = lines[0] if len(lines) == 1 else shapely.line_merge(shapely.unary_union(lines))
-    if merged.geom_type != "LineString":
-        # The module merges the lines the same way and refuses what does not join: say so now.
-        raise AnalysisError(
-            "geometry_type_not_supported",
-            "Corridor mapping needs one connected centreline: the selected lines do not join into one. Select a single line.",
-            details={"kind": "survey", "coverage": "corridor", "lines": len(lines)},
-        )
-    return geometry_to_geojson(merged, decimals=8)
+    return corridor_centreline(f.geometry_wgs84 for f in features)
 
 
 def _points(features: list[Feature]) -> list[tuple[float, float, str | None]]:
@@ -391,65 +343,6 @@ def validate_params(kind: str, params: dict[str, Any]) -> BaseModel:
         raise invalid_params_error(exc, prefix="params") from exc
 
 
-def _bounds_of(points: Sequence[Sequence[float]]) -> tuple[float, float, float, float] | None:
-    lons = [float(p[0]) for p in points if len(p) >= 2]
-    lats = [float(p[1]) for p in points if len(p) >= 2]
-    if not lons:
-        return None
-    return min(lons), min(lats), max(lons), max(lats)
-
-
-def _merge_bounds(
-    a: tuple[float, float, float, float] | None, b: tuple[float, float, float, float] | None
-) -> tuple[float, float, float, float] | None:
-    if a is None:
-        return b
-    if b is None:
-        return a
-    return min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])
-
-
-def _geometry_bounds(geometry: dict[str, Any] | None) -> tuple[float, float, float, float] | None:
-    if not geometry:
-        return None
-    geom = geojson_to_geometry(geometry)
-    if geom.is_empty:
-        return None
-    min_lon, min_lat, max_lon, max_lat = geom.bounds
-    return float(min_lon), float(min_lat), float(max_lon), float(max_lat)
-
-
-def input_bbox(kind: str, model: BaseModel) -> tuple[float, float, float, float] | None:
-    """WGS84 bounds of an analysis' inputs (used to pick the data pack)."""
-    data = model.model_dump()
-    if kind in GEOMETRY_KINDS:
-        return _geometry_bounds(data.get("geometry"))
-    if kind == "evtol_corridor":
-        bounds = _bounds_of([data["origin"], data["destination"]])
-        return _merge_bounds(bounds, _geometry_bounds(data.get("study_area")))
-    if kind == "line_of_sight":
-        return line_of_sight_bounds(data)
-    if kind == "show":
-        coords = [c for track in data.get("tracks", []) for c in track.get("coordinates", [])]
-        bounds = _bounds_of(coords)
-        origin = data.get("origin")
-        if origin:
-            bounds = _merge_bounds(bounds, _bounds_of([origin]))
-        return bounds
-    if kind == "flight_audit":
-        if data.get("track"):
-            return flight_audit_track_bounds(data)
-        try:
-            track = parse_flightmd_report(data["report"])
-        except AirBriefError:
-            raise
-        except Exception as exc:  # any parser failure means the report is not usable
-            log.warning("FlightMD report could not be parsed", exc_info=True)
-            raise AnalysisError("report_invalid", "The FlightMD report could not be read.") from exc
-        return _bounds_of([list(p) for p in track.points])
-    return None
-
-
 class _FeatureLoader:
     """Lazy access to the selected features and to all features of a dataset."""
 
@@ -483,6 +376,8 @@ def create_analysis(ctx: AppContext, request: AnalysisRequest, dataset_token: st
 
     ``dataset_token`` is the caller's ``X-Owner-Token``: the analysis counts as the dataset
     owner's (``by_dataset_owner``) only when it matches the dataset's token.
+
+    @relation(LLR-API-020, scope=function)
     """
     kind = request.kind
     if kind not in REGISTRY:
@@ -523,14 +418,24 @@ def create_analysis(ctx: AppContext, request: AnalysisRequest, dataset_token: st
             ctx.settings,
             bool(request.dataset_id),
         )
-        if kind == "airspace":
-            resolve_zone_inputs(session, params)
-        elif kind in ZONE_PROFILE_KINDS:
-            record_zone_profile(params, kind)
+        if kind in ZONE_PROFILE_KINDS:
+            # always the server's, from zone_dataset_ids below
+            params.pop("dataset_zones", None)
 
-    model = validate_params(kind, params)
-    bbox = input_bbox(kind, model)
-    pack = ctx.registry.select(bbox, preferred=ctx.settings.default_datapack)
+        model = validate_params(kind, params)
+        bbox = input_bbox(kind, model)
+        pack = ctx.registry.select(bbox, preferred=ctx.settings.default_datapack)
+        if kind in ZONE_PROFILE_KINDS:
+            # the rules default to the pack's, so it is chosen first
+            default = (pack.rule_profile if pack is not None else None) or "dgca_2021"
+            if kind == "airspace":
+                resolve_zone_inputs(session, params, kind, default_profile=default)
+            elif kind == "flight_audit" and params.get("zone_dataset_ids"):
+                # read around the flown track, known only once it is parsed
+                resolve_zone_inputs(session, params, kind, bounds=bbox, default_profile=default)
+            else:
+                record_zone_profile(params, kind, default)
+            model = validate_params(kind, params)
 
     owner_token, owner_token_hash = new_owner_token()
     row = Analysis(
@@ -623,6 +528,8 @@ def list_analyses(
 
     With ``owner_only`` (owner tokens enforced) a dataset lists only its owner's analyses, plus
     those of ``ids`` on that dataset. Without it a dataset lists everything run on it.
+
+    @relation(LLR-API-014, scope=function)
     """
     query = select(Analysis)
     count = select(func.count()).select_from(Analysis)
@@ -644,7 +551,10 @@ def list_analyses(
 
 
 def cancel_analysis(ctx: AppContext, analysis_id: str) -> AnalysisInfo:
-    """Cancel a queued analysis at once, or ask a running one to stop."""
+    """Cancel a queued analysis at once, or ask a running one to stop.
+
+    @relation(LLR-API-026, scope=function)
+    """
     with ctx.db.session() as session:
         row = get_analysis(session, analysis_id)
         if row.status == "PENDING":
@@ -768,6 +678,8 @@ def export_analysis(
     (``table``, see :func:`analysis_tables`); ``ed318`` = the zones and bands as an ED-318 collection,
     with the notice and watermark in its ``airbrief`` member and the vertical limits where
     ``ed318_limits`` says (``geometry`` by default).
+
+    @relation(LLR-API-021, scope=function)
     """
     row = _completed(session, analysis_id)
     base = export_base(session, row)

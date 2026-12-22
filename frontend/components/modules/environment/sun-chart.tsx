@@ -8,6 +8,7 @@
 
 import * as React from "react";
 import { Table2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   CartesianGrid,
   ComposedChart,
@@ -44,13 +45,14 @@ function degrees(value: number): string {
 }
 
 function SunTooltip({ active, payload }: TooltipProps<number, string>) {
+  const t = useTranslations("environment");
   const row = active ? (payload?.[0]?.payload as ChartRow | undefined) : undefined;
   if (!row) return null;
   return (
     <div className="rounded border border-border bg-elevated px-2 py-1 text-xs text-fg">
       <p className="num font-medium">{minutesToHhmm(row.minute)}</p>
-      <p className="num">Elevation {degrees(row.elevation)}</p>
-      <p className="num">Azimuth {formatBearing(row.azimuth)}</p>
+      <p className="num">{t("sunChart.elevation", { value: degrees(row.elevation) })}</p>
+      <p className="num">{t("sunChart.azimuth", { value: formatBearing(row.azimuth) })}</p>
     </div>
   );
 }
@@ -65,6 +67,7 @@ export interface SunElevationChartProps {
 }
 
 export function SunElevationChart({ track, window, sunWindow, offsetLabel, height = 220 }: SunElevationChartProps) {
+  const t = useTranslations("environment");
   const [asTable, setAsTable] = React.useState(false);
   const titleId = React.useId();
   const captionId = React.useId();
@@ -83,7 +86,7 @@ export function SunElevationChart({ track, window, sunWindow, offsetLabel, heigh
     window && window.start_minute < 1440
       ? { x1: window.start_minute / 60, x2: Math.min(window.end_minute, 1440) / 60 }
       : null;
-  const title = `Sun elevation (${offsetLabel})`;
+  const title = t("sunChart.title", { offset: offsetLabel });
 
   return (
     <figure className="space-y-2" aria-labelledby={titleId}>
@@ -92,7 +95,7 @@ export function SunElevationChart({ track, window, sunWindow, offsetLabel, heigh
           {title}
         </figcaption>
         <Button type="button" variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)} aria-pressed={asTable}>
-          <Table2 aria-hidden /> {asTable ? "Show chart" : "Show table"}
+          <Table2 aria-hidden /> {asTable ? t("sunChart.showChart") : t("sunChart.showTable")}
         </Button>
       </div>
       {asTable ? (
@@ -100,13 +103,13 @@ export function SunElevationChart({ track, window, sunWindow, offsetLabel, heigh
         <div role="region" aria-labelledby={captionId} tabIndex={0} className="max-h-64 overflow-auto rounded border border-border">
           <table className="w-full text-xs">
             <caption id={captionId} className="sr-only">
-              Sun elevation and azimuth every {TABLE_STEP_MIN} minutes, local time {offsetLabel}
+              {t("sunChart.caption", { step: TABLE_STEP_MIN, offset: offsetLabel })}
             </caption>
             <thead className="sticky top-0 bg-surface">
               <tr>
-                <th scope="col" className="px-2 py-1 text-left font-medium">Local time</th>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Elevation</th>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Azimuth</th>
+                <th scope="col" className="px-2 py-1 text-left font-medium">{t("sunChart.localTime")}</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("sunChart.elevationHeader")}</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("sunChart.azimuthHeader")}</th>
               </tr>
             </thead>
             <tbody>
@@ -152,7 +155,12 @@ export function SunElevationChart({ track, window, sunWindow, offsetLabel, heigh
                 fillOpacity={0.12}
                 stroke="var(--text-muted)"
                 strokeDasharray="2 3"
-                label={{ value: `Sun window ${formatNumber(sunWindow.min)}–${formatNumber(sunWindow.max)}°`, position: "insideTopLeft", fontSize: 10, fill: "var(--text-muted)" }}
+                label={{
+                  value: t("sunChart.sunWindow", { min: formatNumber(sunWindow.min), max: formatNumber(sunWindow.max) }),
+                  position: "insideTopLeft",
+                  fontSize: 10,
+                  fill: "var(--text-muted)",
+                }}
               />
               {windowBand ? (
                 <ReferenceArea
@@ -161,38 +169,50 @@ export function SunElevationChart({ track, window, sunWindow, offsetLabel, heigh
                   fill="var(--accent)"
                   fillOpacity={0.15}
                   stroke="var(--accent)"
-                  label={{ value: "Planned window", position: "insideTop", fontSize: 10, fill: "var(--text)" }}
+                  label={{ value: t("sunChart.plannedWindow"), position: "insideTop", fontSize: 10, fill: "var(--text)" }}
                 />
               ) : null}
-              <ReferenceLine y={0} stroke="var(--text-muted)" label={{ value: "Horizon", position: "insideBottomLeft", fontSize: 10, fill: "var(--text-muted)" }} />
+              <ReferenceLine
+                y={0}
+                stroke="var(--text-muted)"
+                label={{ value: t("sunChart.horizon"), position: "insideBottomLeft", fontSize: 10, fill: "var(--text-muted)" }}
+              />
               <ReferenceLine
                 y={-6}
                 stroke="var(--text-muted)"
                 strokeDasharray="6 4"
-                label={{ value: "Civil twilight −6°", position: "insideBottomLeft", fontSize: 10, fill: "var(--text-muted)" }}
+                label={{ value: t("sunChart.civilTwilightLine"), position: "insideBottomLeft", fontSize: 10, fill: "var(--text-muted)" }}
               />
-              <Line type="monotone" dataKey="elevation" name="Sun elevation" stroke="var(--accent)" strokeWidth={2} dot={false} isAnimationActive={false} />
+              <Line
+                type="monotone"
+                dataKey="elevation"
+                name={t("sunChart.sunElevation")}
+                stroke="var(--accent)"
+                strokeWidth={2}
+                dot={false}
+                isAnimationActive={false}
+              />
             </ComposedChart>
           </ResponsiveContainer>
         </div>
       )}
-      <ul className="flex flex-wrap gap-3 text-xs text-fg-muted" aria-label="Chart legend">
+      <ul className="flex flex-wrap gap-3 text-xs text-fg-muted" aria-label={t("sunChart.legend")}>
         <li className="flex items-center gap-1.5">
           <span aria-hidden className="inline-block h-0 w-5 border-t-2 border-accent" />
-          Sun elevation (with refraction)
+          {t("sunChart.sunElevationRefraction")}
         </li>
         <li className="flex items-center gap-1.5">
           <span aria-hidden className="inline-block h-0 w-5 border-t-2 border-dashed border-fg-muted" />
-          Civil twilight (−6°)
+          {t("sunChart.civilTwilight")}
         </li>
         <li className="flex items-center gap-1.5">
           <span aria-hidden className="inline-block h-3 w-5 rounded-sm border border-dashed border-fg-muted bg-fg-muted/15" />
-          Photogrammetry sun window
+          {t("sunChart.photogrammetryWindow")}
         </li>
         {windowBand ? (
           <li className="flex items-center gap-1.5">
             <span aria-hidden className="inline-block h-3 w-5 rounded-sm border border-accent bg-accent/15" />
-            Planned window
+            {t("sunChart.plannedWindow")}
           </li>
         ) : null}
       </ul>

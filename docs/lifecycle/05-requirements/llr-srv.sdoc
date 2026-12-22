@@ -1,0 +1,215 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: survey and spraying effort
+UID: AB-LLR-SRV
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/survey.py`, written from the code as read on 2026-11-22 (RS-13): camera geometry, the area and corridor layouts, battery blocks, transit legs, heights over the ground, spraying effort and breakpoint-resume sorties, and the size guards. Design: `docs/lifecycle/06-design/lld-srv.md`.
+
+Tests: `tests/core/test_survey.py`, `tests/core/test_survey_upgrades.py` and `tests/core/test_review_seams.py` carry `covers:` lines for these ids. Input validation in `SurveyParams` (`models/analyses.py`) is not described here.
+<<<
+
+[REQUIREMENT]
+UID: LLR-SRV-001
+STATUS: Active
+STATEMENT: >>>
+`resolve_camera(camera)` returns a `CameraSpec` unchanged, or the preset of `CAMERA_PRESETS` with that key; an unknown key raises `AnalysisError("invalid_params")` whose details hold the key given and the sorted list of known keys.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-002
+STATUS: Active
+STATEMENT: >>>
+`camera_math(camera, H, orientation, front, side)` returns: footprint across = across sensor mm × H / focal mm and along = along sensor mm × H / focal mm (landscape: across = sensor width and image width; portrait swaps the axes); `gsd_cm` = footprint across / across pixels × 100 and `gsd_along_cm` likewise along; line spacing = footprint across × (1 − side / 100); trigger distance = footprint along × (1 − front / 100); `square_pixels` true when the two GSDs differ by at most 1 % of the larger. A non-finite H or H ≤ 0, or an overlap outside [0, 100), raises `AnalysisError("invalid_params")`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-003
+STATUS: Active
+STATEMENT: >>>
+`altitude_for_gsd(camera, gsd_cm, orientation)` returns H = gsd_cm / 100 × focal mm × across pixels / across sensor mm (the axes of LLR-SRV-002); a non-finite target or a target ≤ 0 raises `AnalysisError("invalid_params")`. When `target_gsd_cm` is given, `run` uses this altitude and adds the info issue `altitude_from_gsd` ("AGL", or "above the take-off ground" for a reference other than `agl`).
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-004
+STATUS: Active
+STATEMENT: >>>
+`worst_overlap_pct(p, H0, H_low)` returns 100 × (1 − (1 − p / 100) × H0 / H_low), negative for a gap; it returns None when H_low is not finite or ≤ 0, or H0 ≤ 0.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-005
+STATUS: Active
+STATEMENT: >>>
+`spray_flow_l_per_min(rate, swath, speed)` returns rate (L/ha) × swath (m) × speed (m/s) × 60 / 10,000 L/min.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-006
+STATUS: Active
+STATEMENT: >>>
+`gcp_estimate` returns, for a corridor (centreline length given), max(gcp_min, floor(centreline / spacing + 1e-9) + 1) with basis `corridor`; for an area, gcp_min + floor(area_ha / ha_per_extra + 1e-9) with basis `area` and the rule text "<min> + 1 per <ha> ha"; both carry `GCP_RULE_REFERENCE`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-007
+STATUS: Active
+STATEMENT: >>>
+The surveyed coverage is built as follows. Area: an empty geometry raises `invalid_geometry`; a geometry with no polygonal part raises `geometry_type_not_supported`; the polygon is repaired and, when nothing polygonal is left or its local area is 0, `invalid_geometry` is raised. Corridor: an empty centreline raises `invalid_geometry`; no lineal part, or parts that do not merge into one line, raise `geometry_type_not_supported`; a zero-length centreline or a buffer of zero area raises `invalid_geometry`; the corridor is the centreline buffered by `corridor_width_m` / 2 with flat ends in a local frame. The area in hectares is the geodesic area / 10,000.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-008
+STATUS: Active
+STATEMENT: >>>
+Area layout: the direction is `direction_deg` when given, else the bearing (0 to 180 degrees) of the longest side of the minimum rotated rectangle of the area (90 for a degenerate one). Lines are placed from the lowest edge + spacing / 2 every spacing (one line at the middle when none fits), clipped to the area and flown in serpentine order with straight connectors; photos per segment = floor(length / trigger + 1e-9) + 1; flight seconds = line length / speed + (segments − 1) × turn seconds + connector length / speed. An extent needing more than 20,000 lines raises `area_too_large`; no line inside the area raises `invalid_geometry`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-009
+STATUS: Active
+STATEMENT: >>>
+Without transit legs, whole lines (each with the connector and turn into it) are grouped in order and a new block starts when the next line would take the block over the usable battery; a line longer than the usable battery is counted and adds the warning `line_exceeds_battery`. A block needs max(1, ceil(seconds / usable battery − 1e-9)) batteries, and when spraying at least ceil(litres / tank − 0.001); the batteries reported are the sum over all groups; total minutes = flight minutes + (batteries − 1) × swap minutes. Blocks are numbered from 1 and each block polygon is the area within the strip of its lines. More than 5,000 blocks (sorties when spraying) raises `area_too_large` before the block polygons are built.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-010
+STATUS: Active
+STATEMENT: >>>
+The usable battery is battery minutes × 60 × (1 − reserve % / 100). With `transit_legs`, each block also flies from the take-off point (given, else the area centroid or corridor start) straight to its first line and back from the end of its last line at `transit_speed_ms` (default the survey speed); whole lines are grouped so the legs and lines together fit the usable battery; a line whose legs alone take at least the usable battery adds the warning `transit_exceeds_battery`. Transit length and minutes are reported.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-011
+STATUS: Active
+STATEMENT: >>>
+Corridor layout: n = max(1, ceil(width / spacing − 1e-9)) lines at offsets (i − (n − 1) / 2) × spacing, alternating direction; more than 20,000 lines raises `area_too_large`. The centreline is cut into k equal lengths, starting at k = 1 and raised to max(k + 1, ceil(k × over)) until every piece, with the connector flown into it from the previous piece, fits the usable battery and (spraying) its share of the mix by line length fits the tank, or k reaches min(2,000, ceil(length / max(spacing, 1 m))); n × k above 20,000 raises `area_too_large`. Each piece is a block.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-012
+STATUS: Active
+STATEMENT: >>>
+Mapping height: without a target GSD the height is `altitude_agl_m` (100 m when absent) read in `height_reference`; for `amsl` or `ellipsoid` without a take-off ground elevation, `AnalysisError("heights_not_assessed")` is raised, and a level not above the take-off ground raises `invalid_params`. A layout height above `max_altitude_agl_m` + 1e-6 m adds the warning `altitude_above_limit`; a trigger interval (trigger / speed) shorter than `min_trigger_interval_s` − 1e-6 s adds the warning `trigger_interval_too_short` naming the speed trigger / minimum interval; non-square pixels add the info `non_square_pixels`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+- TYPE: Parent
+  VALUE: REQ-HGT-001
+
+[REQUIREMENT]
+UID: LLR-SRV-013
+STATUS: Active
+STATEMENT: >>>
+Heights over the ground: with `agl` the planned height and GSD hold over every block (terrain following), with a note giving the relief when a DEM covers the area, and `heights_assessed` true. With `takeoff` or `amsl` and DEM values under the blocks, each block's height above ground runs from level − its highest ground to level − its lowest ground, its GSD is camera geometry at those heights, the worst side and front overlaps are LLR-SRV-004 at the lowest height, height above ground ≤ 0 adds the critical issue `terrain_above_flight_level`, and a highest height above `max_altitude_agl_m` + 1e-6 m adds the warning `altitude_above_limit_over_low_ground`. Without DEM values the ground is taken as flat at the take-off level, `heights_assessed` is false and the height issues of `heights.height_issues` are added.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+- TYPE: Parent
+  VALUE: REQ-HGT-004
+
+[REQUIREMENT]
+UID: LLR-SRV-014
+STATUS: Active
+STATEMENT: >>>
+Spraying: lines are laid at the swath width; when the pump output needed at the requested speed exceeds the pump maximum + 1e-9 L/min the speed becomes max flow × 10,000 / (rate × swath × 60) with the warning `spray_flow_limited`; a spray height outside 2 to 5 m adds the info `spray_height_outside_band`. Litres = round(area ha × rate, 2); tank loads = max(1, ceil(litres / tank − 0.001)); refills = sorties − 1; total minutes = flight minutes + refills × max(refill minutes, battery swap minutes); theoretical capacity = swath × speed × 3,600 / 10,000 ha/h; effective = area / total hours; field efficiency = 100 × effective / theoretical. The result reports no camera, no GSD, 0 photos and height reference `agl`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-015
+STATUS: Active
+STATEMENT: >>>
+Spray sorties follow the serpentine lines with breakpoint resume: the mix is shared by line length; a sortie takes whole lines while its litres stay within the tank × 1.001 and its time, with the return leg, within the usable battery; a line that does not fit is sprayed until the tank or battery runs out and the next sortie resumes at that point. Lines cut this way are counted and add the info `spray_line_resumed`. No tank, no mix or no line length raises `invalid_params`; more than 100,000 sorties raises `area_too_large`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+
+[REQUIREMENT]
+UID: LLR-SRV-016
+STATUS: Active
+STATEMENT: >>>
+The `lines` layer holds only features of kind `line` or `connector`, each with `visual_only: true`; the result holds no waypoint or mission output. Storage = photos × images per capture × megabytes per image (`photo_mb`, else the camera's) / 1,000 GB, with source `params` or `camera`; None when neither gives a size.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-001
+- TYPE: Parent
+  VALUE: REQ-BRF-008

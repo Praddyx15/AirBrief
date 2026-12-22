@@ -34,8 +34,8 @@ shows maps, dense tables, profiles and timelines side by side. FlightMD already 
 | Option | Why not |
 |---|---|
 | **HUD / sci-fi** (suggested for drone fleets) | High accessibility risk (low contrast, glow, motion) and the wrong metaphor: this is a planning tool, not a cockpit. |
-| **Fira Sans / Fira Code** (the first suggestion) | Fine fonts, but inconsistent with FlightMD; Geist keeps the suite coherent. |
-| **Light only** | Worse for long map sessions and inconsistent with the suite. Light remains a full theme. |
+| **Fira Sans / Fira Code** (the first suggestion) | Fine fonts, but inconsistent with FlightMD; Geist keeps the two apps alike. |
+| **Light only** | Worse for long map sessions and inconsistent with FlightMD and UAOP. Light remains a full theme. |
 | **Path-segment routes** (`/w/[datasetId]`) | Cannot be pre-rendered for unknown ids in a static export. |
 
 ## Consequences

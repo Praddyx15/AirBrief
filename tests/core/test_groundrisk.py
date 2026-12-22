@@ -1,5 +1,8 @@
 """Ground-risk analysis: iGRC table lookup, the SORA 2.5 operational volume (contingency volume,
-ground risk buffer, density grid, adjacent area, assemblies) and runs on synthetic data packs."""
+ground risk buffer, density grid, adjacent area, assemblies) and runs on synthetic data packs.
+
+covers: REQ-GRK-001, REQ-GRK-002, REQ-GRK-003, REQ-GRK-004, REQ-GRK-006, REQ-GRK-007, REQ-GRK-008, REQ-BRF-008, LLR-GRK-001, LLR-GRK-002, LLR-GRK-003, LLR-GRK-004, LLR-GRK-005, LLR-GRK-006, LLR-GRK-007, LLR-GRK-008, LLR-GRK-009, LLR-GRK-010, LLR-GRK-012
+"""
 
 from __future__ import annotations
 
@@ -501,9 +504,11 @@ def test_uniform_raster_adjacent_mean_equals_density(uniform_pack: DataPack) -> 
     assert result.igrc == 5 and result.density_band == "< 5,000 people/km²"
     assert result.igrc_table is not None and (result.igrc_table.row_index, result.igrc_table.column_index) == (4, 0)
     assert not [i for i in result.issues if i.code == "partial_coverage"]
-    assert {i.code for i in result.issues} >= {"assemblies_layer_missing"}
+    assert {i.code for i in result.issues} >= {"assemblies_layer_missing", "landing_not_assessed"}
     assert set(result.layers) == {"input", "footprint", "flight_geography", "contingency_volume",
-                                  "ground_risk_buffer", "adjacent_area", "assemblies"}
+                                  "ground_risk_buffer", "adjacent_area", "assemblies", "landing_candidates"}
+    # Population alone does not say where to land: no terrain and no land cover, no candidates.
+    assert result.landing is None and result.layers["landing_candidates"]["features"] == []
     assert result.disclaimer.startswith(SORA_EVIDENCE_LABEL)
     assert "S_CV = S_GNSS + S_pos + S_map + S_R + S_CM" in result.method
     assert "clamp(v × 180 s, 5 km, 35 km)" in result.method
@@ -682,6 +687,7 @@ def test_density_grid_collection_ignores_other_results() -> None:
      ("1200;35000", 35_000), (52_000, 52_000), (12.4, 12), ("", None), ("unknown", None), ("-5", None),
      (0, None), (True, None), (None, None), ("20000000", None)],
 )
+# covers: LLR-RAS-016
 def test_parse_capacity(raw: object, people: int | None) -> None:
     assert parse_capacity(raw) == people
 
@@ -710,6 +716,7 @@ def test_assemblies_from_overpass() -> None:
     assert query.endswith("out geom;")
 
 
+# covers: LLR-RAS-016
 def test_synthetic_pack_assemblies(synthetic_pack: DataPack) -> None:
     assert "assemblies" in synthetic_pack.layers
     venues = {a.name: a for a in synthetic_pack.assemblies()}

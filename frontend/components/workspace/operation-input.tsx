@@ -11,8 +11,8 @@
  *   ≈ length or area, Add map centre / Undo / Finish / Cancel), the unsaved draft (summary, the
  *   pin radius, how text was read, Use this operation / Discard), a location error, or the
  *   "Go to" result.
- * - `?plan=pin|line|area|coordinates|paste` in the URL (the landing page's "Check a location")
- *   starts that step once and is then removed from the URL.
+ * - `?plan=pin|line|area|coordinates|paste|pack` in the URL (the landing page's "Check a location")
+ *   starts that step once and is then removed from the URL; `pack` opens "Build a data pack".
  *
  * The draft becomes an ordinary dataset when saved (`plan-actions.ts` `useSaveOperation`).
  * State lives in `lib/plan-store.ts`; map clicks and keys in `plan-map.ts`.
@@ -34,9 +34,10 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { DEMO_MODE, describeError } from "@/lib/api";
 import { formatLatLon, type LonLat } from "@/lib/coords";
-import { formatArea, formatLength, formatNumber, plural } from "@/lib/format";
+import { formatArea, formatLength, formatNumber } from "@/lib/format";
 import {
   MAX_PIN_RADIUS_M,
   MIN_PIN_RADIUS_M,
@@ -74,6 +75,7 @@ import {
   useLocate,
   useSaveOperation,
 } from "./plan-actions";
+import { PackBuildDialog } from "./pack-build-dialog";
 import { CoordinatesDialog, DRAFT_HEADING_ID, PasteDialog } from "./plan-dialogs";
 import { cancelPlanDrawing, finishPlanDrawing, placePlanVertex, undoPlanVertex } from "./plan-map";
 
@@ -84,7 +86,7 @@ const TOOL_ICON: Record<PlanTool, React.ReactElement> = {
 };
 
 /** Steps `?plan=` may ask for. */
-const PLAN_INTENTS = ["pin", "line", "area", "coordinates", "paste"] as const;
+const PLAN_INTENTS = ["pin", "line", "area", "coordinates", "paste", "pack"] as const;
 type PlanIntent = (typeof PLAN_INTENTS)[number];
 
 function isPlanIntent(value: string | null): value is PlanIntent {
@@ -127,7 +129,8 @@ function usePlanIntent(compact: boolean): void {
     const qs = params.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     if (!isPlanIntent(intent)) return;
-    if (compact) startPlanTool("pin");
+    if (intent === "pack") usePlan.getState().openDialog("packBuild");
+    else if (compact) startPlanTool("pin");
     else if (intent === "coordinates" || intent === "paste") usePlan.getState().openDialog(intent, "pin");
     else startPlanTool(intent);
     // `compact` is read once, with the intent: a later breakpoint change must not restart it.
@@ -142,6 +145,7 @@ export interface OperationInputProps {
 }
 
 export function OperationInput({ mapRef, compact = false }: OperationInputProps) {
+  const t = useTranslations("workspace.operation");
   const obstacleRef = useMapObstacle("plan");
   const overlay = useMapOverlay();
   const cardMaxHeight = planCardMaxHeight(overlay.height, overlay.coarse, overlay.remScale);
@@ -157,9 +161,9 @@ export function OperationInput({ mapRef, compact = false }: OperationInputProps)
       usePlan.getState().setDraft(next);
       const bounds = draftBounds(next, usePlan.getState().pinRadiusM);
       if (bounds) mapRef.current?.fitBounds(bounds, { maxZoom: 17 });
-      announce(`${next.name} shown on the map. Use this operation to save it and run a module on it.`);
+      announce(t("shown", { name: next.name }));
     },
-    [mapRef],
+    [mapRef, t],
   );
 
   let card: React.ReactNode = null;
@@ -170,7 +174,7 @@ export function OperationInput({ mapRef, compact = false }: OperationInputProps)
       <ErrorState
         compact
         className="w-72 max-w-full bg-surface"
-        title="Location not available"
+        title={t("locationUnavailable")}
         message={location.error.message}
         fix={location.error.fix}
         actions={
@@ -178,11 +182,11 @@ export function OperationInput({ mapRef, compact = false }: OperationInputProps)
             {compact ? null : (
               <Button size="sm" variant="secondary" onClick={() => usePlan.getState().openDialog("coordinates", "pin")}>
                 <Keyboard aria-hidden />
-                Type coordinates
+                {t("typeCoordinates")}
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={location.clearError}>
-              Close
+              {t("close")}
             </Button>
           </>
         }
@@ -193,14 +197,14 @@ export function OperationInput({ mapRef, compact = false }: OperationInputProps)
   return (
     <div ref={obstacleRef} data-map-overlay="plan" data-print="hide" className="pointer-events-auto flex max-w-full flex-col items-start gap-2">
       {compact ? (
-        <div role="group" aria-label="Plan an operation" className="flex gap-0.5 rounded border border-border bg-surface/95 p-0.5">
+        <div role="group" aria-label={t("plan")} className="flex gap-0.5 rounded border border-border bg-surface/95 p-0.5">
           <Button size="sm" variant="ghost" aria-pressed={drawing === "pin"} onClick={() => startPlanTool("pin")}>
             <MapPin aria-hidden />
-            Pin
+            {t("tools.pin")}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => void location.locate()} disabled={location.pending} aria-busy={location.pending || undefined}>
             <LocateFixed aria-hidden />
-            {location.pending ? "Locating…" : "My location"}
+            {location.pending ? t("locating") : t("myLocation")}
           </Button>
         </div>
       ) : (
@@ -218,11 +222,13 @@ export function OperationInput({ mapRef, compact = false }: OperationInputProps)
           <PasteDialog onDraft={showDraft} />
         </>
       )}
+      <PackBuildDialog />
     </div>
   );
 }
 
 function PlanMenu({ onLocate, locating }: { onLocate: () => void; locating: boolean }) {
+  const t = useTranslations("workspace.operation");
   const [open, setOpen] = React.useState(false);
   /** what to do once the popover has closed (and whether it takes focus elsewhere) */
   const next = React.useRef<{ run: () => void; movesFocus: boolean } | null>(null);
@@ -237,13 +243,13 @@ function PlanMenu({ onLocate, locating }: { onLocate: () => void; locating: bool
         <PopoverTrigger asChild>
           <Button size="sm" variant="ghost">
             <MapPinPlus aria-hidden />
-            New operation
+            {t("new")}
           </Button>
         </PopoverTrigger>
         <PopoverContent
           side="bottom"
           align="start"
-          aria-label="New operation"
+          aria-label={t("new")}
           className="w-80 space-y-3"
           data-print="hide"
           onCloseAutoFocus={(e) => {
@@ -256,30 +262,27 @@ function PlanMenu({ onLocate, locating }: { onLocate: () => void; locating: bool
           }}
         >
           <PlaceSearch onPick={(place) => pick(() => goToPlace(place))} />
-          <div role="group" aria-label="Define the operation" className="grid grid-cols-2 gap-1.5">
+          <div role="group" aria-label={t("define")} className="grid grid-cols-2 gap-1.5">
             {(["pin", "line", "area"] as const).map((tool) => (
               <Button key={tool} size="sm" variant="secondary" className="justify-start" onClick={() => pick(() => startPlanTool(tool), true)}>
                 {TOOL_ICON[tool]}
-                {tool === "pin" ? "Pin" : tool === "line" ? "Line" : "Area"}
+                {t(`tools.${tool}`)}
               </Button>
             ))}
             <Button size="sm" variant="secondary" className="justify-start" onClick={() => pick(() => usePlan.getState().openDialog("coordinates", "pin"))}>
               <Keyboard aria-hidden />
-              Coordinates…
+              {t("coordinates")}
             </Button>
             <Button size="sm" variant="secondary" className="justify-start" onClick={() => pick(() => usePlan.getState().openDialog("paste"))}>
               <ClipboardPaste aria-hidden />
-              Paste…
+              {t("paste")}
             </Button>
             <Button size="sm" variant="secondary" className="justify-start" disabled={locating} onClick={() => pick(onLocate)}>
               <LocateFixed aria-hidden />
-              My location
+              {t("myLocation")}
             </Button>
           </div>
-          <p className="text-xs text-fg-muted">
-            Saving uploads the operation as a GeoJSON dataset to this AirBrief server, like any other file; your location
-            is not sent anywhere else.
-          </p>
+          <p className="text-xs text-fg-muted">{t("privacy")}</p>
         </PopoverContent>
       </Popover>
     </div>
@@ -288,14 +291,15 @@ function PlanMenu({ onLocate, locating }: { onLocate: () => void; locating: bool
 
 /** Coordinates or a data-pack aerodrome (`GET /api/places/`), as a combobox. */
 function PlaceSearch({ onPick }: { onPick: (place: PlaceResult) => void }) {
+  const t = useTranslations("workspace.operation");
   const [query, setQuery] = React.useState("");
   const searching = query.trim().length >= 2;
   const places = usePlaces(query, { enabled: searching });
   const results = searching ? (places.data ?? []) : [];
 
   return (
-    <Command shouldFilter={false} loop label="Go to coordinates or an aerodrome" className="rounded border border-border bg-bg">
-      <CommandInput value={query} onValueChange={setQuery} placeholder="Coordinates, ICAO, IATA or name" />
+    <Command shouldFilter={false} loop label={t("search")} className="rounded border border-border bg-bg">
+      <CommandInput value={query} onValueChange={setQuery} placeholder={t("searchPlaceholder")} />
       {/* Always rendered (hidden until a search starts): cmdk's input names this list in its
           aria-controls, and that reference must point at an element that exists. */}
       <CommandList className="max-h-56" hidden={!searching}>
@@ -305,9 +309,9 @@ function PlaceSearch({ onPick }: { onPick: (place: PlaceResult) => void }) {
               <CommandEmpty>{describeError(places.error).message}</CommandEmpty>
             ) : (places.isFetching || places.data === undefined) && results.length === 0 ? (
               // cmdk's Empty (role=presentation) is valid inside the listbox; a status <p> is not.
-              <CommandEmpty>Searching…</CommandEmpty>
+              <CommandEmpty>{t("searching")}</CommandEmpty>
             ) : (
-              <CommandEmpty>No coordinates or aerodromes match.</CommandEmpty>
+              <CommandEmpty>{t("noMatch")}</CommandEmpty>
             )}
             {results.map((place) => (
               <CommandItem key={`${place.kind}:${place.ident ?? place.label}`} value={`${place.kind}:${place.ident ?? place.label}`} onSelect={() => onPick(place)}>
@@ -326,14 +330,15 @@ function PlaceSearch({ onPick }: { onPick: (place: PlaceResult) => void }) {
 }
 
 function DrawingCard({ tool, mapRef, compact }: { tool: PlanTool; mapRef: React.RefObject<MapViewHandle | null>; compact: boolean }) {
+  const t = useTranslations("workspace.operation");
   const vertices = usePlan((s) => s.vertices);
   const units = useUnits();
   const count = vertices.length;
   const measure =
     tool === "line" && count >= 2
-      ? `Length ≈ ${formatLength(pathLengthM(vertices), units)}`
+      ? t("lengthPreview", { length: formatLength(pathLengthM(vertices), units) })
       : tool === "area" && count >= 3
-        ? `Area ≈ ${formatArea(ringAreaM2(vertices), units)}`
+        ? t("areaPreview", { area: formatArea(ringAreaM2(vertices), units) })
         : null;
 
   const addCentre = () => {
@@ -350,36 +355,36 @@ function DrawingCard({ tool, mapRef, compact }: { tool: PlanTool; mapRef: React.
   };
 
   return (
-    <section aria-label={`${TOOL_TITLE[tool]}: drawing`} className={cn(CARD, "border-accent/60")}>
+    <section aria-label={t("drawing", { tool: TOOL_TITLE[tool] })} className={cn(CARD, "border-accent/60")}>
       <p className="flex items-center justify-between gap-2 text-sm font-medium">
         <span className="flex items-center gap-1.5 [&_svg]:size-4 [&_svg]:text-accent">
           {TOOL_ICON[tool]}
           {TOOL_TITLE[tool]}
         </span>
-        {tool === "pin" ? null : <span className="num text-xs font-normal text-fg-muted">{plural(count, "point")}</span>}
+        {tool === "pin" ? null : <span className="num text-xs font-normal text-fg-muted">{t("points", { count })}</span>}
       </p>
-      <p className="text-fg-muted">{compact && tool === "pin" ? "Tap the map where you want the pin." : TOOL_HELP[tool]}</p>
-      {measure ? <p className="num">{measure} (preview)</p> : null}
+      <p className="text-fg-muted">{compact && tool === "pin" ? t("tapMap") : TOOL_HELP[tool]}</p>
+      {measure ? <p className="num">{t("preview", { measure })}</p> : null}
       <div className="flex flex-wrap gap-1.5">
         <Button size="sm" variant="secondary" onClick={addCentre}>
           <Crosshair aria-hidden />
-          {tool === "pin" ? "Pin the map centre" : "Add the map centre"}
+          {tool === "pin" ? t("pinCentre") : t("addCentre")}
         </Button>
         {tool === "pin" ? null : (
           <>
             <Button size="sm" variant="ghost" onClick={undoPlanVertex} disabled={count === 0}>
               <Undo2 aria-hidden />
-              Undo
+              {t("undo")}
             </Button>
             <Button size="sm" onClick={finish} disabled={count < MIN_VERTICES[tool]}>
               <Check aria-hidden />
-              Finish
+              {t("finish")}
             </Button>
           </>
         )}
         <Button size="sm" variant="ghost" onClick={cancel}>
           <X aria-hidden />
-          Cancel
+          {t("cancel")}
         </Button>
       </div>
     </section>
@@ -396,6 +401,7 @@ function SummaryRow({ term, children }: { term: string; children: React.ReactNod
 }
 
 function DraftSummary({ draft, radiusM }: { draft: PlanDraft; radiusM: number | null }) {
+  const t = useTranslations("workspace.operation");
   const units = useUnits();
   const at = draft.vertices[0];
   const geometry = draftGeometry(draft);
@@ -403,30 +409,34 @@ function DraftSummary({ draft, radiusM }: { draft: PlanDraft; radiusM: number | 
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
       {draft.kind === "pin" && at ? (
         <>
-          <SummaryRow term="Position">{formatLatLon(at[0], at[1])}</SummaryRow>
-          {draft.accuracyM !== null ? <SummaryRow term="Accuracy">± {formatLength(draft.accuracyM, units)} (95 %)</SummaryRow> : null}
+          <SummaryRow term={t("position")}>{formatLatLon(at[0], at[1])}</SummaryRow>
+          {draft.accuracyM !== null ? (
+            <SummaryRow term={t("accuracy")}>{t("accuracyValue", { length: formatLength(draft.accuracyM, units) })}</SummaryRow>
+          ) : null}
           {radiusM !== null ? (
-            <SummaryRow term="Circle area">≈ {formatArea(Math.PI * radiusM * radiusM * PIN_CIRCLE_AREA_RATIO, units)}</SummaryRow>
+            <SummaryRow term={t("circleArea")}>
+              {t("approx", { value: formatArea(Math.PI * radiusM * radiusM * PIN_CIRCLE_AREA_RATIO, units) })}
+            </SummaryRow>
           ) : null}
         </>
       ) : null}
       {draft.kind === "line" ? (
         <>
-          <SummaryRow term="Points">{formatNumber(draft.vertices.length)}</SummaryRow>
-          <SummaryRow term="Length">≈ {formatLength(pathLengthM(draft.vertices), units)}</SummaryRow>
+          <SummaryRow term={t("pointCount")}>{formatNumber(draft.vertices.length)}</SummaryRow>
+          <SummaryRow term={t("length")}>{t("approx", { value: formatLength(pathLengthM(draft.vertices), units) })}</SummaryRow>
         </>
       ) : null}
       {draft.kind === "area" ? (
         <>
-          <SummaryRow term="Corners">{formatNumber(draft.vertices.length)}</SummaryRow>
-          <SummaryRow term="Area">≈ {formatArea(ringAreaM2(draft.vertices), units)}</SummaryRow>
-          <SummaryRow term="Perimeter">≈ {formatLength(pathLengthM(draft.vertices, true), units)}</SummaryRow>
+          <SummaryRow term={t("corners")}>{formatNumber(draft.vertices.length)}</SummaryRow>
+          <SummaryRow term={t("area")}>{t("approx", { value: formatArea(ringAreaM2(draft.vertices), units) })}</SummaryRow>
+          <SummaryRow term={t("perimeter")}>{t("approx", { value: formatLength(pathLengthM(draft.vertices, true), units) })}</SummaryRow>
         </>
       ) : null}
       {draft.kind === "geometry" && geometry ? (
-        <SummaryRow term="Geometry">
-          {geometry.type === "GeometryCollection" ? plural(geometry.geometries.length, "part") : geometry.type}
-          {draft.sourceText ? " (features kept as pasted)" : ""}
+        <SummaryRow term={t("geometry")}>
+          {geometry.type === "GeometryCollection" ? t("parts", { count: geometry.geometries.length }) : geometry.type}
+          {draft.sourceText ? ` ${t("keptAsPasted")}` : ""}
         </SummaryRow>
       ) : null}
     </dl>
@@ -434,6 +444,7 @@ function DraftSummary({ draft, radiusM }: { draft: PlanDraft; radiusM: number | 
 }
 
 function DraftCard({ draft, compact }: { draft: PlanDraft; compact: boolean }) {
+  const t = useTranslations("workspace.operation");
   const storedRadius = usePlan((s) => s.pinRadiusM);
   const setPinRadius = usePlan((s) => s.setPinRadius);
   const [radius, setRadius] = React.useState<number | null>(storedRadius);
@@ -446,12 +457,12 @@ function DraftCard({ draft, compact }: { draft: PlanDraft; compact: boolean }) {
     if (v !== null && v >= MIN_PIN_RADIUS_M && v <= MAX_PIN_RADIUS_M) setPinRadius(v);
   };
   const radiusValid = radius !== null && radius >= MIN_PIN_RADIUS_M && radius <= MAX_PIN_RADIUS_M;
-  const problem = draft.kind === "pin" && !radiusValid ? "Enter a radius first." : draftProblem(draft, storedRadius);
-  const blocked = DEMO_MODE ? "The public demo is read-only: run AirBrief yourself to save an operation." : problem;
+  const problem = draft.kind === "pin" && !radiusValid ? t("enterRadius") : draftProblem(draft, storedRadius);
+  const blocked = DEMO_MODE ? t("demoReadOnly") : problem;
   const discard = () => {
     usePlan.getState().setDraft(null);
     reset();
-    announce("Operation discarded.");
+    announce(t("discarded"));
     focusWorkspaceMap();
   };
 
@@ -461,48 +472,49 @@ function DraftCard({ draft, compact }: { draft: PlanDraft; compact: boolean }) {
         <h2 id={DRAFT_HEADING_ID} tabIndex={-1} className="text-sm font-semibold outline-none">
           {draft.name}
         </h2>
-        <span className="text-fg-muted">Not saved yet</span>
+        <span className="text-fg-muted">{t("notSaved")}</span>
       </div>
       <DraftSummary draft={draft} radiusM={radiusValid ? radius : null} />
       {draft.kind === "pin" ? (
         <NumField
-          label="Radius"
+          label={t("radius")}
           unit="m"
           value={radius}
           onChange={onRadius}
           min={MIN_PIN_RADIUS_M}
           max={MAX_PIN_RADIUS_M}
-          presets={{ metric: PIN_RADIUS_PRESETS_M, label: "Radius presets" }}
-          hint={`Saved as the point and a ${PIN_CIRCLE_SIDES}-sided polygon of this radius, so modules that need an area can use it.`}
+          presets={{ metric: PIN_RADIUS_PRESETS_M, label: t("radiusPresets") }}
+          hint={t("radiusHint", { sides: PIN_CIRCLE_SIDES })}
         />
       ) : null}
-      {draft.notes && draft.notes.length > 0 ? <IssueList issues={draft.notes} title="How it was read" /> : null}
+      {draft.notes && draft.notes.length > 0 ? <IssueList issues={draft.notes} title={t("howRead")} /> : null}
       {error ? <ErrorState compact {...saveErrorProps(error)} /> : null}
       <div className="flex flex-wrap gap-1.5">
         {compact ? (
           <Button size="sm" onClick={() => void save({ checkAirspace: true })} disabled={Boolean(blocked) || saving} aria-busy={saving || undefined}>
             <Plane aria-hidden />
-            {saving ? "Saving…" : "Check airspace"}
+            {saving ? t("saving") : t("checkAirspace")}
           </Button>
         ) : (
           <Button size="sm" onClick={() => void save()} disabled={Boolean(blocked) || saving} aria-busy={saving || undefined}>
             <Check aria-hidden />
-            {saving ? "Saving…" : "Use this operation"}
+            {saving ? t("saving") : t("use")}
           </Button>
         )}
         <Button size="sm" variant="ghost" onClick={discard} disabled={saving}>
-          Discard
+          {t("discard")}
         </Button>
       </div>
       {blocked ? <p className="text-fg-muted">{blocked}</p> : null}
       {compact && !blocked ? (
-        <p className="text-fg-muted">Saves the pin as a dataset and checks the airspace up to 120 m above ground.</p>
+        <p className="text-fg-muted">{t("checkNote")}</p>
       ) : null}
     </section>
   );
 }
 
 function GoToCard({ compact }: { compact: boolean }) {
+  const t = useTranslations("workspace.operation");
   const goTo = usePlan((s) => s.goTo);
   if (!goTo) return null;
   const pinHere = () => {
@@ -513,13 +525,13 @@ function GoToCard({ compact }: { compact: boolean }) {
       sourceText: null,
       source: "goto",
       accuracyM: null,
-      name: "Pin",
+      name: t("pinName"),
     });
     usePlan.getState().clearGoTo();
     window.requestAnimationFrame(() => document.getElementById(DRAFT_HEADING_ID)?.focus());
   };
   return (
-    <section aria-label="Go to result" className={cn(CARD, "border-border")}>
+    <section aria-label={t("goToResult")} className={cn(CARD, "border-border")}>
       <p className="flex items-start gap-2">
         <span aria-hidden className="mt-0.5 [&_svg]:size-4 [&_svg]:text-accent">
           {goTo.kind === "aerodrome" ? <Plane /> : <MapPin />}
@@ -533,16 +545,16 @@ function GoToCard({ compact }: { compact: boolean }) {
         {goTo.kind === "coordinates" ? (
           <Button size="sm" variant="secondary" onClick={pinHere}>
             <MapPin aria-hidden />
-            Pin here
+            {t("pinHere")}
           </Button>
         ) : (
           <Button size="sm" variant="secondary" onClick={() => startPlanTool("pin")}>
             <MapPin aria-hidden />
-            {compact ? "Drop a pin" : "Drop a pin nearby"}
+            {compact ? t("dropPin") : t("dropPinNearby")}
           </Button>
         )}
         <Button size="sm" variant="ghost" onClick={() => usePlan.getState().clearGoTo()}>
-          Clear
+          {t("clear")}
         </Button>
       </div>
     </section>

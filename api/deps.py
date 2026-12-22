@@ -21,6 +21,7 @@ from .storage import Storage
 
 if TYPE_CHECKING:
     from .jobs import JobRunner
+    from .packbuild import PackBuilder
 
 
 @dataclass
@@ -33,6 +34,7 @@ class AppContext:
     registry: DataPackRegistry
     limiter: RateLimiter
     runner: JobRunner | None = None
+    builds: PackBuilder | None = None
 
     def notify_jobs(self) -> None:
         """Wake the in-process job runner (no-op in ``JOB_MODE=external``)."""

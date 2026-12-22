@@ -1,0 +1,455 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: geodesy and geometry helpers
+UID: AB-LLR-GEO
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/geo/`: `crs.py`, `transform.py`, `measure.py`, `geodesic.py`, `validity.py`, `frame.py`, `sampling.py`, `h3grid.py` and `parse.py`, written from the code as read on 2026-11-22 (RS-13). `geo/sun.py` and `geo/wmm.py` are covered by the environment item (LLR-ENV); `geo/__init__.py` only re-exports. Design: `docs/lifecycle/06-design/lld-geo.md`.
+
+The helpers used by the analyses (local frame, line sampling, point grids, H3 cells) have no HLR of their own; each is attached to the nearest HLR that uses it and marked derived.
+<<<
+
+[REQUIREMENT]
+UID: LLR-GEO-001
+STATUS: Active
+TITLE: CRS text is parsed or refused with invalid_crs
+STATEMENT: >>>
+`resolve_crs(text)` returns None for None or blank text (a leading byte-order mark is stripped), returns a `pyproj.CRS` unchanged, reads an `int` or a digit string as an EPSG code and any other text with `CRS.from_user_input` (authority strings, OGC or ESRI WKT, PROJ strings, PROJJSON). A `bool`, an unknown EPSG code or text PROJ cannot parse raises `IngestError("invalid_crs")`; for unparseable text the message is the fixed "The coordinate reference system could not be understood" and `details.crs` holds the input cut to 200 characters plus "...", so PROJ's own message (which can name server paths) is never passed on.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-003
+
+[REQUIREMENT]
+UID: LLR-GEO-002
+STATUS: Active
+TITLE: CRS text that would open files is refused; PROJ networking is off
+STATEMENT: >>>
+Importing `airbrief_core.geo.crs` switches PROJ networking off whatever the environment says. `check_crs_text` refuses, with `IngestError("invalid_crs")` and `details.rule = "file_reference"`, text holding (case-insensitive) a `nadgrids`, `geoidgrids`, `grids`, `xy_grids`, `z_grids`, `init`, `file` or `model` option, a `proj=` operation ending in `gridshift` or naming `deformation`, `tinshift` or `defmodel`, any `@`, or the WKT keywords `PROJ4_GRIDS`, `PARAMETERFILE` or `GRIDS`; `+nadgrids=@null` alone is allowed. `resolve_crs` applies this check before PROJ reads the text, and refuses the same way a parsed CRS whose WKT still carries `GRIDS`, `PROJ4_GRIDS` or `PARAMETERFILE`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+The HLR asks for grid and init files to be refused; the network switch and the check on the parsed WKT are design decisions for the same hazard (a CRS string making the server read files or fetch from the network).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-003
+
+[REQUIREMENT]
+UID: LLR-GEO-003
+STATUS: Active
+TITLE: CRS label
+STATEMENT: >>>
+`crs_label(crs)` returns None for None; otherwise `EPSG:<code>` when PROJ identifies an EPSG code with confidence of at least 70, else `<authority>:<code>` at the same confidence, else the CRS name, else `custom`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-003
+
+[REQUIREMENT]
+UID: LLR-GEO-004
+STATUS: Active
+TITLE: Horizontal part, geographic test and unit factor
+STATEMENT: >>>
+`horizontal_crs(crs)` returns, for a compound CRS, its first geographic or projected sub-CRS (else its first sub-CRS), and the CRS itself otherwise. `is_geographic(crs)` is true when that horizontal part is geographic. `unit_factor(crs)` returns the metres per unit of the first horizontal axis, and 1.0 when there is no axis or the factor is missing, not finite or not above 0.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-005
+STATUS: Active
+TITLE: UTM zone of a position
+STATEMENT: >>>
+`utm_epsg_for(lon, lat)` normalises the longitude to [-180, 180), clamps the latitude to [-90, 90] and returns 32600 + zone for latitude at or above 0, else 32700 + zone, where zone = floor((lon + 180) / 6) + 1 held to 1..60, with zone 32 for 56 <= lat < 64 and 3 <= lon < 12, and zones 31, 33, 35, 37 for 72 <= lat < 84 and lon in [0, 9), [9, 21), [21, 33), [33, 42). A non-finite input raises `AnalysisError("invalid_geometry")`. `utm_zone_label(epsg)` returns `<n>N` for 32601..32660 and `<n>S` for 32701..32760, and raises `AnalysisError("invalid_params")` for any other code.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py, tests/core/test_geo_measure.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+The UTM zone is context shown with a measurement; the HLR does not ask for it.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-006
+STATUS: Active
+TITLE: Local measurement projections
+STATEMENT: >>>
+`local_area_crs(lon0, lat0)` is `+proj=laea` and `local_length_crs(lon0, lat0)` is `+proj=tmerc +k=1`, both with `+x_0=0 +y_0=0 +ellps=WGS84 +units=m +no_defs`, centred on the longitude normalised to [-180, 180) and the latitude clamped to [-90, 90], each written with at most 10 decimals, no trailing zeros and no `-0`. A non-finite centre raises `AnalysisError("invalid_geometry")`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-007
+STATUS: Active
+TITLE: Measurement status and failure isolation
+STATEMENT: >>>
+`measure_geometry(geom, crs, repaired)` never raises: None or an empty geometry gives status `skipped` with reason "Empty geometry — not measured"; an unknown CRS gives `skipped` with "CRS unknown — not measured"; a geometry with no polygon or line part gives `not_applicable` with "Points have no length or area"; any exception while measuring gives `error` with reason "Measurement failed: <message>". Every result carries `repaired` as given, `has_z` and the count of atomic parts per type (`LinearRing` counted as `LineString`).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_measure.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-008
+STATUS: Active
+TITLE: Measurement method
+STATEMENT: >>>
+A measurable geometry is transformed to WGS84 and unwrapped across the antimeridian; non-finite coordinates after the transform give status `error`. The centre is the centroid (the bounding-box centre when the centroid is empty or not finite), snapped to 0.01 degrees. Area is measured in the LAEA projection and perimeter and length in the TM (k=1) projection centred there; 3D length, only when the source has Z, is the sum of sqrt(dx² + dy² + dz²) in the TM projection with non-finite Z read as 0. The geodesic area, perimeter and length are computed alongside and `deviation_pct` is the largest of |projected - geodesic| / geodesic × 100 over the measured quantities (None when no geodesic value is above 0). The result has `method = "local-projection"`, the two PROJ strings (`area_crs` only with polygons), and `utm_epsg` / `utm_zone` of the snapped centre.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_measure.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-009
+STATUS: Active
+TITLE: Grid measures in a projected source
+STATEMENT: >>>
+When the source CRS is projected, the measurement also reports `grid_area_m2` = sum of the polygon areas in source units × factor² and `grid_length_m` = sum of the line lengths × factor, or, without lines, the polygon perimeters × factor, where factor is `unit_factor(crs)`. For a geographic source both are None.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_measure.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-010
+STATUS: Active
+TITLE: Geodesic reference values
+STATEMENT: >>>
+Geodesic values use `pyproj.Geod` on the WGS84 ellipsoid. `ring_area_perimeter` drops a repeated closing vertex and returns the unsigned area and the perimeter; with 2 vertices it returns area 0 and twice the segment length, with fewer than 2 it returns (0, 0). `geodesic_area_perimeter` sums over the polygons only, subtracting hole areas and adding hole perimeters, with each polygon's area held at 0 or above. `geodesic_length` sums the line parts only. `distance_m` and `bearing_deg` broadcast arrays and return a float for scalar input; bearings are degrees clockwise from north in [0, 360).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_measure.py, tests/core/test_geo_frame.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-011
+STATUS: Active
+TITLE: Coordinate transform
+STATEMENT: >>>
+`transform_geom(geom, src, dst)` transforms x and y between the horizontal parts of the two CRSs in longitude/latitude (easting/northing) order with a cached transformer, leaves Z values unchanged and adds none, returns an empty geometry or one whose two horizontal CRSs have the same WKT unchanged, and raises `AnalysisError("invalid_geometry")` when a finite input position becomes non-finite.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-004
+
+[REQUIREMENT]
+UID: LLR-GEO-012
+STATUS: Active
+TITLE: Antimeridian unwrap
+STATEMENT: >>>
+`unwrap_antimeridian(geom)` adds 360 to every negative longitude when the finite longitudes span more than 180 degrees and the shift makes the span smaller; otherwise, and for an empty geometry, it returns the geometry unchanged. Shifted longitudes can lie in (180, 360).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py, tests/core/test_geo_measure.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-013
+STATUS: Active
+TITLE: Geometry to GeoJSON
+STATEMENT: >>>
+`geometry_to_geojson(geom, decimals=8)` returns plain nested lists; with `decimals` every ordinate is rounded and -0.0 written as 0.0, with None full precision is kept. Z is kept; a non-finite Z is dropped from its position. A `LinearRing` is written as a `LineString`; an empty geometry gives `"coordinates": []`; empty members of a multi-geometry are left out; a GeometryCollection is written recursively. Any other type raises `AnalysisError("geometry_type_not_supported")`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+The GeoJSON form every feature and result geometry is stored in; the HLR names the input formats only.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-GEO-014
+STATUS: Active
+TITLE: GeoJSON to geometry
+STATEMENT: >>>
+`geojson_to_geometry(obj)` reads a Feature as its geometry and a FeatureCollection as a GeometryCollection of its non-null feature geometries. It raises `AnalysisError("invalid_geometry")` for a non-object, a Feature without geometry, a FeatureCollection without a `features` list or without any geometry, a type other than the seven GeoJSON geometry types, coordinates shapely cannot build, and any non-finite coordinate.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-004
+
+[REQUIREMENT]
+UID: LLR-GEO-015
+STATUS: Active
+TITLE: Geometry repair
+STATEMENT: >>>
+`repair(geom)` returns `(geom, False)` for None, an empty or a valid geometry. Otherwise it applies `make_valid` and returns `(result, True)`; when the input was a Polygon or MultiPolygon and the result has polygon parts, only those parts are returned (slivers that collapsed to lines or points are dropped).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_measure.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Repair before measuring is a design choice; the HLR asks only that every feature is measured.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-016
+STATUS: Active
+TITLE: Geometry parts
+STATEMENT: >>>
+`iter_parts` yields the non-empty atomic parts of a geometry in order, flattening multi-geometries and nested collections, and nothing for None or empty. `polygonal_part` returns the polygons as one Polygon or a MultiPolygon, or None; `lineal_part` returns the lines (rings as LineStrings) as one LineString or a MultiLineString, or None. `geometry_type_name` returns `"None"` for None and `LineString` for a ring.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_measure.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Decomposition helper used by measurement, sampling and the analyses.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-017
+STATUS: Active
+TITLE: Local metre frame
+STATEMENT: >>>
+`LocalFrame(lon0, lat0)` is an azimuthal equidistant projection (`+proj=aeqd`, WGS84 ellipsoid, metres) centred on the longitude normalised to [-180, 180) and the given latitude; a non-finite origin or a latitude outside [-90, 90] raises `AnalysisError("invalid_geometry")`. `LocalFrame.for_geometry(geom)` centres the frame on the centroid of the antimeridian-unwrapped geometry (the bounding-box centre when the centroid is empty or not finite, latitude clamped) and raises `invalid_geometry` for None or an empty geometry. `xy` and `lonlat` convert arrays both ways, `to_local` and `to_wgs84` convert geometries with Z unchanged, and `distance_from_origin` is the planar distance in metres from the origin to a WGS84 geometry.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_frame.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Shared frame for the analyses (airspace, ground risk, line of sight, survey, shows, eVTOL, flight audit, zone circles); no HLR names it. Attached to the measurement HLR as the nearest.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-002
+
+[REQUIREMENT]
+UID: LLR-GEO-018
+STATUS: Active
+TITLE: Even sampling along a line
+STATEMENT: >>>
+`sample_line(line, spacing_m)` returns `(distances_m, lons, lats)` of points evenly spaced along the line by geodesic distance, n + 1 points per part with n = max(1, ceil(length / spacing × (1 - 1e-6))), so the spacing never exceeds `spacing_m`; the first and last points are exactly the part's end vertices and longitudes are normalised to [-180, 180). A part of one vertex or zero length gives one point at distance 0. Parts of a MultiLineString are sampled in order with the distance carried across parts and the gaps not counted. A spacing that is not finite or not above 0 raises `AnalysisError("invalid_params")`; a geometry without a line part raises `geometry_type_not_supported`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_frame.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Sampling helper behind the terrain profile and the radio path; attached to the height-profile HLR as the nearest.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-002
+
+[REQUIREMENT]
+UID: LLR-GEO-019
+STATUS: Active
+TITLE: Regular point grid over an area
+STATEMENT: >>>
+`grid_points(polygon, step_m, max_points)` lays a grid in the LAEA projection centred on the centroid of the antimeridian-unwrapped polygonal part and returns `(lons, lats, cell_area_m2)` of the cell centres inside it. When the area is 0 or below step², or no centre falls inside, it returns the representative point with `cell_area_m2` = the area. Otherwise the step starts at max(step_m, sqrt(area / max_points), sqrt(bounding-box area / 4,000,000)), the grid is centred in the bounding box, and while more than `max_points` centres fall inside the step is multiplied by sqrt(count / max_points) × 1.01; `cell_area_m2` is step². A step that is not finite or not above 0, or `max_points` below 1, raises `AnalysisError("invalid_params")`; no polygonal part raises `geometry_type_not_supported`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_frame.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Grid helper behind ground-risk population averaging, airspace sampling, eVTOL siting and the flight-audit area; attached to the population-grid HLR as the nearest.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-002
+
+[REQUIREMENT]
+UID: LLR-GEO-020
+STATUS: Active
+TITLE: H3 cells of an area
+STATEMENT: >>>
+`cells_for_polygon(geom, res, max_cells)` returns the sorted H3 cells whose centres fall inside the polygonal part, and a `truncated` flag. While res > 0 and geodesic area / average hexagon area at res exceeds `max_cells`, the resolution is lowered by one and `truncated` is set. When no centre falls inside, the cell holding the representative point is returned. When more than `max_cells` cells remain, the `max_cells` nearest the centroid (geodesic distance, stable order) are kept and `truncated` is set. A resolution outside 0..15 or `max_cells` below 1 raises `AnalysisError("invalid_params")`; an empty geometry returns `([], False)`; a geometry without a polygon raises `geometry_type_not_supported`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_h3.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Cell helper behind eVTOL siting, airspace and ground risk; attached to the eVTOL siting HLR as the nearest.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-GEO-021
+STATUS: Active
+TITLE: H3 cell helpers
+STATEMENT: >>>
+`ring_radius_k(res, radius_m)` returns ceil(radius / (sqrt(3) × average edge length at res)), 0 for a radius that is not finite or not above 0, and raises `AnalysisError("invalid_params")` for a resolution outside 0..15. `neighbours(cell)` returns the sorted cells of the grid disk of radius 1 without the cell itself. `cell_polygon(cell)` returns the boundary in longitude/latitude, with negative longitudes shifted by 360 when the boundary spans more than 180 degrees. `cells_to_feature_collection` gives one Feature per cell with `id` and `properties.h3` set to the cell, merged with the cell's given properties, and geometry at 8 decimals.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_h3.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+As LLR-GEO-020.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-GEO-022
+STATUS: Active
+TITLE: Pasted geometry limits
+STATEMENT: >>>
+`parse_geometry_text` refuses with `AnalysisError("too_complex")` text above 100,000 UTF-8 bytes, a geometry of more than 10,000 vertices, and WKT parentheses or JSON arrays and objects nested more than 32 deep; the nesting is checked on the text before WKT or JSON is parsed (and again on the decoded JSON), so hostile depth never reaches GEOS or the JSON decoder. Blank text raises `invalid_geometry`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_parse.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-005
+
+[REQUIREMENT]
+UID: LLR-GEO-023
+STATUS: Active
+TITLE: Pasted GeoJSON and WKT
+STATEMENT: >>>
+`detect_text_format` reads text starting with `{`, or with `[` that decodes as JSON (or is too deep to decode), as GeoJSON; text matching the WKT start as WKT; anything else as typed coordinates. GeoJSON may be a geometry, a Feature or a FeatureCollection; a legacy `crs` member naming anything but WGS84 longitude/latitude is refused with `invalid_geometry`; a bare position array is read as `[lon, lat]` points with a `lonlat_order` note. A malformed GeoJSON geometry is refused with `invalid_geometry` and a message saying what its type needs. WKT may carry `SRID=4326;` only; another SRID is refused with `invalid_geometry`; a WKT parse failure is refused with `invalid_geometry` and the reason without the exception's class name.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_parse.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-005
+
+[REQUIREMENT]
+UID: LLR-GEO-024
+STATUS: Active
+TITLE: Typed coordinates and their order
+STATEMENT: >>>
+`parse_coordinates(text)` reads one point per line or `;`-separated part in decimal degrees, hemisphere letters before or after a value, degrees-minutes-seconds, a decimal comma where it cannot be the separator, or `[lon, lat]` in brackets (GeoJSON order). Hemisphere letters decide which value is the latitude; otherwise a value beyond ±90 degrees is the longitude; when both orders fit the text is read latitude first with an `ambiguous_order` warning. One order applies to every point: points that prove different orders, a point with both values beyond ±90 degrees, two N/S or two E/W values, a latitude outside ±90 or a longitude outside ±180 are refused with `invalid_coordinates` naming the line. No point gives `invalid_coordinates`; more than 10,000 points give `too_complex`. Notes `lonlat_order` and `decimal_comma` (info) say how the text was read.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_parse.py (with tests/fixtures/coords.json)
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-005
+
+[REQUIREMENT]
+UID: LLR-GEO-025
+STATUS: Active
+TITLE: Typed points to a shape
+STATEMENT: >>>
+Consecutive repeated points are merged. With `shape="auto"`, one distinct point gives a Point, at least 4 points with the last equal to the first give a Polygon, and anything else a LineString, with a `read_as_line` note when 3 or more points were read as a line. A line with fewer than 2 distinct points, or an area with fewer than 3 distinct points, is refused with `invalid_geometry`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_parse.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-005
+
+[REQUIREMENT]
+UID: LLR-GEO-026
+STATUS: Active
+TITLE: Pasted geometry checks and output
+STATEMENT: >>>
+After reading, `parse_geometry_text` refuses an empty geometry and non-finite coordinates with `invalid_geometry`, and any |lon| > 180 or |lat| > 90 with `invalid_coordinates` (the text looks projected); drops Z with a `z_dropped` note; repairs an invalid geometry with `make_valid` and a `geometry_repaired` warning; refuses with `invalid_geometry` a polygon left with no area; and returns the geometry as GeoJSON at 8 decimals with the notes.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_parse.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-005
+- TYPE: Parent
+  VALUE: REQ-ING-004
+
+[REQUIREMENT]
+UID: LLR-GEO-027
+STATUS: Active
+TITLE: Limits on decoded JSON
+STATEMENT: >>>
+`check_json_limits(doc, max_vertices=10,000)` walks decoded JSON without recursion and raises `AnalysisError("too_complex")` when anything is nested more than 32 levels, or when the positions under the `coordinates` members of one outermost GeoJSON object (a dict whose `type` is a GeoJSON geometry, Feature or FeatureCollection type) exceed `max_vertices`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_parse.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-004
+
+[REQUIREMENT]
+UID: LLR-GEO-028
+STATUS: Active
+TITLE: Position text
+STATEMENT: >>>
+`format_lat_lon(lon, lat, decimals=5)` returns `"<|lat|>° N|S, <|lon|>° E|W"` with `decimals` decimals, latitude first, N for latitude at or above 0 and E for longitude at or above 0, and no signs.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_parse.py (with tests/fixtures/coords.json)
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Display helper; the browser formats positions the same way.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-005

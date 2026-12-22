@@ -7,6 +7,7 @@
  */
 
 import { useId, useState } from "react";
+import { useTranslations } from "next-intl";
 import { useLocalAreaUnit, BIGHA_MAX_M2, BIGHA_MIN_M2 } from "@/lib/area-units";
 import { BIGHA_PRESETS, LOCAL_AREA_UNITS, LOCAL_AREA_UNIT_LABEL, M2_PER_SQ_FT, formatNumber, type LocalAreaUnit } from "@/lib/format";
 import { Field } from "@/components/ui/field";
@@ -25,6 +26,7 @@ export function LocalAreaUnitSetting() {
   const ids = useId().replace(/:/g, "");
   const { unit, bighaM2, setUnit, setBighaM2 } = useLocalAreaUnit();
   const [error, setError] = useState<string | null>(null);
+  const t = useTranslations("settings.areaUnit");
   const preset = presetFor(bighaM2);
 
   return (
@@ -32,11 +34,9 @@ export function LocalAreaUnitSetting() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
         <div className="min-w-0">
           <p id={`${ids}-area-unit`} className="text-sm font-medium">
-            Land area unit
+            {t("label")}
           </p>
-          <p className="mt-0.5 max-w-[55ch] text-xs text-fg-muted">
-            Shown in survey and spraying estimates next to the units above: hectare, acre, guntha (1/40 acre, 121 square yards) or bigha.
-          </p>
+          <p className="mt-0.5 max-w-[55ch] text-xs text-fg-muted">{t("hint")}</p>
         </div>
         <div className="shrink-0">
           <ToggleGroup
@@ -60,11 +60,13 @@ export function LocalAreaUnitSetting() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
         <div className="min-w-0">
           <p id={`${ids}-bigha`} className="text-sm font-medium">
-            Bigha size
+            {t("bigha")}
           </p>
           <p className="mt-0.5 max-w-[55ch] text-xs text-fg-muted">
-            A bigha differs by state and even by district: pick a commonly quoted size or type the one in your land records.
-            Now {formatNumber(bighaM2, { maximumFractionDigits: 1 })} m² ({formatNumber(bighaM2 / M2_PER_SQ_FT, { maximumFractionDigits: 0 })} ft²).
+            {t("bighaHint", {
+              m2: formatNumber(bighaM2, { maximumFractionDigits: 1 }),
+              sqFt: formatNumber(bighaM2 / M2_PER_SQ_FT, { maximumFractionDigits: 0 }),
+            })}
           </p>
         </div>
         <div className="flex w-full shrink-0 flex-col gap-2 sm:w-64">
@@ -87,10 +89,10 @@ export function LocalAreaUnitSetting() {
                   {p.label}
                 </SelectItem>
               ))}
-              <SelectItem value={OTHER}>Another size (type it below)</SelectItem>
+              <SelectItem value={OTHER}>{t("otherSize")}</SelectItem>
             </SelectContent>
           </Select>
-          <Field label="Bigha size" unit="m²" error={error} hideLabel>
+          <Field label={t("bigha")} unit="m²" error={error} hideLabel>
             {(p) => (
               <NumberInput
                 {...p}
@@ -102,7 +104,7 @@ export function LocalAreaUnitSetting() {
                 onValueChange={(v) => {
                   if (v === null) return;
                   if (v < BIGHA_MIN_M2 || v > BIGHA_MAX_M2) {
-                    setError(`Must be between ${formatNumber(BIGHA_MIN_M2)} and ${formatNumber(BIGHA_MAX_M2)} m².`);
+                    setError(t("bighaRange", { min: formatNumber(BIGHA_MIN_M2), max: formatNumber(BIGHA_MAX_M2) }));
                     return;
                   }
                   setError(null);

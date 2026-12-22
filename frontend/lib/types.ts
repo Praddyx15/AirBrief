@@ -114,6 +114,31 @@ export interface BBox {
 /** `[min_lon, min_lat, max_lon, max_lat]` in WGS84 degrees. */
 export type BBoxList = [number, number, number, number];
 
+/** Body of `POST /api/datapacks/build/` (what `python -m seed.datapack --bbox` takes). */
+export interface PackBuildRequest {
+  name: string;
+  bbox: BBoxList;
+  iso3?: string | null;
+  skip?: string[];
+  lite?: boolean;
+}
+
+export type PackBuildState = "running" | "done" | "failed" | "cancelled";
+export type PackLayerState = "running" | "done" | "failed" | "skipped";
+
+/** `GET /api/datapacks/build/`: the build running, or the last one. */
+export interface PackBuild {
+  name: string;
+  bbox: BBoxList;
+  state: PackBuildState;
+  /** each layer the build has reached, in build order */
+  layers: Record<string, PackLayerState>;
+  /** the builder's last lines of output */
+  log: string[];
+  started_at: string;
+  finished_at: string | null;
+}
+
 export interface ZoneRing {
   zone: ZoneKind;
   inner_km: number;
@@ -126,12 +151,23 @@ export interface ZoneRing {
   verify_official_map?: boolean;
 }
 
+/** More bands off the runway ends: within half_angle_deg of each extended centreline. */
+export interface ApproachSectors {
+  half_angle_deg: number;
+  vertex_inset_m?: number;
+  rings: ZoneRing[];
+}
+
 export interface AerodromeZoneRule {
   aerodrome_types: string[];
   assumed_radius_km?: number;
   rings: ZoneRing[];
   scheduled_service_only?: boolean;
+  approach?: ApproachSectors | null;
 }
+
+/** Whose rules: decides the country-specific text (India: red zones, Digital Sky). */
+export type Jurisdiction = "IN" | "EU" | "US" | "NZ" | "AU" | "GB" | "BR";
 
 export interface ZoneRules {
   rules: AerodromeZoneRule[];
@@ -141,6 +177,7 @@ export interface ZoneRules {
   reference?: string;
   distance_from?: "perimeter" | "reference_point";
   profile?: string;
+  jurisdiction?: Jurisdiction | null;
 }
 
 export interface UserZone {
@@ -206,7 +243,7 @@ export interface ObstacleHit {
   distance_m: number;
   clearance_m: number | null;
   conflict: boolean;
-  /** "tag" (mapped height), "levels" (building levels × 3.2 m) or "default" (assumed; absent in older results) */
+  /** "tag" (mapped height), "levels" (building levels × 3.2 m), "default" (assumed) or "published" (the FAA Digital Obstacle File); absent in older results */
   height_source?: ObstacleHeightSource | null;
   /** true when no height was mapped and a per-kind default was assumed */
   height_assumed?: boolean;
@@ -532,6 +569,8 @@ export interface GroundRiskResult {
   /** covered fraction (0..1) of the adjacent ring */
   adjacent_coverage?: number | null;
   assemblies?: AssemblyHit[];
+  /** null or absent: the footprint method, a pack with neither terrain nor land cover, or stored before it */
+  landing?: LandingSearch | null;
 }
 
 // ground_risk_volume.py (SORA 2.5 operational volume)
@@ -632,6 +671,47 @@ export interface AssemblyHit {
   start_utc: string | null;
   end_utc: string | null;
   note: string | null;
+}
+
+export type LandCoverClass = "built_up" | "farmland" | "forest" | "grass_open" | "water" | "other";
+
+/**
+ * A place in the contingency volume to consider for an emergency landing: a candidate for the
+ * pilot to judge on site, never a cleared landing site.
+ */
+export interface LandingCandidate {
+  rank: number;
+  /** "ix_iy" of the scoring grid */
+  id: string;
+  lon: number;
+  lat: number;
+  /** 0..100 */
+  score: number;
+  /** slope, land_cover, population → 0..1 */
+  breakdown: Record<string, number>;
+  /** null: no terrain data here */
+  slope_deg: number | null;
+  /** null: the data pack has no land-cover layer */
+  land_cover: LandCoverClass | null;
+  /** the OSM tag, e.g. "landuse=meadow"; null where nothing is mapped */
+  land_cover_tag: string | null;
+  density_per_km2: number | null;
+  density_band: string | null;
+  reasons: string[];
+}
+
+/** Landing candidates in the contingency volume and how they were scored. */
+export interface LandingSearch {
+  grid_m: number;
+  cells_scored: number;
+  /** cells in water or assembly venues */
+  cells_excluded: number;
+  min_separation_m: number;
+  weights: Record<string, number>;
+  land_cover_layer: boolean;
+  /** null: no terrain model, so every slope is unknown */
+  dem: DemInfo | null;
+  candidates: LandingCandidate[];
 }
 
 export interface IgrcTable {
@@ -1081,6 +1161,9 @@ export interface FlightAuditParams {
   zone_profile?: ZoneProfileKey;
   /** absent in audits stored before the choice ("exceedance") */
   band_ceiling?: BandCeiling;
+  /** datasets whose polygons are zones, read around the track (as for the airspace check) */
+  zone_dataset_ids?: string[];
+  zone_mappings?: Record<string, ZoneLayerMapping>;
 }
 
 export interface FlightInfo {
@@ -1211,7 +1294,7 @@ export interface FlightAuditResult {
 // tracks.py: position-track audit and drone-show site checks
 
 export type TrackFormat = "kml" | "gpx" | "csv" | "other";
-export type TrackHeights = "auto" | "amsl" | "above_ground" | "above_takeoff";
+export type TrackHeights = "auto" | "amsl" | "above_ground" | "above_takeoff" | "ellipsoid";
 export type ShowAudienceRule = "fixed" | "one_to_one" | "ballistic";
 
 export interface AuditTrackInput {
@@ -1451,6 +1534,7 @@ export interface EnvironmentResult {
   emi_radius_m: number | null;
   emi_truncated: boolean;
   sun_window: SunWindow;
+  dem?: DemInfo | null;
   facts: string[];
   issues: Issue[];
   method: string;
@@ -1653,12 +1737,13 @@ export interface LineOfSightResult {
 
 // heights.py and survey.py
 
-/** How a planned height is read: above ground, above the take-off point, or above sea level. */
-export type HeightReference = "agl" | "takeoff" | "amsl";
+/** How a planned height is read: above ground, above the take-off point, above sea level or above
+ * the WGS84 ellipsoid (a GNSS height, made AMSL with the data pack's geoid grid). */
+export type HeightReference = "agl" | "takeoff" | "amsl" | "ellipsoid";
 /** eVTOL corridor cruise: a height above the ground or a fixed level above sea level. */
 export type CruiseReference = "agl" | "amsl";
 export type TakeoffSource = "given" | "first_vertex" | "centroid" | "point" | "origin";
-export type ObstacleHeightSource = "tag" | "levels" | "default";
+export type ObstacleHeightSource = "tag" | "levels" | "default" | "published";
 export type CameraKind = "rgb" | "thermal" | "multispectral";
 export type SurveyMode = "mapping" | "spraying";
 export type SurveyCoverage = "area" | "corridor";
@@ -1670,6 +1755,8 @@ export interface TakeoffPoint {
   elevation_m: number | null;
   source: TakeoffSource;
   elevation_source: "override" | "dem" | null;
+  /** geoid height N there from the data pack's grid (ellipsoidal height = AMSL + N); null without one */
+  geoid_height_m?: number | null;
 }
 
 /** A stretch of a route below the minimum AGL or above the ceiling (distances from the start). */
@@ -1968,6 +2055,27 @@ export interface DatapackInfo {
   /** files checked against the manifest's SHA-256 values; "mismatch": analyses refuse the pack */
   integrity?: DatapackIntegrity;
   content_sha256?: string | null;
+  /** the rule set analyses in this pack's area default to (absent: DGCA 2021) */
+  rule_profile?: ZoneProfileKey | null;
+  /** the national zone file in the pack's zones layer (`seed.datapack --zones`) */
+  zone_file?: ZoneFileInfo | null;
+}
+
+export interface ZoneFileInfo {
+  /** faa_uasfm: the FAA UAS Facility Map of a US pack; nats_uas: the NATS dataset of a UK one */
+  source: "ed269" | "ed318" | "faa_uasfm" | "aixm" | "nats_uas";
+  /** zones kept: those that reach into the pack's area */
+  feature_count?: number | null;
+  zones_in_file?: number | null;
+  /** YYYY-MM-DD, when the file gives a date */
+  published?: string | null;
+  published_from?: string | null;
+  provider?: string | null;
+  licence: string;
+  redistributable: boolean;
+  url?: string | null;
+  file_name?: string | null;
+  imported_utc?: string | null;
 }
 
 export type DatapackIntegrity = "verified" | "unverified" | "mismatch";
@@ -1986,17 +2094,37 @@ export interface MetaLimits {
   [key: string]: number;
 }
 
+export interface ShearPreset {
+  key: string;
+  label: string;
+  exponent: number;
+  source: string;
+}
+
+export interface WindLimitPreset {
+  key: string;
+  label: string;
+  wind_limit_ms: number;
+}
+
 export interface Meta {
   version: string;
   schema_version: string;
   modules: ModuleMeta[];
   cameras: Record<string, CameraSpec>;
   uas_presets: Record<string, UasPreset>;
+  /** absent from an API older than these presets; the Environment panel then uses its own copy */
+  shear_presets?: Record<string, ShearPreset>;
+  wind_limit_presets?: Record<string, WindLimitPreset>;
   zone_rules: ZoneRules;
   /** named airspace rule sets for `zone_profile` (absent in the static demo) */
   zone_profiles?: Record<string, ZoneRules>;
   default_zone_profile?: ZoneProfileKey;
   datapacks: DatapackInfo[];
+  /** the offline map's place-name fonts and sprites are installed (seed.datapack --label-assets) */
+  basemap_labels?: boolean;
+  /** packs can be built from the app (`POST /api/datapacks/build/`, ALLOW_PACK_BUILDS) */
+  pack_builds?: boolean;
   limits: MetaLimits;
   flightmd: { configured: boolean; url: string | null };
   /** false on public instances: list only the ids this browser created (`?ids=`) */
@@ -2014,8 +2142,8 @@ export type AnalysisExportFormat = "geojson" | "json" | "kml" | "csv" | "ed318";
 // api/routers/context.py: context layers, places, geometry parse
 
 /** Context layers of `GET /api/context/` (airbrief_core/data/context.py `CONTEXT_LAYERS`). */
-export type ContextLayerKey = "aerodromes" | "rings" | "zones" | "obstacles" | "water" | "coverage";
-export const CONTEXT_LAYER_KEYS: readonly ContextLayerKey[] = ["aerodromes", "rings", "zones", "obstacles", "water", "coverage"];
+export type ContextLayerKey = "aerodromes" | "rings" | "zones" | "obstacles" | "power" | "water" | "coverage";
+export const CONTEXT_LAYER_KEYS: readonly ContextLayerKey[] = ["aerodromes", "rings", "zones", "obstacles", "power", "water", "coverage"];
 /** Largest view (degrees each way) one context request may cover. */
 export const MAX_CONTEXT_SPAN_DEG = 2;
 /** Rule sets the context rings can be drawn with (`profile`): custom rules exist only in an analysis. */
@@ -2117,6 +2245,7 @@ export type BriefSectionKey =
   | "ground_risk"
   | "environment"
   | "line_of_sight"
+  | "containment"
   | "survey"
   | "flight_audit"
   | "show"
@@ -2130,6 +2259,7 @@ export const BRIEF_SECTION_ORDER: readonly BriefSectionKey[] = [
   "ground_risk",
   "environment",
   "line_of_sight",
+  "containment",
   "survey",
   "flight_audit",
   "show",
@@ -2238,6 +2368,8 @@ export interface PackLayerProvenance {
   sha256?: string | null;
   /** the server that delivered the layer (for OSM layers, the Overpass mirror that answered) */
   source_url?: string | null;
+  /** zones layer: the date the national zone file gives itself */
+  published?: string | null;
 }
 
 export interface PackProvenance {
@@ -2392,11 +2524,11 @@ export interface BatchResult {
 
 // models/zones.py: rule sets, zone layer mappings, band evidence
 
-/** `zone_profile`: the DGCA 2021 bands, the conservative rules used before profiles, or the analysis' own `zone_rules`. */
-export type ZoneProfileKey = "dgca_2021" | "conservative_illustrative" | "custom";
+/** `zone_profile`: the DGCA 2021 bands, the conservative rules used before profiles, the EU open category, FAA Part 107, or the analysis' own `zone_rules`. */
+export type ZoneProfileKey = "dgca_2021" | "conservative_illustrative" | "eu_open" | "faa_part107" | "nz_part101" | "au_part101" | "uk_caa" | "br_decea" | "custom";
 export type ZoneBasis = "rule" | "verify_official_map";
 /** what an aerodrome band was measured from */
-export type DistanceFrom = "perimeter" | "runway_hull" | "reference_point";
+export type DistanceFrom = "perimeter" | "runway_hull" | "reference_point" | "runway_end";
 
 /** Which properties of a dataset's features give each zone's kind, ceiling and validity (null: found by name). */
 export interface ZoneLayerMapping {

@@ -3,6 +3,8 @@
 Every module exposes ``run(params, ctx) -> Result`` (eVTOL has two: siting and corridor).
 :data:`REGISTRY` maps each analysis kind to an :class:`AnalysisSpec` describing its parameter and
 result models, its runner and the data-pack layers it requires or can use (docs/SPEC.md §3).
+
+@relation(LLR-AIR-003, scope=file)
 """
 
 from __future__ import annotations
@@ -86,14 +88,14 @@ REGISTRY: dict[str, AnalysisSpec] = {
             description=(
                 "SORA 2.5 Step 2 / Step 8 evidence: flight geography, contingency volume and ground "
                 "risk buffer, the highest gridded population density in that footprint with its "
-                "Table 2 cell, the adjacent-area average density and outdoor assemblies within 1 km. "
-                "Not a GRC, ARC or SAIL."
+                "Table 2 cell, the adjacent-area average density, outdoor assemblies within 1 km and "
+                "landing candidates in the contingency volume. Not a GRC, ARC or SAIL."
             ),
             params_model=GroundRiskParams,
             result_model=GroundRiskResult,
             run=groundrisk.run,
             requires=("population",),
-            optional=("assemblies",),
+            optional=("assemblies", "dem", "landcover", "water"),
         ),
         AnalysisSpec(
             kind="evtol_siting",

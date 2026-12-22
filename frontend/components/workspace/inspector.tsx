@@ -2,12 +2,15 @@
 
 import * as React from "react";
 import { ChevronRight, FileX, HelpCircle, Monitor, MousePointerClick, Wrench } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { isApiError } from "@/lib/api";
 import { describeProjection, formatArea, formatLength, formatMethod, formatNumber, formatPercent } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import type { ModuleDefinition } from "@/lib/modules";
 import { useFeature } from "@/lib/queries";
 import { useUnits } from "@/lib/store";
 import type { AnalysisInfo, DatasetFeatureCollection, FeatureRecord, FileInfo, Measurement, MeasurementStatus } from "@/lib/types";
+import workspaceMessages from "@/messages/en/workspace.json";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -19,45 +22,30 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { InputHint } from "@/components/modules/shared";
 import { MeasurementStatusBadge } from "./status-badges";
 
-const STATUS_HELP: Record<Exclude<MeasurementStatus, "measured">, { what: string; fix: string }> = {
-  not_applicable: {
-    what: "Points have no area or length, so there is nothing to measure.",
-    fix: "Nothing to fix. Points are still used by modules (for example as eVTOL corridor end points).",
-  },
-  unsupported: {
-    what: "This geometry could not be measured in its current form.",
-    fix: "Export it again as Polygon or LineString geometry (not curves, TINs or 3D solids), then upload it again.",
-  },
-  skipped: {
-    what: "The feature was skipped, usually because its coordinate reference system (CRS) is unknown.",
-    fix: "Upload the file again and pick the CRS in the CRS override field, or include the .prj file with a shapefile.",
-  },
-  error: {
-    what: "Measuring this feature failed.",
-    fix: "Check the geometry in a GIS tool (self-intersections, empty rings), repair it and upload again.",
-  },
-};
+const STATUS_HELP: Record<Exclude<MeasurementStatus, "measured">, { what: string; fix: string }> =
+  workspaceMessages.inspector.statusHelp;
 
 function WhyPopover({ status, reason }: { status: Exclude<MeasurementStatus, "measured">; reason: string | null }) {
+  const t = useTranslations("workspace.inspector");
   const help = STATUS_HELP[status];
   return (
     <Popover>
       <PopoverTrigger asChild>
         <Button size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-xs text-accent-text">
           <HelpCircle aria-hidden className="size-3.5" />
-          Why?
+          {t("why")}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="space-y-2">
         <p className="font-medium">{help.what}</p>
         {reason ? (
           <p className="text-fg-muted">
-            <span className="font-medium text-fg">Reason: </span>
+            <span className="font-medium text-fg">{t("reason")} </span>
             {reason}
           </p>
         ) : null}
         <p className="text-fg-muted">
-          <span className="font-medium text-fg">How to fix: </span>
+          <span className="font-medium text-fg">{t("howToFix")} </span>
           {help.fix}
         </p>
       </PopoverContent>
@@ -80,81 +68,86 @@ function Row({ label, value, hint }: { label: string; value: React.ReactNode; hi
 }
 
 function MeasurementCard({ m, geometryType }: { m: Measurement; geometryType: string }) {
+  const t = useTranslations("workspace.inspector");
   const units = useUnits();
   const isArea = m.area_m2 !== null;
   const isLine = m.length_m !== null;
   const parts = Object.entries(m.parts ?? {}).filter(([, v]) => typeof v === "number" && v > 0);
   const projStrings: [string, string][] = [];
-  if (m.area_crs?.startsWith("+proj=")) projStrings.push([m.area_crs === m.length_crs ? "Area and length" : "Area", m.area_crs]);
-  if (m.length_crs?.startsWith("+proj=") && m.length_crs !== m.area_crs) projStrings.push(["Length", m.length_crs]);
+  if (m.area_crs?.startsWith("+proj=")) projStrings.push([m.area_crs === m.length_crs ? t("areaAndLength") : t("area"), m.area_crs]);
+  if (m.length_crs?.startsWith("+proj=") && m.length_crs !== m.area_crs) projStrings.push([t("length"), m.length_crs]);
   return (
     <section aria-labelledby="inspector-measurement" className="rounded border border-border bg-surface p-3">
       <div className="mb-1 flex items-center justify-between gap-2">
         <h3 id="inspector-measurement" className="text-sm font-medium">
-          Measurement
+          {t("measurement")}
         </h3>
         {m.repaired ? (
           <Badge variant="warn">
             <Wrench aria-hidden />
-            Repaired
+            {t("repaired")}
           </Badge>
         ) : null}
       </div>
       {m.repaired ? (
-        <p className="mb-1 text-xs text-fg-muted">The geometry was invalid and was repaired before measuring.</p>
+        <p className="mb-1 text-xs text-fg-muted">{t("repairedNote")}</p>
       ) : null}
       <dl className="divide-y divide-border text-sm">
-        {isArea ? <Row label="Area" value={formatArea(m.area_m2, units)} /> : null}
-        {m.perimeter_m !== null ? <Row label="Perimeter" value={formatLength(m.perimeter_m, units)} /> : null}
-        {isLine ? <Row label="Length (2D)" value={formatLength(m.length_m, units)} /> : null}
+        {isArea ? <Row label={t("area")} value={formatArea(m.area_m2, units)} /> : null}
+        {m.perimeter_m !== null ? <Row label={t("perimeter")} value={formatLength(m.perimeter_m, units)} /> : null}
+        {isLine ? <Row label={t("length2d")} value={formatLength(m.length_m, units)} /> : null}
         {m.has_z || m.length_3d_m !== null ? (
-          <Row label="Length (3D)" value={formatLength(m.length_3d_m, units)} hint="Includes height changes" />
+          <Row label={t("length3d")} value={formatLength(m.length_3d_m, units)} hint={t("heightChanges")} />
         ) : null}
         {!isArea && !isLine && m.perimeter_m === null ? (
-          <Row label="Geometry" value={geometryType} />
+          <Row label={t("geometry")} value={geometryType} />
         ) : null}
-        <Row label="Method" value={<span className="font-sans">{formatMethod(m.method)}</span>} />
+        <Row label={t("method")} value={<span className="font-sans">{formatMethod(m.method)}</span>} />
         {m.area_crs && m.length_crs && m.area_crs !== m.length_crs ? (
           <>
-            <Row label="Area measured in" value={<span className="font-sans">{describeProjection(m.area_crs)}</span>} />
-            <Row label="Length measured in" value={<span className="font-sans">{describeProjection(m.length_crs)}</span>} />
+            <Row label={t("areaMeasuredIn")} value={<span className="font-sans">{describeProjection(m.area_crs)}</span>} />
+            <Row label={t("lengthMeasuredIn")} value={<span className="font-sans">{describeProjection(m.length_crs)}</span>} />
           </>
         ) : (
-          <Row label="Measured in" value={<span className="font-sans">{describeProjection(m.area_crs ?? m.length_crs)}</span>} />
+          <Row label={t("measuredIn")} value={<span className="font-sans">{describeProjection(m.area_crs ?? m.length_crs)}</span>} />
         )}
         {m.utm_zone || m.utm_epsg ? (
-          <Row label="UTM zone" value={`${m.utm_zone ?? "—"}${m.utm_epsg ? ` (EPSG:${m.utm_epsg})` : ""}`} />
+          <Row label={t("utmZone")} value={`${m.utm_zone ?? "—"}${m.utm_epsg ? ` (EPSG:${m.utm_epsg})` : ""}`} />
         ) : null}
-        {m.geodesic_area_m2 !== null ? <Row label="Geodesic area" value={formatArea(m.geodesic_area_m2, units)} hint="On the WGS84 ellipsoid" /> : null}
+        {m.geodesic_area_m2 !== null ? (
+          <Row label={t("geodesicArea")} value={formatArea(m.geodesic_area_m2, units)} hint={t("onEllipsoid")} />
+        ) : null}
         {m.geodesic_perimeter_m !== null ? (
-          <Row label="Geodesic perimeter" value={formatLength(m.geodesic_perimeter_m, units)} />
+          <Row label={t("geodesicPerimeter")} value={formatLength(m.geodesic_perimeter_m, units)} />
         ) : null}
-        {m.geodesic_length_m !== null ? <Row label="Geodesic length" value={formatLength(m.geodesic_length_m, units)} hint="On the WGS84 ellipsoid" /> : null}
+        {m.geodesic_length_m !== null ? (
+          <Row label={t("geodesicLength")} value={formatLength(m.geodesic_length_m, units)} hint={t("onEllipsoid")} />
+        ) : null}
         {m.deviation_pct !== null ? (
           <Row
-            label="Geodesic deviation"
+            label={t("geodesicDeviation")}
             value={formatPercent(m.deviation_pct, { maximumFractionDigits: 4, signed: true })}
-            hint="Projected value vs. geodesic value"
+            hint={t("deviationHint")}
           />
         ) : null}
-        {m.grid_area_m2 !== null ? <Row label="Grid area" value={formatArea(m.grid_area_m2, units)} hint="In the file&apos;s own CRS" /> : null}
+        {m.grid_area_m2 !== null ? <Row label={t("gridArea")} value={formatArea(m.grid_area_m2, units)} hint={t("ownCrs")} /> : null}
         {m.grid_length_m !== null ? (
           // For areas without lines the API reports the polygon perimeter here.
           <Row
-            label={m.length_m === null && m.perimeter_m !== null ? "Grid perimeter" : "Grid length"}
+            label={m.length_m === null && m.perimeter_m !== null ? t("gridPerimeter") : t("gridLength")}
             value={formatLength(m.grid_length_m, units)}
-            hint="In the file&apos;s own CRS"
+            hint={t("ownCrs")}
           />
         ) : null}
         {parts.length > 0 ? (
-          <Row label="Parts" value={parts.map(([k, v]) => `${formatNumber(v)} ${k.replace(/_/g, " ")}`).join(", ")} />
+          <Row label={t("parts")} value={parts.map(([k, v]) => `${formatNumber(v)} ${k.replace(/_/g, " ")}`).join(", ")} />
         ) : null}
       </dl>
       {projStrings.length > 0 ? (
         <details className="group mt-2 text-xs">
           <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1 text-fg-muted hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden className="size-3.5 transition-transform duration-200 group-open:rotate-90 motion-reduce:transition-none" />
-            PROJ definitions
+            {t("proj")}
           </summary>
           <ul className="mt-1 space-y-1">
             {projStrings.map(([label, text]) => (
@@ -174,7 +167,7 @@ function MeasurementCard({ m, geometryType }: { m: Measurement; geometryType: st
 function formatPropertyValue(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "number") return formatNumber(value, { maximumFractionDigits: 6 });
-  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "boolean") return value ? tr("workspace.inspector.yes") : tr("workspace.inspector.no");
   if (typeof value === "string") return value;
   try {
     const s = JSON.stringify(value);
@@ -185,15 +178,16 @@ function formatPropertyValue(value: unknown): string {
 }
 
 function PropertiesTable({ properties }: { properties: Record<string, unknown> }) {
+  const t = useTranslations("workspace.inspector");
   const entries = Object.entries(properties).filter(([k]) => !k.startsWith("_"));
-  if (entries.length === 0) return <p className="text-sm text-fg-muted">This feature has no attributes.</p>;
+  if (entries.length === 0) return <p className="text-sm text-fg-muted">{t("noAttributes")}</p>;
   return (
     <Table className="text-xs">
-      <TableCaption className="sr-only">Feature attributes</TableCaption>
+      <TableCaption className="sr-only">{t("attributesCaption")}</TableCaption>
       <TableHeader>
         <TableRow>
-          <TableHead scope="col">Attribute</TableHead>
-          <TableHead scope="col">Value</TableHead>
+          <TableHead scope="col">{t("attribute")}</TableHead>
+          <TableHead scope="col">{t("value")}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -211,6 +205,7 @@ function PropertiesTable({ properties }: { properties: Record<string, unknown> }
 }
 
 function FeatureDetails({ datasetId, index }: { datasetId: string; index: number }) {
+  const t = useTranslations("workspace.inspector");
   const q = useFeature(datasetId, index);
   if (q.isError) {
     // A feature number that is not in the dataset (e.g. an edited link) is final: no ids, no Retry.
@@ -219,9 +214,9 @@ function FeatureDetails({ datasetId, index }: { datasetId: string; index: number
         <ErrorState
           compact
           error={q.error}
-          title="Feature not found"
-          message={`This dataset has no feature ${index}.`}
-          fix="Pick a feature on the map or in the feature table."
+          title={t("notFound")}
+          message={t("notFoundMessage", { index })}
+          fix={t("notFoundFix")}
         />
       );
     }
@@ -230,7 +225,7 @@ function FeatureDetails({ datasetId, index }: { datasetId: string; index: number
   if (q.isLoading || !q.data) {
     return (
       <div className="space-y-3" aria-busy="true">
-        <span className="sr-only">Loading feature {index}</span>
+        <span className="sr-only">{t("loading", { index })}</span>
         <Skeleton className="h-6 w-3/4" />
         <SkeletonText lines={2} />
         <Skeleton className="h-40 w-full" />
@@ -239,7 +234,7 @@ function FeatureDetails({ datasetId, index }: { datasetId: string; index: number
   }
   const f: FeatureRecord = q.data;
   const m = f.measurement;
-  const name = f.name?.trim() || `Feature ${f.index}`;
+  const name = f.name?.trim() || t("featureN", { index: f.index });
   return (
     <article aria-labelledby="inspector-feature-name" className="space-y-3">
       <header className="space-y-1">
@@ -251,26 +246,26 @@ function FeatureDetails({ datasetId, index }: { datasetId: string; index: number
           {m.status !== "measured" ? <WhyPopover status={m.status} reason={m.reason} /> : null}
         </div>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 pt-1 text-xs">
-          <dt className="text-fg-muted">Type</dt>
+          <dt className="text-fg-muted">{t("type")}</dt>
           <dd>{f.geometry_type}</dd>
-          <dt className="text-fg-muted">Layer</dt>
+          <dt className="text-fg-muted">{t("layer")}</dt>
           <dd className="truncate">{f.layer}</dd>
-          <dt className="text-fg-muted">Source CRS</dt>
-          <dd className="num">{f.crs ?? "unknown"}</dd>
-          <dt className="text-fg-muted">Index</dt>
+          <dt className="text-fg-muted">{t("sourceCrs")}</dt>
+          <dd className="num">{f.crs ?? t("unknown")}</dd>
+          <dt className="text-fg-muted">{t("index")}</dt>
           <dd className="num">
             {f.index}
-            {f.fid ? ` (fid ${f.fid})` : ""}
+            {f.fid ? ` ${t("fid", { fid: f.fid })}` : ""}
           </dd>
           {f.altitude_mode ? (
             <>
-              <dt className="text-fg-muted">Altitude mode</dt>
+              <dt className="text-fg-muted">{t("altitudeMode")}</dt>
               <dd>{f.altitude_mode}</dd>
             </>
           ) : null}
           {f.times && f.times.length > 0 ? (
             <>
-              <dt className="text-fg-muted">Timestamps</dt>
+              <dt className="text-fg-muted">{t("timestamps")}</dt>
               <dd className="num">{formatNumber(f.times.length)}</dd>
             </>
           ) : null}
@@ -279,7 +274,7 @@ function FeatureDetails({ datasetId, index }: { datasetId: string; index: number
       <MeasurementCard m={m} geometryType={f.geometry_type} />
       <section aria-labelledby="inspector-attributes">
         <h3 id="inspector-attributes" className="mb-1 text-sm font-medium">
-          Attributes
+          {t("attributes")}
         </h3>
         <PropertiesTable properties={f.properties} />
       </section>
@@ -320,6 +315,7 @@ export function Inspector({
   readOnly = false,
   datasetUnavailable = false,
 }: InspectorProps) {
+  const t = useTranslations("workspace.inspector");
   const Panel = module.Panel;
   const panelProps = { datasetId, file, features, selectedFeatures, analysis, onAnalysisStarted };
 
@@ -329,8 +325,8 @@ export function Inspector({
       <EmptyState
         compact
         icon={<FileX />}
-        title="No dataset"
-        description="The dataset in this link is unavailable, so there is nothing to inspect. Open another dataset from your list."
+        title={t("noDataset")}
+        description={t("noDatasetBody")}
       />
     );
   }
@@ -341,8 +337,8 @@ export function Inspector({
         <EmptyState
           compact
           icon={<Monitor />}
-          title="Open on a larger screen"
-          description={`${module.label} forms need a screen at least 768 px wide and 500 px tall. Results and the map still work here.`}
+          title={t("largerScreen")}
+          description={t("largerScreenBody", { module: module.label })}
         />
       );
     }
@@ -353,7 +349,7 @@ export function Inspector({
   const nameOf = (index: number) => {
     const f = features?.features.find((x) => x.properties._index === index);
     const n = f?.properties._name;
-    return typeof n === "string" && n.trim() ? n.trim() : `Feature ${index}`;
+    return typeof n === "string" && n.trim() ? n.trim() : t("featureN", { index });
   };
 
   return (
@@ -361,10 +357,8 @@ export function Inspector({
       {datasetId && current !== null ? (
         <>
           {selectedFeatures.length > 1 ? (
-            <nav aria-label="Selected features" className="space-y-1">
-              <p className="text-xs text-fg-muted">
-                {formatNumber(selectedFeatures.length)} selected. Showing details for one:
-              </p>
+            <nav aria-label={t("selectedFeatures")} className="space-y-1">
+              <p className="text-xs text-fg-muted">{t("selectedCount", { count: formatNumber(selectedFeatures.length) })}</p>
               <ul className="flex flex-wrap gap-1">
                 {selectedFeatures.slice(0, 12).map((idx) => (
                   <li key={idx}>
@@ -380,7 +374,7 @@ export function Inspector({
                   </li>
                 ))}
                 {selectedFeatures.length > 12 ? (
-                  <li className="self-center text-xs text-fg-muted">+{selectedFeatures.length - 12} more</li>
+                  <li className="self-center text-xs text-fg-muted">{t("more", { count: selectedFeatures.length - 12 })}</li>
                 ) : null}
               </ul>
             </nav>
@@ -391,8 +385,7 @@ export function Inspector({
       ) : file?.status === "COMPLETED" ? (
         // Only once the dataset is ready: a missing, failed or processing one has nothing to select.
         <InputHint icon={<MousePointerClick />}>
-          Select a feature on the map or in the table to see its measurements. With the map focused, press N to move
-          between features and Enter to select.
+          {t("selectHint")}
         </InputHint>
       ) : null}
       <Panel {...panelProps} />

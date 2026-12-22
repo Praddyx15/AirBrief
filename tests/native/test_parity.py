@@ -49,6 +49,7 @@ def test_backend_is_cpp() -> None:
     assert _native._cpp is not None
 
 
+# covers: LLR-NAT-008
 @pytest.mark.parametrize("seed", SEEDS)
 @pytest.mark.parametrize("drones", [0, 1, 2, 5, 50, 400])
 def test_min_separation_parity_random(seed: int, drones: int) -> None:
@@ -59,6 +60,7 @@ def test_min_separation_parity_random(seed: int, drones: int) -> None:
     )
 
 
+# covers: LLR-NAT-008
 @pytest.mark.parametrize("seed", SEEDS)
 def test_min_separation_parity_ties_and_duplicates(seed: int) -> None:
     # Integer grid with duplicated points: exact ties (including zero distance) everywhere.
@@ -70,6 +72,7 @@ def test_min_separation_parity_ties_and_duplicates(seed: int) -> None:
     )
 
 
+# covers: LLR-NAT-008
 @pytest.mark.parametrize("seed", SEEDS)
 @pytest.mark.parametrize("threshold", [0.5, 1.5, 7.0])
 def test_pairs_within_parity_random(seed: int, threshold: float) -> None:
@@ -80,6 +83,7 @@ def test_pairs_within_parity_random(seed: int, threshold: float) -> None:
     )
 
 
+# covers: LLR-NAT-008
 @pytest.mark.parametrize("seed", SEEDS)
 def test_pairs_within_parity_on_grid_boundaries(seed: int) -> None:
     # Points on exact multiples of the threshold stress the spatial-hash cell boundaries.
@@ -93,6 +97,7 @@ def test_pairs_within_parity_on_grid_boundaries(seed: int) -> None:
     )
 
 
+# covers: LLR-NAT-008
 def test_pairs_within_parity_with_inactive_nan() -> None:
     rng = np.random.default_rng(5)
     pos, act = _random_tracks(rng, frames=5, drones=30, extent=5.0, p_active=0.6)
@@ -103,6 +108,7 @@ def test_pairs_within_parity_with_inactive_nan() -> None:
     )
 
 
+# covers: LLR-NAT-008
 @pytest.mark.parametrize("seed", SEEDS)
 def test_points_in_polygon_parity(seed: int) -> None:
     rng = np.random.default_rng(seed + 300)
@@ -123,6 +129,7 @@ def test_points_in_polygon_parity(seed: int) -> None:
     np.testing.assert_array_equal(closed, expected)
 
 
+# covers: LLR-NAT-008
 def test_cpp_raises_value_error_directly() -> None:
     cpp = _native._cpp
     assert cpp is not None

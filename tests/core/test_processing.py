@@ -1,4 +1,7 @@
-"""End-to-end tests for process_file: stage → read → repair → reproject → measure."""
+"""End-to-end tests for process_file: stage → read → repair → reproject → measure.
+
+covers: LLR-IO-014, LLR-IO-016
+"""
 
 from __future__ import annotations
 

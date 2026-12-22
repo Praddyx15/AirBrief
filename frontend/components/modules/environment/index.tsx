@@ -11,6 +11,7 @@
 import * as React from "react";
 import type { PickingInfo } from "@deck.gl/core";
 import { Sun } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { RGBA } from "@/lib/colors";
 import {
   formatBearing,
@@ -26,6 +27,7 @@ import {
   speedParts,
 } from "@/lib/format";
 import { DAYLIGHT_PROFILE_LABEL, DAYLIGHT_SEGMENT_LABEL, DAYLIGHT_STATUS_LABEL, EMI_KIND_LABEL } from "@/lib/labels";
+import { tr } from "@/lib/messages";
 import {
   MODULE_META,
   type LegendItem,
@@ -36,6 +38,7 @@ import {
   type ModulePanelProps,
   type ModuleResultsProps,
 } from "@/lib/modules";
+import { useMeta } from "@/lib/queries";
 import { useUi, useUnits } from "@/lib/store";
 import {
   analysisResult,
@@ -62,6 +65,7 @@ import { useAnalysisRunner } from "@/components/workspace/analysis-runner";
 import { PlanStartHint } from "@/components/workspace/plan-start";
 import {
   Advanced,
+  DemCaveat,
   Disclaimer,
   FormErrorSummary,
   InputHint,
@@ -98,12 +102,6 @@ import {
 
 const PROFILES: readonly DaylightProfile[] = ["india_daylight", "faa_107", "custom"];
 
-const PROFILE_HINT: Readonly<Record<DaylightProfile, string>> = {
-  india_daylight: "Sunrise to sunset only, as Indian agricultural-spraying SOPs ask: civil twilight and night count as outside. Verify the rule that applies to you.",
-  faa_107: "14 CFR 107.29: in civil twilight the aircraft needs anti-collision lighting visible for 3 statute miles; night is flagged.",
-  custom: "Time with the sun below the elevation you choose counts as outside the profile.",
-};
-
 // same defaults as airbrief_core EnvironmentParams
 const DEFAULTS = {
   windowOn: true,
@@ -124,18 +122,15 @@ const HEIGHT_PRESETS: readonly number[] = [30, 60, 120];
 const EMI_RADIUS_PRESETS: readonly number[] = [100, 300, 1000];
 
 /**
- * Power-law shear exponents for near-neutral conditions (airbrief_core SHEAR_PRESETS): open water
- * 0.11 (Hsu, Meindl & Gilhousen 1994), open land 1/7 (Peterson & Hennessey 1978), suburbs 0.25 and
- * city 0.40 (Masters 2004, after Davenport 1960).
+ * Shear exponents and rated wind limits come from /api/meta/ (airbrief_core SHEAR_PRESETS and
+ * WIND_LIMIT_PRESETS, with sources). These copies cover the first render and an older API.
  */
-const SHEAR_PRESETS = [
-  { key: "open_water", label: "Open water", exponent: 0.11 },
-  { key: "open_land", label: "Open land", exponent: 1 / 7 },
-  { key: "suburbs", label: "Suburbs", exponent: 0.25 },
-  { key: "city", label: "City", exponent: 0.4 },
-] as const;
-
-/** Illustrative rated wind limits (airbrief_core WIND_LIMIT_PRESETS): sub-250 g, mapping quadcopter, fixed-wing. */
+const SHEAR_PRESETS: readonly { key: string; label: string; exponent: number }[] = [
+  { key: "open_water", label: tr("environment.shearPreset.open_water"), exponent: 0.11 },
+  { key: "open_land", label: tr("environment.shearPreset.open_land"), exponent: 1 / 7 },
+  { key: "suburbs", label: tr("environment.shearPreset.suburbs"), exponent: 0.25 },
+  { key: "city", label: tr("environment.shearPreset.city"), exponent: 0.4 },
+];
 const WIND_LIMIT_PRESETS: readonly number[] = [10.7, 12, 15];
 
 const LINE_KINDS: ReadonlySet<EmiKind> = new Set(["power_line", "minor_line", "cable"]);
@@ -148,8 +143,15 @@ function sameNumber(a: number | null, b: number): boolean {
 }
 
 function EnvironmentPanel({ file, features, selectedFeatures, analysis }: ModulePanelProps) {
+  const t = useTranslations("environment");
   const runner = useAnalysisRunner();
   const form = useFormErrors();
+  const meta = useMeta().data;
+  const shearPresets = meta?.shear_presets ? Object.values(meta.shear_presets) : SHEAR_PRESETS;
+  // two of the aircraft share 12 m/s, and the radios need distinct values
+  const limitPresets = meta?.wind_limit_presets
+    ? [...new Set(Object.values(meta.wind_limit_presets).map((p) => p.wind_limit_ms))].sort((a, b) => a - b)
+    : WIND_LIMIT_PRESETS;
   const [initial] = React.useState(() => defaultPlan());
   const [date, setDate] = React.useState<string>(initial.date);
   const [windowOn, setWindowOn] = React.useState<boolean>(DEFAULTS.windowOn);
@@ -210,14 +212,14 @@ function EnvironmentPanel({ file, features, selectedFeatures, analysis }: Module
   const zoneName = React.useMemo(() => browserZoneName(), []);
   const choices = offsetChoices(zone === BROWSER_ZONE ? null : Number(zone));
   const year = isIsoDate(date) ? Number(date.slice(0, 4)) : null;
-  const shearPreset = SHEAR_PRESETS.find((s) => sameNumber(shear, s.exponent))?.key ?? "";
+  const shearPreset = shearPresets.find((s) => sameNumber(shear, s.exponent))?.key ?? "";
 
   const ready = file?.status === "COMPLETED";
   const batchCount = batchFeatureCount(features, selectedFeatures);
   const disabledReason = !file
-    ? "Draw, pin or open a dataset first: the evidence is computed for its features."
+    ? t("panel.noFile")
     : !ready
-      ? "Wait for the dataset to finish processing."
+      ? t("panel.waitProcessing")
       : batchDisabledReason("environment", batch, batchCount);
 
   const onRun = form.guard(() => {
@@ -250,71 +252,67 @@ function EnvironmentPanel({ file, features, selectedFeatures, analysis }: Module
   });
 
   return (
-    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label="Environment evidence">
+    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label={t("panel.formLabel")}>
       {!file ? (
-        <PlanStartHint purpose="Sun, magnetic field and wind are given at the pin or the shape's centre, power lines and masts around it." />
+        <PlanStartHint purpose={t("panel.startPurpose")} />
       ) : (
         <InputHint>
-          {selectedFeatures.length > 0
-            ? `Evidence for the ${selectedFeatures.length} selected feature${selectedFeatures.length === 1 ? "" : "s"}: sun, magnetic field and wind at their centre, power lines and masts around the whole geometry.`
-            : "Evidence for every feature of the dataset: sun, magnetic field and wind at their centre, power lines and masts around the whole geometry. Select features to analyse only those."}
+          {selectedFeatures.length > 0 ? t("panel.selectedHint", { count: selectedFeatures.length }) : t("panel.allHint")}
         </InputHint>
       )}
       <FormErrorSummary form={form} />
 
-      <ModuleSection title="When">
+      <ModuleSection title={t("panel.when")}>
         <React.Fragment key={fieldsKey}>
           <DateTimeField
-            label="Date (local)"
+            label={t("panel.date")}
             type="date"
             value={date}
             onChange={setDate}
-            validate={(v) => (!v ? "Enter a date." : isIsoDate(v) ? null : "Enter a real date.")}
-            hint={
-              year !== null && (year < 2025 || year > 2029)
-                ? "WMM2025 covers 2025 to 2029: the magnetic field for this year is extrapolated."
-                : undefined
-            }
+            validate={(v) => (!v ? t("panel.enterDate") : isIsoDate(v) ? null : t("panel.enterRealDate"))}
+            hint={year !== null && (year < 2025 || year > 2029) ? t("panel.wmmExtrapolated") : undefined}
             form={form}
           />
           <SwitchField
-            label="Planned window"
+            label={t("panel.plannedWindow")}
             checked={windowOn}
             onChange={setWindowOn}
-            hint="Check a planned flight window against the daylight profile."
+            hint={t("panel.plannedWindowHint")}
           />
           {windowOn ? (
             <div className="grid grid-cols-2 gap-3">
               <DateTimeField
-                label="Start (local)"
+                label={t("panel.start")}
                 type="time"
                 value={start}
                 onChange={setStart}
-                validate={(v) => (isHhmm(v) ? null : "Enter a time as HH:MM.")}
+                validate={(v) => (isHhmm(v) ? null : t("panel.enterTime"))}
                 form={form}
               />
               <DateTimeField
-                label="End (local)"
+                label={t("panel.end")}
                 type="time"
                 value={end}
                 onChange={setEnd}
-                validate={(v) => (!isHhmm(v) ? "Enter a time as HH:MM." : v === start ? "The end must differ from the start." : null)}
-                hint={isHhmm(start) && isHhmm(end) && end < start ? "Ends on the next day." : undefined}
+                validate={(v) => (!isHhmm(v) ? t("panel.enterTime") : v === start ? t("panel.endDiffers") : null)}
+                hint={isHhmm(start) && isHhmm(end) && end < start ? t("panel.endsNextDay") : undefined}
                 form={form}
               />
             </div>
           ) : null}
         </React.Fragment>
         <p className="text-xs text-fg-muted">
-          Times are local, {offsetLabel(offset)}
-          {zone === BROWSER_ZONE ? ` (your browser's zone${zoneName ? `, ${zoneName}` : ""})` : " (chosen under Advanced)"}. Everything is
-          computed in UTC.
+          {zone !== BROWSER_ZONE
+            ? t("panel.timesChosen", { offset: offsetLabel(offset) })
+            : zoneName
+              ? t("panel.timesBrowserNamed", { offset: offsetLabel(offset), name: zoneName })
+              : t("panel.timesBrowser", { offset: offsetLabel(offset) })}
         </p>
       </ModuleSection>
 
-      <ModuleSection title="Daylight profile">
+      <ModuleSection title={t("panel.daylightProfile")}>
         <div className="space-y-1.5">
-          <Label htmlFor="environment-profile">Daylight profile</Label>
+          <Label htmlFor="environment-profile">{t("panel.daylightProfile")}</Label>
           <Select value={profile} onValueChange={(v) => setProfile(PROFILES.includes(v as DaylightProfile) ? (v as DaylightProfile) : DEFAULTS.profile)}>
             <SelectTrigger id="environment-profile" aria-describedby="environment-profile-hint">
               <SelectValue />
@@ -328,124 +326,123 @@ function EnvironmentPanel({ file, features, selectedFeatures, analysis }: Module
             </SelectContent>
           </Select>
           <p id="environment-profile-hint" className="text-xs text-fg-muted">
-            {PROFILE_HINT[profile]}
+            {t(`panel.profileHint.${profile}`)}
           </p>
         </div>
         {profile === "custom" ? (
           <NumField
             key={fieldsKey}
-            label="Minimum sun elevation"
+            label={t("panel.minSun")}
             unit="°"
             value={minSun}
             onChange={setMinSun}
             min={-18}
             max={60}
             step={1}
-            hint="Apparent elevation of the sun's centre; 0° is the horizon, −6° the end of civil twilight."
+            hint={t("panel.minSunHint")}
             form={form}
           />
         ) : null}
       </ModuleSection>
 
-      <ModuleSection title="Planned height">
+      <ModuleSection title={t("panel.plannedHeight")}>
         <NumField
           key={fieldsKey}
-          label="Height above ground"
+          label={t("panel.height")}
           unit="m"
           value={height}
           onChange={setHeight}
           min={1}
           max={1500}
-          hint="For the wind estimate and the magnetic field (terrain + this height)."
-          presets={{ metric: HEIGHT_PRESETS, label: "Height presets" }}
+          hint={t("panel.heightHint")}
+          presets={{ metric: HEIGHT_PRESETS, label: t("panel.heightPresets") }}
           form={form}
         />
       </ModuleSection>
 
-      <ModuleSection title="Wind">
-        <SwitchField
-          label="Wind at height"
-          checked={windOn}
-          onChange={setWindOn}
-          hint="Estimate the wind at the planned height from a surface reading (power law, not a forecast)."
-        />
+      <ModuleSection title={t("panel.wind")}>
+        <SwitchField label={t("panel.windAtHeight")} checked={windOn} onChange={setWindOn} hint={t("panel.windAtHeightHint")} />
         {windOn ? (
           <div key={fieldsKey} className="space-y-3 rounded border border-border p-3">
-            <NumField label="Surface wind" unit="m/s" value={wind} onChange={setWind} min={0} max={75} hint="Mean wind at the reference height, e.g. from a local reading or forecast." form={form} />
+            <NumField label={t("panel.surfaceWind")} unit="m/s" value={wind} onChange={setWind} min={0} max={75} hint={t("panel.surfaceWindHint")} form={form} />
             <NumField
-              label="Gust"
+              label={t("panel.gust")}
               unit="m/s"
               value={gust}
               onChange={setGust}
               min={0}
               max={100}
               optional
-              validate={(v) => (v !== null && wind !== null && v < wind ? "Must be at least the surface wind." : null)}
+              validate={(v) => (v !== null && wind !== null && v < wind ? t("panel.gustTooLow") : null)}
               form={form}
             />
-            <NumField label="Reference height" unit="m" value={referenceHeight} onChange={setReferenceHeight} min={1} max={500} hint="Height of the surface reading (10 m for standard weather stations)." form={form} />
+            <NumField
+              label={t("panel.referenceHeight")}
+              unit="m"
+              value={referenceHeight}
+              onChange={setReferenceHeight}
+              min={1}
+              max={500}
+              hint={t("panel.referenceHeightHint")}
+              form={form}
+            />
             <div className="space-y-1.5">
               <ToggleGroup
                 type="single"
-                aria-label="Terrain presets"
+                aria-label={t("panel.terrainPresets")}
                 value={shearPreset}
                 onValueChange={(v) => {
-                  const picked = SHEAR_PRESETS.find((s) => s.key === v);
+                  const picked = shearPresets.find((s) => s.key === v);
                   if (picked) setShear(picked.exponent);
                 }}
                 className="flex-wrap"
               >
-                {SHEAR_PRESETS.map((s) => (
+                {shearPresets.map((s) => (
                   <ToggleGroupItem key={s.key} value={s.key}>
                     {s.label}
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
               <NumField
-                label="Shear exponent α"
+                label={t("panel.shear")}
                 value={shear}
                 onChange={setShear}
                 min={0}
                 max={0.6}
                 step={0.01}
                 decimals={3}
-                hint="v(z) = v_ref·(z/z_ref)^α. Open water 0.11 (Hsu et al. 1994), open land 1/7 (Peterson & Hennessey 1978), suburbs 0.25, city 0.40 (Masters 2004). Stable nights can shear more."
+                hint={t("panel.shearHint")}
                 form={form}
               />
             </div>
             <NumField
-              label="Rated wind limit"
+              label={t("panel.windLimit")}
               unit="m/s"
               value={limit}
               onChange={setLimit}
               min={0.1}
               max={100}
               optional
-              presets={{ metric: WIND_LIMIT_PRESETS, label: "Rated wind limit presets" }}
-              hint="Illustrative presets: 10.7 m/s sub-250 g, 12 m/s mapping quadcopter, 15 m/s fixed-wing mapper. Use your aircraft manual's value."
+              presets={{ metric: limitPresets, label: t("panel.windLimitPresets") }}
+              hint={t("panel.windLimitHint")}
               form={form}
             />
           </div>
         ) : null}
       </ModuleSection>
 
-      <ModuleSection title="Interference">
-        <SwitchField
-          label="Power lines and masts"
-          checked={emiOn}
-          onChange={setEmiOn}
-          hint="Power lines, substations and communication masts near the geometry: proximity evidence, not an interference prediction."
-        />
+      <ModuleSection title={t("panel.interference")}>
+        <SwitchField label={t("panel.emi")} checked={emiOn} onChange={setEmiOn} hint={t("panel.emiHint")} />
         {emiOn ? (
           <NumField
             key={fieldsKey}
-            label="Search distance"
+            label={t("panel.searchDistance")}
             unit="m"
             value={emiRadius}
             onChange={setEmiRadius}
             min={10}
             max={5000}
-            presets={{ metric: EMI_RADIUS_PRESETS, label: "Search distance presets" }}
+            presets={{ metric: EMI_RADIUS_PRESETS, label: t("panel.searchDistancePresets") }}
             form={form}
           />
         ) : null}
@@ -465,15 +462,16 @@ function EnvironmentPanel({ file, features, selectedFeatures, analysis }: Module
 
       <Advanced form={form}>
         <div className="space-y-1.5">
-          <Label htmlFor="environment-zone">Time zone of the times</Label>
+          <Label htmlFor="environment-zone">{t("panel.zone")}</Label>
           <Select value={zone} onValueChange={setZone}>
             <SelectTrigger id="environment-zone" aria-describedby="environment-zone-hint">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={BROWSER_ZONE}>
-                Browser zone ({offsetLabel(browserOffset)}
-                {zoneName ? `, ${zoneName}` : ""})
+                {zoneName
+                  ? t("panel.browserZoneNamed", { offset: offsetLabel(browserOffset), name: zoneName })
+                  : t("panel.browserZone", { offset: offsetLabel(browserOffset) })}
               </SelectItem>
               {choices.map((m) => (
                 <SelectItem key={m} value={String(m)}>
@@ -483,46 +481,52 @@ function EnvironmentPanel({ file, features, selectedFeatures, analysis }: Module
             </SelectContent>
           </Select>
           <p id="environment-zone-hint" className="text-xs text-fg-muted">
-            Pick the operation&apos;s offset when you plan from another zone. It only labels the times.
+            {t("panel.zoneHint")}
           </p>
         </div>
         <React.Fragment key={fieldsKey}>
           <NumField
-            label="Sun window from"
+            label={t("panel.sunWindowFrom")}
             unit="°"
             value={sunMin}
             onChange={setSunMin}
             min={0}
             max={89}
             step={1}
-            hint="Photogrammetry sun window: when the sun is between these elevations."
+            hint={t("panel.sunWindowFromHint")}
             form={form}
           />
           <NumField
-            label="Sun window to"
+            label={t("panel.sunWindowTo")}
             unit="°"
             value={sunMax}
             onChange={setSunMax}
             min={1}
             max={90}
             step={1}
-            validate={(v) => (v !== null && sunMin !== null && v <= sunMin ? "Must be above the lower elevation." : null)}
+            validate={(v) => (v !== null && sunMin !== null && v <= sunMin ? t("panel.sunWindowToTooLow") : null)}
             form={form}
           />
         </React.Fragment>
       </Advanced>
 
       {runner.error ? (
-        <ErrorState compact error={runner.error} title="Environment check could not start" onRetry={disabledReason ? undefined : onRun} retrying={runner.isPending} />
+        <ErrorState
+          compact
+          error={runner.error}
+          title={t("panel.couldNotStart")}
+          onRetry={disabledReason ? undefined : onRun}
+          retrying={runner.isPending}
+        />
       ) : null}
-      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label="Check environment" />
+      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label={t("panel.run")} />
       <ResetFormButton onReset={() => setFields({})} />
     </form>
   );
 }
 
 function eventText(event: SunEvent | null): string {
-  return event ? localWithDay(event.local, event.day_offset) : "None";
+  return event ? localWithDay(event.local, event.day_offset) : tr("environment.results.none");
 }
 
 function degreesText(value: number, decimals = 1): string {
@@ -536,7 +540,7 @@ function emiFeatureName(item: EmiItem): string {
 
 function emiDistanceText(item: EmiItem, units: ReturnType<typeof useUnits>): string {
   if (!item.inside) return formatLength(item.distance_m, units);
-  return LINE_KINDS.has(item.kind) ? "Crosses" : "Inside";
+  return LINE_KINDS.has(item.kind) ? tr("environment.results.crosses") : tr("environment.results.inside");
 }
 
 const STATUS_TONE: Readonly<Record<DaylightSegmentStatus, "neutral" | "info" | "warn">> = {
@@ -547,6 +551,7 @@ const STATUS_TONE: Readonly<Record<DaylightSegmentStatus, "neutral" | "info" | "
 
 /** Mean wind and gust against the rated limit, as bars on one scale (with a text equivalent). */
 function WindMargin({ wind, units }: { wind: WindAtHeight; units: ReturnType<typeof useUnits> }) {
+  const t = useTranslations("environment");
   const top = Math.max(wind.wind_limit_ms ?? 0, wind.gust_at_height_ms ?? 0, wind.wind_at_height_ms, 0.1) * 1.15;
   const pct = (v: number) => `${Math.min(100, (v / top) * 100)}%`;
   const statement = localizeUnits(wind.statement, units);
@@ -567,10 +572,10 @@ function WindMargin({ wind, units }: { wind: WindAtHeight; units: ReturnType<typ
           <div className="absolute inset-y-0 border-l-2 border-fg" style={{ left: pct(wind.wind_limit_ms) }} />
         ) : null}
       </div>
-      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-muted" aria-label="Wind bar legend">
+      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-muted" aria-label={t("results.windLegend")}>
         <li className="flex items-center gap-1.5">
           <span aria-hidden className="inline-block h-3 w-5 rounded-sm bg-accent/70" />
-          Mean {formatSpeed(wind.wind_at_height_ms, units)}
+          {t("results.mean", { speed: formatSpeed(wind.wind_at_height_ms, units) })}
         </li>
         {wind.gust_at_height_ms !== null ? (
           <li className="flex items-center gap-1.5">
@@ -579,37 +584,51 @@ function WindMargin({ wind, units }: { wind: WindAtHeight; units: ReturnType<typ
               className="inline-block h-3 w-5 rounded-sm border border-border"
               style={{ backgroundImage: "repeating-linear-gradient(135deg, rgb(var(--accent-rgb) / 0.5) 0 3px, transparent 3px 6px)" }}
             />
-            Gusts {formatSpeed(wind.gust_at_height_ms, units)}
+            {t("results.gusts", { speed: formatSpeed(wind.gust_at_height_ms, units) })}
           </li>
         ) : null}
         {wind.wind_limit_ms !== null ? (
           <li className="flex items-center gap-1.5">
             <span aria-hidden className="inline-block h-3 w-0 border-l-2 border-fg" />
-            Rated limit {formatSpeed(wind.wind_limit_ms, units)}
+            {t("results.ratedLimit", { speed: formatSpeed(wind.wind_limit_ms, units) })}
           </li>
         ) : null}
       </ul>
       <p className="text-xs text-fg-muted">
-        {formatSpeed(wind.surface_wind_ms, units)} at {formatHeight(wind.reference_height_m, units)} × ({formatHeight(wind.height_agl_m, units)} ÷{" "}
-        {formatHeight(wind.reference_height_m, units)})^{formatNumber(wind.shear_exponent, { maximumFractionDigits: 3 })} = ×
-        {formatNumber(wind.factor, { maximumFractionDigits: 3 })}. An estimate for near-neutral air, not a forecast or a clearance to fly.
+        {t("results.windFormula", {
+          surface: formatSpeed(wind.surface_wind_ms, units),
+          reference: formatHeight(wind.reference_height_m, units),
+          height: formatHeight(wind.height_agl_m, units),
+          exponent: formatNumber(wind.shear_exponent, { maximumFractionDigits: 3 }),
+          factor: formatNumber(wind.factor, { maximumFractionDigits: 3 }),
+        })}
       </p>
     </div>
   );
 }
 
 function MagneticFacts({ result, units }: { result: EnvironmentResult; units: ReturnType<typeof useUnits> }) {
+  const t = useTranslations("environment");
   const m = result.magnetic;
   const items: { term: string; value: string }[] = [
-    { term: "Declination", value: `${degreesText(m.declination_deg, 2)} (${formatNumber(m.declination_change_deg_per_year * 60, { signed: true, maximumFractionDigits: 1 })}′ per year)` },
-    { term: "Inclination", value: degreesText(m.inclination_deg, 2) },
-    { term: "Horizontal intensity", value: `${formatNumber(m.horizontal_nt, { maximumFractionDigits: 0 })} nT` },
-    { term: "Total intensity", value: `${formatNumber(m.total_nt, { maximumFractionDigits: 0 })} nT` },
+    {
+      term: t("results.declination"),
+      value: t("results.declinationValue", {
+        declination: degreesText(m.declination_deg, 2),
+        change: formatNumber(m.declination_change_deg_per_year * 60, { signed: true, maximumFractionDigits: 1 }),
+      }),
+    },
+    { term: t("results.inclination"), value: degreesText(m.inclination_deg, 2) },
+    { term: t("results.horizontalIntensity"), value: `${formatNumber(m.horizontal_nt, { maximumFractionDigits: 0 })} nT` },
+    { term: t("results.totalIntensity"), value: `${formatNumber(m.total_nt, { maximumFractionDigits: 0 })} nT` },
   ];
-  if (m.grid_variation_deg !== null) items.push({ term: "Grid variation", value: degreesText(m.grid_variation_deg, 2) });
+  if (m.grid_variation_deg !== null) items.push({ term: t("results.gridVariation"), value: degreesText(m.grid_variation_deg, 2) });
   items.push(
-    { term: "Model", value: `${m.model}, valid to ${formatDate(m.valid_until, { withTime: false, utc: true })}` },
-    { term: "Evaluated at", value: `${formatHeight(m.altitude_m, units)} above the ellipsoid, ${formatNumber(m.decimal_year, { decimals: 2 })}` },
+    { term: t("results.model"), value: t("results.modelValue", { model: m.model, date: formatDate(m.valid_until, { withTime: false, utc: true }) }) },
+    {
+      term: t("results.evaluatedAt"),
+      value: t("results.evaluatedAtValue", { height: formatHeight(m.altitude_m, units), year: formatNumber(m.decimal_year, { decimals: 2 }) }),
+    },
   );
   return (
     <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-2">
@@ -624,6 +643,7 @@ function MagneticFacts({ result, units }: { result: EnvironmentResult; units: Re
 }
 
 function EnvironmentResults({ analysis }: ModuleResultsProps) {
+  const t = useTranslations("environment");
   const units = useUnits();
   const focus = useFocusMap();
   const setHighlight = useUi((s) => s.setResultHighlight);
@@ -638,41 +658,52 @@ function EnvironmentResults({ analysis }: ModuleResultsProps) {
 
   const emiColumns = React.useMemo<DataTableColumn<EmiItem>[]>(
     () => [
-      { id: "feature", header: "Feature", rowHeader: true, cell: (i) => emiFeatureName(i), sortValue: (i) => EMI_KIND_LABEL[i.kind] },
+      { id: "feature", header: t("results.feature"), rowHeader: true, cell: (i) => emiFeatureName(i), sortValue: (i) => EMI_KIND_LABEL[i.kind] },
       {
         id: "voltage",
-        header: "Voltage",
+        header: t("results.voltage"),
         numeric: true,
-        cell: (i) => (i.voltage_kv !== null ? `${formatNumber(i.voltage_kv)} kV` : i.source === "power" ? "Not tagged" : "—"),
+        cell: (i) => (i.voltage_kv !== null ? `${formatNumber(i.voltage_kv)} kV` : i.source === "power" ? t("results.notTagged") : "—"),
         sortValue: (i) => i.voltage_kv,
       },
-      { id: "distance", header: "Distance", numeric: true, cell: (i) => emiDistanceText(i, units), sortValue: (i) => i.distance_m },
-      { id: "height", header: "Height", numeric: true, cell: (i) => (i.height_m !== null ? formatHeight(i.height_m, units) : "—"), sortValue: (i) => i.height_m },
-      { id: "source", header: "Source", cell: (i) => (i.source === "power" ? "Power layer" : "Obstacle layer"), sortValue: (i) => i.source },
+      { id: "distance", header: t("results.distance"), numeric: true, cell: (i) => emiDistanceText(i, units), sortValue: (i) => i.distance_m },
+      {
+        id: "height",
+        header: t("results.height"),
+        numeric: true,
+        cell: (i) => (i.height_m !== null ? formatHeight(i.height_m, units) : "—"),
+        sortValue: (i) => i.height_m,
+      },
+      {
+        id: "source",
+        header: t("results.source"),
+        cell: (i) => (i.source === "power" ? t("results.powerLayer") : t("results.obstacleLayer")),
+        sortValue: (i) => i.source,
+      },
     ],
-    [units],
+    [t, units],
   );
 
   const windowColumns = React.useMemo<DataTableColumn<DaylightSegment>[]>(
     () => [
-      { id: "kind", header: "Sun", rowHeader: true, cell: (s) => DAYLIGHT_SEGMENT_LABEL[s.kind], sortValue: (s) => s.start_minute },
+      { id: "kind", header: t("results.sun"), rowHeader: true, cell: (s) => DAYLIGHT_SEGMENT_LABEL[s.kind], sortValue: (s) => s.start_minute },
       {
         id: "status",
-        header: "Profile",
+        header: t("results.profile"),
         cell: (s) => <ToneBadge tone={STATUS_TONE[s.status]} label={DAYLIGHT_STATUS_LABEL[s.status]} />,
         sortValue: (s) => s.status,
       },
-      { id: "start", header: "Start", numeric: true, cell: (s) => s.start_local, sortValue: (s) => s.start_minute },
-      { id: "end", header: "End", numeric: true, cell: (s) => s.end_local, sortValue: (s) => s.end_minute },
-      { id: "duration", header: "Duration", numeric: true, cell: (s) => formatDuration(s.minutes * 60), sortValue: (s) => s.minutes },
+      { id: "start", header: t("results.start"), numeric: true, cell: (s) => s.start_local, sortValue: (s) => s.start_minute },
+      { id: "end", header: t("results.end"), numeric: true, cell: (s) => s.end_local, sortValue: (s) => s.end_minute },
+      { id: "duration", header: t("results.duration"), numeric: true, cell: (s) => formatDuration(s.minutes * 60), sortValue: (s) => s.minutes },
     ],
-    [],
+    [t],
   );
 
   if (!analysis) return null;
   if (!result) {
     return analysis.status === "COMPLETED" ? (
-      <EmptyState compact icon={<Sun />} title="No result" description="The analysis finished without a result." />
+      <EmptyState compact icon={<Sun />} title={t("results.noResult")} description={t("results.noResultDescription")} />
     ) : null;
   }
 
@@ -686,82 +717,83 @@ function EnvironmentResults({ analysis }: ModuleResultsProps) {
   const powerNotAssessed = result.issues.some((i) => i.code === "power_not_assessed");
   const target = result.geometry_type.includes("Polygon") ? "area" : result.geometry_type.includes("Point") ? "point" : "route";
 
-  const polarText = sun.polar_day ? "Polar day: the sun stays up all day" : sun.polar_night ? "Polar night: the sun stays down all day" : null;
+  const polarText = sun.polar_day ? t("results.polarDay") : sun.polar_night ? t("results.polarNight") : null;
   // Near the polar circles a date can have a sunrise without a sunset (or the reverse).
   const sunriseExplanation =
     polarText ??
     (sun.sunrise
       ? sun.sunrise.azimuth_deg != null
-        ? `Azimuth ${formatBearing(sun.sunrise.azimuth_deg)}; civil dawn ${eventText(sun.civil_dawn)}`
+        ? t("results.sunriseAzimuth", { azimuth: formatBearing(sun.sunrise.azimuth_deg), dawn: eventText(sun.civil_dawn) })
         : undefined
-      : "The sun does not rise in the 12 h before solar noon");
+      : t("results.noSunrise"));
   const sunsetExplanation =
     polarText ??
     (sun.sunset
       ? sun.sunset.azimuth_deg != null
-        ? `Azimuth ${formatBearing(sun.sunset.azimuth_deg)}`
+        ? t("results.sunsetAzimuth", { azimuth: formatBearing(sun.sunset.azimuth_deg) })
         : undefined
-      : "The sun does not set in the 12 h after solar noon");
+      : t("results.noSunset"));
   const duskExplanation = sun.civil_dusk
-    ? "Sun's centre 6° below the horizon"
+    ? t("results.duskBelow")
     : sun.polar_night
-      ? "The sun stays more than 6° below the horizon"
-      : "The sun stays above −6°: civil twilight lasts all night";
+      ? t("results.duskPolarNight")
+      : t("results.duskAllNight");
 
   let magneticTone: KpiTone = "neutral";
   let magneticToneLabel: string | undefined;
   if (magnetic.blackout) {
     magneticTone = "danger";
-    magneticToneLabel = "WMM blackout zone (H below 2000 nT)";
+    magneticToneLabel = t("results.wmmBlackout");
   } else if (magnetic.caution) {
     magneticTone = "warn";
-    magneticToneLabel = "WMM caution zone (H below 6000 nT)";
+    magneticToneLabel = t("results.wmmCaution");
   } else if (!magnetic.within_validity) {
     magneticTone = "warn";
-    magneticToneLabel = "Outside the model's validity";
+    magneticToneLabel = t("results.outsideValidity");
   }
 
   let windTile: { value: ReturnType<typeof speedParts> | string; explanation: string; tone: KpiTone; toneLabel?: string };
   if (!wind) {
-    windTile = { value: "Not given", explanation: "Turn on Wind at height in the form to estimate it.", tone: "neutral" };
+    windTile = { value: t("results.notGiven"), explanation: t("results.windOff"), tone: "neutral" };
   } else {
     const parts: string[] = [];
     if (wind.margin_ms !== null && wind.wind_limit_ms !== null) {
-      parts.push(
-        `${formatSpeed(Math.abs(wind.margin_ms), units)} ${wind.margin_ms >= 0 ? "below" : "above"} the ${formatSpeed(wind.wind_limit_ms, units)} rated limit`,
-      );
+      const values = { margin: formatSpeed(Math.abs(wind.margin_ms), units), limit: formatSpeed(wind.wind_limit_ms, units) };
+      parts.push(wind.margin_ms >= 0 ? t("results.marginBelow", values) : t("results.marginAbove", values));
     }
-    if (wind.gust_at_height_ms !== null) parts.push(`gusts ${formatSpeed(wind.gust_at_height_ms, units)}`);
-    if (parts.length === 0) parts.push(`From ${formatSpeed(wind.surface_wind_ms, units)} at ${formatHeight(wind.reference_height_m, units)}`);
+    if (wind.gust_at_height_ms !== null) parts.push(t("results.gustsAt", { speed: formatSpeed(wind.gust_at_height_ms, units) }));
+    if (parts.length === 0) {
+      parts.push(t("results.fromSurface", { speed: formatSpeed(wind.surface_wind_ms, units), height: formatHeight(wind.reference_height_m, units) }));
+    }
     const over = (wind.margin_ms ?? 0) < 0;
     const gustOver = (wind.gust_margin_ms ?? 0) < 0;
     windTile = {
       value: speedParts(wind.wind_at_height_ms, units),
       explanation: parts.join("; "),
       tone: over || gustOver ? "warn" : "neutral",
-      toneLabel: over ? "Estimate above the rated limit" : gustOver ? "Gusts above the rated limit" : undefined,
+      toneLabel: over ? t("results.estimateAboveLimit") : gustOver ? t("results.gustsAboveLimit") : undefined,
     };
   }
 
   let lineTile: { value: ReturnType<typeof lengthParts> | string; explanation: string; tone: KpiTone; toneLabel?: string };
   if (!result.emi_assessed || powerNotAssessed) {
     lineTile = {
-      value: "Not assessed",
+      value: t("results.notAssessed"),
       explanation: !result.emi_assessed
         ? result.emi_radius_m === null
-          ? "Interference proximity was switched off"
-          : "No data pack covers this area"
-        : "The data pack has no power layer",
+          ? t("results.emiSwitchedOff")
+          : t("results.noDataPack")
+        : t("results.noPowerLayer"),
       tone: "neutral",
     };
   } else if (!nearestLine) {
-    lineTile = { value: "None", explanation: `No power line within ${formatLength(result.emi_radius_m, units)}`, tone: "neutral" };
+    lineTile = { value: t("results.none"), explanation: t("results.noPowerLine", { distance: formatLength(result.emi_radius_m, units) }), tone: "neutral" };
   } else {
     lineTile = {
-      value: nearestLine.inside ? "Crosses" : lengthParts(nearestLine.distance_m, units),
+      value: nearestLine.inside ? t("results.crosses") : lengthParts(nearestLine.distance_m, units),
       explanation: emiFeatureName(nearestLine),
       tone: nearestLine.inside ? "warn" : "neutral",
-      toneLabel: nearestLine.inside ? `Crosses or touches the ${target}` : undefined,
+      toneLabel: nearestLine.inside ? t("results.crossesTarget", { target }) : undefined,
     };
   }
 
@@ -773,37 +805,63 @@ function EnvironmentResults({ analysis }: ModuleResultsProps) {
     <div className="space-y-4">
       <SyntheticNote synthetic={analysis.datapack_synthetic} />
       <p className="text-xs text-fg-muted">
-        {dateLabel} at {formatCoord(result.point[0], result.point[1])}; local times are {zoneLabel}. Evidence for planning, not a go/no-go.
+        {t("results.summary", { date: dateLabel, point: formatCoord(result.point[0], result.point[1]), zone: zoneLabel })}
       </p>
 
-      <KpiGrid label="Environment summary">
-        <KpiTile label="Sunrise" value={eventText(sun.sunrise)} unit={sun.sunrise ? zoneLabel : undefined} explanation={sunriseExplanation} />
-        <KpiTile label="Sunset" value={eventText(sun.sunset)} unit={sun.sunset ? zoneLabel : undefined} explanation={sunsetExplanation} />
-        <KpiTile label="Civil dusk" value={eventText(sun.civil_dusk)} unit={sun.civil_dusk ? zoneLabel : undefined} explanation={duskExplanation} />
+      <KpiGrid label={t("results.summaryLabel")}>
+        <KpiTile label={t("results.sunrise")} value={eventText(sun.sunrise)} unit={sun.sunrise ? zoneLabel : undefined} explanation={sunriseExplanation} />
+        <KpiTile label={t("results.sunset")} value={eventText(sun.sunset)} unit={sun.sunset ? zoneLabel : undefined} explanation={sunsetExplanation} />
+        <KpiTile label={t("results.civilDusk")} value={eventText(sun.civil_dusk)} unit={sun.civil_dusk ? zoneLabel : undefined} explanation={duskExplanation} />
         {daylight.window ? (
           <KpiTile
-            label="Planned window"
+            label={t("results.plannedWindow")}
             value={formatNumber(outside, { maximumFractionDigits: 0 })}
-            unit="min outside"
+            unit={t("results.minOutside")}
             tone={outside >= 0.5 ? "warn" : lighting >= 0.5 ? "info" : "neutral"}
-            toneLabel={outside >= 0.5 ? "Outside the profile" : lighting >= 0.5 ? `Lighting required for ${formatNumber(lighting, { maximumFractionDigits: 0 })} min` : undefined}
+            toneLabel={
+              outside >= 0.5
+                ? t("results.outsideProfile")
+                : lighting >= 0.5
+                  ? t("results.lightingRequired", { minutes: formatNumber(lighting, { maximumFractionDigits: 0 }) })
+                  : undefined
+            }
             explanation={`${daylight.window.start_local}–${daylight.window.end_local}, ${DAYLIGHT_PROFILE_LABEL[daylight.profile].toLowerCase()}`}
           />
         ) : null}
         <KpiTile
-          label="Magnetic declination"
+          label={t("results.magneticDeclination")}
           value={degreesText(magnetic.declination_deg)}
           tone={magneticTone}
           toneLabel={magneticToneLabel}
-          explanation={`${Math.abs(magnetic.declination_deg) < 0.05 ? "Along" : magnetic.declination_deg > 0 ? "East of" : "West of"} true north; inclination ${degreesText(magnetic.inclination_deg)} (${magnetic.model})`}
+          explanation={t("results.declinationExplanation", {
+            direction: Math.abs(magnetic.declination_deg) < 0.05 ? "along" : magnetic.declination_deg > 0 ? "east" : "west",
+            inclination: degreesText(magnetic.inclination_deg),
+            model: magnetic.model,
+          })}
         />
-        <KpiTile label={`Wind at ${formatHeight(result.height_agl_m, units)}`} value={windTile.value} explanation={windTile.explanation} tone={windTile.tone} toneLabel={windTile.toneLabel} />
-        <KpiTile label="Nearest power line" value={lineTile.value} explanation={lineTile.explanation} tone={lineTile.tone} toneLabel={lineTile.toneLabel} />
-        <KpiTile label="Highest sun" value={degreesText(sun.max_elevation_deg)} explanation={`Solar noon ${eventText(sun.solar_noon)} ${zoneLabel}`} />
+        <KpiTile
+          label={t("results.windAt", { height: formatHeight(result.height_agl_m, units) })}
+          value={windTile.value}
+          explanation={windTile.explanation}
+          tone={windTile.tone}
+          toneLabel={windTile.toneLabel}
+        />
+        <KpiTile
+          label={t("results.nearestPowerLine")}
+          value={lineTile.value}
+          explanation={lineTile.explanation}
+          tone={lineTile.tone}
+          toneLabel={lineTile.toneLabel}
+        />
+        <KpiTile
+          label={t("results.highestSun")}
+          value={degreesText(sun.max_elevation_deg)}
+          explanation={t("results.solarNoon", { time: eventText(sun.solar_noon), zone: zoneLabel })}
+        />
       </KpiGrid>
 
       {facts.length > 0 ? (
-        <ModuleSection title="Evidence">
+        <ModuleSection title={t("results.evidence")}>
           <ul className="list-disc space-y-0.5 pl-5 text-sm">
             {facts.map((f) => (
               <li key={f}>{f}</li>
@@ -815,13 +873,17 @@ function EnvironmentResults({ analysis }: ModuleResultsProps) {
       <DaylightRibbon daylight={daylight} offsetLabel={zoneLabel} dateLabel={dateLabel} />
 
       {daylight.window ? (
-        <ModuleSection title={`Planned window (${daylight.window_segments.length})`}>
+        <ModuleSection title={t("results.plannedWindowCount", { count: daylight.window_segments.length })}>
           <p className="text-sm">{daylight.statement}</p>
           <DataTable
             data={daylight.window_segments}
             columns={windowColumns}
             getRowId={(s) => `${s.start}-${s.kind}`}
-            caption={`Planned window ${daylight.window.start_local}–${daylight.window.end_local} by sun state, under the profile ${DAYLIGHT_PROFILE_LABEL[daylight.profile]}`}
+            caption={t("results.windowCaption", {
+              start: daylight.window.start_local,
+              end: daylight.window.end_local,
+              profile: DAYLIGHT_PROFILE_LABEL[daylight.profile],
+            })}
             dense
           />
         </ModuleSection>
@@ -834,27 +896,28 @@ function EnvironmentResults({ analysis }: ModuleResultsProps) {
         offsetLabel={zoneLabel}
       />
 
-      <ModuleSection title={`Magnetic field (${magnetic.model})`}>
+      <ModuleSection title={t("results.magneticField", { model: magnetic.model })}>
         <MagneticFacts result={result} units={units} />
+        <DemCaveat dem={result.dem} className="mt-2" />
       </ModuleSection>
 
       {wind ? (
-        <ModuleSection title="Wind at height">
+        <ModuleSection title={t("results.windAtHeight")}>
           <WindMargin wind={wind} units={units} />
         </ModuleSection>
       ) : null}
 
-      <ModuleSection title={`Power lines and masts (${result.emi.length})`}>
+      <ModuleSection title={t("results.emiCount", { count: result.emi.length })}>
         <p className="text-xs text-fg-muted">
           {result.emi_radius_m !== null
-            ? `Within ${formatLength(result.emi_radius_m, units)} of the ${target}, nearest first: proximity evidence, not an interference prediction.`
-            : "Interference proximity was switched off for this run."}
+            ? t("results.emiWithin", { distance: formatLength(result.emi_radius_m, units), target })
+            : t("results.emiSwitchedOffRun")}
         </p>
         <DataTable
           data={result.emi}
           columns={emiColumns}
           getRowId={(i) => `emi-${i.id}`}
-          caption="Power lines, substations and masts near the analysed geometry"
+          caption={t("results.emiCaption")}
           onRowClick={(i) => {
             setSelectedEmi(`emi-${i.id}`);
             setHighlight(`emi-${i.id}`);
@@ -862,35 +925,39 @@ function EnvironmentResults({ analysis }: ModuleResultsProps) {
           }}
           onRowHover={(i) => setHighlight(i ? `emi-${i.id}` : selectedEmi)}
           selectedRowIds={selectedEmi ? [selectedEmi] : []}
-          getRowLabel={(i) => `Show ${emiFeatureName(i)} on the map`}
+          getRowLabel={(i) => t("results.showOnMap", { name: emiFeatureName(i) })}
           dense
           emptyState={
             <EmptyState
               compact
-              title={result.emi_assessed && !powerNotAssessed ? "Nothing nearby" : "Not assessed"}
+              title={result.emi_assessed && !powerNotAssessed ? t("results.nothingNearby") : t("results.notAssessed")}
               description={
                 result.emi_assessed
-                  ? `No power line, substation or mast within ${formatLength(result.emi_radius_m, units)} in the data pack.`
-                  : "No data pack covers this area, or the check was switched off."
+                  ? t("results.noEmi", { distance: formatLength(result.emi_radius_m, units) })
+                  : t("results.noPackOrOff")
               }
             />
           }
         />
-        {result.emi_truncated ? <p className="text-xs text-fg-muted">Only the nearest {result.emi.length} are listed.</p> : null}
+        {result.emi_truncated ? <p className="text-xs text-fg-muted">{t("results.emiTruncated", { count: result.emi.length })}</p> : null}
       </ModuleSection>
 
-      <ModuleSection title="Photogrammetry sun window">
+      <ModuleSection title={t("results.sunWindow")}>
         <p className="text-sm">
           {result.sun_window.segments.length > 0
-            ? `Sun between ${formatNumber(result.sun_window.min_deg)}° and ${formatNumber(result.sun_window.max_deg)}°: ${result.sun_window.segments
-                .map((s) => `${s.start_local}–${s.end_local}`)
-                .join(" and ")} (${formatDuration(result.sun_window.total_minutes * 60)} in all, ${zoneLabel}).`
-            : `The sun does not reach ${formatNumber(result.sun_window.min_deg)}° on this date.`}
+            ? t("results.sunWindowSegments", {
+                min: formatNumber(result.sun_window.min_deg),
+                max: formatNumber(result.sun_window.max_deg),
+                segments: result.sun_window.segments.map((s) => `${s.start_local}–${s.end_local}`).join(t("results.sunWindowJoin")),
+                duration: formatDuration(result.sun_window.total_minutes * 60),
+                zone: zoneLabel,
+              })
+            : t("results.sunWindowNever", { min: formatNumber(result.sun_window.min_deg) })}
         </p>
       </ModuleSection>
 
       <IssueList issues={result.issues} />
-      <ModuleSection title="Method">
+      <ModuleSection title={t("results.method")}>
         <p className="text-sm">{result.method}</p>
       </ModuleSection>
       <Disclaimer text={result.disclaimer} />
@@ -899,10 +966,10 @@ function EnvironmentResults({ analysis }: ModuleResultsProps) {
 }
 
 const LAYERS = [
-  { id: "environment:input", label: "Analysed area", resultLayer: "input" },
-  { id: "environment:emi", label: "Power lines and masts", resultLayer: "emi" },
-  { id: "environment:search", label: "Interference search distance", resultLayer: "emi_search" },
-  { id: "environment:point", label: "Evaluation point", resultLayer: "point" },
+  { id: "environment:input", label: tr("environment.layers.input"), resultLayer: "input" },
+  { id: "environment:emi", label: tr("environment.layers.emi"), resultLayer: "emi" },
+  { id: "environment:search", label: tr("environment.layers.search"), resultLayer: "emi_search" },
+  { id: "environment:point", label: tr("environment.layers.point"), resultLayer: "point" },
 ] as const;
 
 interface EmiProps {
@@ -933,11 +1000,11 @@ function emiColor(kind: EmiKind | undefined, palette: MapPalette): RGBA {
 /** Legend rows for the kinds present (shape + colour + label, never colour alone). */
 function emiLegendItems(kinds: ReadonlySet<EmiKind>): LegendItem[] {
   const items: LegendItem[] = [];
-  if (kinds.has("power_line")) items.push({ label: "Power line", color: "var(--danger)", shape: "line" });
-  if (kinds.has("minor_line") || kinds.has("cable")) items.push({ label: "Minor line or cable", color: "var(--warn)", shape: "line" });
-  if (kinds.has("substation") || kinds.has("plant")) items.push({ label: "Substation or plant", color: "var(--warn)", shape: "fill" });
-  if (kinds.has("comm_tower") || kinds.has("mast")) items.push({ label: "Communication tower or mast", color: "var(--accent)", shape: "point" });
-  if (kinds.has("pylon")) items.push({ label: "Pylon", color: "var(--text-muted)", shape: "point" });
+  if (kinds.has("power_line")) items.push({ label: tr("environment.map.powerLine"), color: "var(--danger)", shape: "line" });
+  if (kinds.has("minor_line") || kinds.has("cable")) items.push({ label: tr("environment.map.minorLine"), color: "var(--warn)", shape: "line" });
+  if (kinds.has("substation") || kinds.has("plant")) items.push({ label: tr("environment.map.substation"), color: "var(--warn)", shape: "fill" });
+  if (kinds.has("comm_tower") || kinds.has("mast")) items.push({ label: tr("environment.map.tower"), color: "var(--accent)", shape: "point" });
+  if (kinds.has("pylon")) items.push({ label: tr("environment.map.pylon"), color: "var(--text-muted)", shape: "point" });
   return items;
 }
 
@@ -1017,15 +1084,19 @@ function buildEnvironmentLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext)
   if (kinds.size > 0 || search.features.length > 0) {
     const items = emiLegendItems(kinds);
     if (result.emi_radius_m !== null) {
-      items.push({ label: `Search distance ${formatLength(result.emi_radius_m, ctx.units)}`, color: "var(--text-muted)", shape: "dashed-line" });
+      items.push({
+        label: tr("environment.map.searchDistance", { distance: formatLength(result.emi_radius_m, ctx.units) }),
+        color: "var(--text-muted)",
+        shape: "dashed-line",
+      });
     }
     legends.push({
       id: "environment:emi",
-      title: "Power lines and masts",
+      title: tr("environment.map.emiTitle"),
       kind: "categorical",
       layerId: "environment:emi",
       items,
-      note: "Proximity evidence, not an interference prediction.",
+      note: tr("environment.map.emiNote"),
     });
   }
 
@@ -1045,7 +1116,7 @@ function buildEnvironmentLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext)
       id: "environment:point/label",
       data: [{ position: [lon, lat] }],
       getPosition: (d) => d.position,
-      getText: () => "Sun and magnetic field evaluated here",
+      getText: () => tr("environment.map.pointLabel"),
       pixelOffset: [0, 18],
       size: 11,
       updateTriggers: [ctx.theme],
@@ -1066,7 +1137,7 @@ function describeEnvironmentPick(info: PickingInfo): string | null {
   }
   if (id.startsWith("environment:point")) {
     const position = (obj as { position?: [number, number] }).position;
-    return position ? `Sun, magnetic field and wind evaluated at ${formatCoord(position[0], position[1])}` : null;
+    return position ? tr("environment.map.pointPick", { point: formatCoord(position[0], position[1]) }) : null;
   }
   return null;
 }

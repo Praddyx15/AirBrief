@@ -63,6 +63,8 @@ def mark_interrupted(db: Database, stale_after_s: float = STALE_AFTER_S) -> tupl
     Only rows whose heartbeat is missing or older than ``stale_after_s`` are touched (code
     ``interrupted``): the jobs of live processes keep their heartbeat fresh. Returns the number
     of ``(datasets, analyses)`` updated.
+
+    @relation(LLR-API-019, scope=function)
     """
     now = utcnow()
     cutoff = now - timedelta(seconds=max(0.0, stale_after_s))
@@ -118,7 +120,10 @@ def fair_order(pending: list[tuple[str, str | None]]) -> list[str]:
 
 
 def claim_dataset(db: Database, dataset_id: str, worker_id: str) -> bool:
-    """Compare-and-set ``PENDING → PROCESSING``. True when this worker won the claim."""
+    """Compare-and-set ``PENDING → PROCESSING``. True when this worker won the claim.
+
+    @relation(LLR-API-017, scope=function)
+    """
     with db.session() as session:
         result = session.execute(
             update(Dataset)
@@ -130,7 +135,10 @@ def claim_dataset(db: Database, dataset_id: str, worker_id: str) -> bool:
 
 
 def claim_analysis(db: Database, analysis_id: str, worker_id: str) -> bool:
-    """Compare-and-set ``PENDING → RUNNING``. True when this worker won the claim."""
+    """Compare-and-set ``PENDING → RUNNING``. True when this worker won the claim.
+
+    @relation(LLR-API-017, scope=function)
+    """
     with db.session() as session:
         result = session.execute(
             update(Analysis)
@@ -232,6 +240,8 @@ def run_analysis_job(
     as interrupted rather than cancelled. ``timeout_s`` (``JOB_TIMEOUT_S``, 0 = none) sets the
     cancel event when it runs out, so the module stops at its next checkpoint; the run is then
     recorded as FAILED ``job_timeout``.
+
+    @relation(LLR-API-018, scope=function)
     """
     from airbrief_core.orchestrator import run_analysis_sync
 
@@ -527,7 +537,10 @@ class JobRunner:
             mark_interrupted(self.db)
 
     def heartbeat(self) -> int:
-        """Mark the jobs this process is running as alive. Returns the number of rows touched."""
+        """Mark the jobs this process is running as alive. Returns the number of rows touched.
+
+        @relation(LLR-API-019, scope=function)
+        """
         with self._lock:
             job_ids = list(self._inflight)
         if not job_ids:

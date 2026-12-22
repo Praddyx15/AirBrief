@@ -1,4 +1,7 @@
-"""Tests for airspace zone classification (airbrief_core.analyses.zones)."""
+"""Tests for airspace zone classification (airbrief_core.analyses.zones).
+
+covers: REQ-ZON-002, REQ-ZON-003, REQ-ZON-004, REQ-ZON-005, REQ-ZON-006, REQ-ZON-007, REQ-ZON-008, LLR-ZON-001, LLR-ZON-002, LLR-ZON-003, LLR-ZON-004, LLR-ZON-005, LLR-ZON-007, LLR-ZON-008, LLR-ZON-010, LLR-ZON-013, LLR-ZON-014, LLR-ZON-015, LLR-ZON-018
+"""
 
 from __future__ import annotations
 
@@ -117,8 +120,15 @@ def test_distance_to_perimeter_medium_airport(synthetic_pack: DataPack) -> None:
 
 
 def test_classify_without_pack_and_non_finite() -> None:
-    states = classify_points(np.array([77.5, np.nan]), np.array([12.9, 12.9]), pack=None, rules=RULES)
-    assert [s.source for s in states] == ["default", "default"]
+    """PR-003: a non-finite position is refused, not given the default (open) state.
+    covers: LLR-ZON-011, LLR-ZON-012
+    """
+    states = classify_points(np.array([77.5]), np.array([12.9]), pack=None, rules=RULES)
+    assert [s.source for s in states] == ["default"]
+    for lons, lats in (([77.5, np.nan], [12.9, 12.9]), ([77.5, 77.6], [12.9, np.inf])):
+        with pytest.raises(AnalysisError) as bad:
+            classify_points(np.array(lons), np.array(lats), pack=None, rules=RULES)
+        assert bad.value.code == "invalid_geometry" and bad.value.details["first_index"] == 1
     assert classify_points(np.array([]), np.array([]), pack=None, rules=RULES) == []
     with pytest.raises(AnalysisError) as exc:
         classify_points(np.array([1.0, 2.0]), np.array([1.0]), pack=None, rules=RULES)
@@ -276,6 +286,7 @@ def test_eight_to_twelve_km_green_to_60_m_yellow_above(synthetic_pack: DataPack)
     assert hit.zone == "green" and hit.agl_margin_m == pytest.approx(1.0)
 
 
+# covers: LLR-AIR-019
 def test_zero_to_five_km_needs_verification_and_permission(synthetic_pack: DataPack) -> None:
     state = _at(_north_of(VOBL, 3_000.0), pack=synthetic_pack, rules=DGCA, agl=10.0)
     assert state.basis == "verify_official_map" and state.permission_required
@@ -350,6 +361,7 @@ def test_bands_hug_the_runways(synthetic_pack: DataPack) -> None:
     assert all(f["properties"]["distance_from"] == "perimeter" for f in rings.values())
 
 
+# covers: LLR-AIR-017
 def test_no_perimeter_falls_back_to_the_reference_point(tmp_path: Path) -> None:
     root = tmp_path / "bare"
     root.mkdir()

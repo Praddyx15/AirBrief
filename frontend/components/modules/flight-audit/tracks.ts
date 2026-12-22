@@ -4,6 +4,8 @@
  * (`api/services/tracks.py`); the training area is sent as a polygon (or `null` for "Off").
  */
 
+import flightAudit from "@/messages/en/flightAudit.json";
+import { tr } from "@/lib/messages";
 import type { DatasetFeatureCollection, Geometry, TrackFormat, TrackHeights } from "@/lib/types";
 import { featureName } from "../shared";
 
@@ -18,22 +20,11 @@ export function isTrainingAreaName(name: string): boolean {
   return TRAINING_AREA_RE.test(name) && !NOT_TRAINING_AREA_RE.test(name);
 }
 
-export const TRACK_FORMAT_LABEL: Record<TrackFormat, string> = {
-  gpx: "GPX track",
-  kml: "KML gx:Track",
-  csv: "CSV track",
-  other: "Position track",
-};
+export const TRACK_FORMAT_LABEL: Record<TrackFormat, string> = flightAudit.trackFormat;
 
-export const TRACK_HEIGHTS_LABEL: Record<TrackHeights, string> = {
-  auto: "From the file",
-  amsl: "Above sea level",
-  above_ground: "Above ground",
-  above_takeoff: "Above take-off",
-};
+export const TRACK_HEIGHTS_LABEL: Record<TrackHeights, string> = flightAudit.trackHeights;
 
-export const TRACK_HEIGHTS_HINT =
-  "“From the file” follows its altitude mode: absolute (GPX elevations) is above sea level, relativeToGround is above ground, anything else is read as height above the take-off point.";
+export const TRACK_HEIGHTS_HINT = tr("flightAudit.trackHeightsHint");
 
 /** A timed track of the open dataset (a feature the API reports with `_time_points`). */
 export interface DatasetTrack {

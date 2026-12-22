@@ -71,6 +71,7 @@ _KIND_LAYERS: dict[str, tuple[tuple[str, str, str, bool, bool, float], ...]] = {
         ("contingency_volume", "Contingency volume", _WARN, False, True, 1.25),
         ("flight_geography", "Flight geography", _ACCENT, True, False, 1.25),
         ("assemblies", "Outdoor assemblies within 1 km", _DANGER, True, False, 1.25),
+        ("landing_candidates", "Landing candidates (for the pilot to judge)", _OK, True, False, 1.25),
     ),
     "survey": (("blocks", "Survey battery blocks", "#0e7490", True, False, 1.0), ("input", "Survey area", _ACCENT, False, False, 2.0)),
     "evtol_siting": (("input", "Siting study area", _MUTED, False, True, 1.5), ("candidates", "Vertiport candidates", _ACCENT, True, False, 1.5)),
@@ -95,6 +96,7 @@ _KIND_LAYERS: dict[str, tuple[tuple[str, str, str, bool, bool, float], ...]] = {
 }
 
 
+# @relation(LLR-BRF-014, scope=function)
 def brief_map_layers(sources: Sequence[BriefSource], pilot_position: Sequence[float] | None = None) -> list[MapLayer]:
     """The key evidence layers of the analyses for the brief map, plus the pilot position.
 
@@ -444,7 +446,8 @@ def _provenance_html(brief: Brief) -> str:
         used = [layer for layer in pack.layers if layer.used_by]
         other = len(pack.layers) - len(used)
         layers = "; ".join(
-            f"{layer.key}: {layer.source or '—'}{_via(layer.source_url)} ({layer.licence or 'licence not stated'})" for layer in used
+            f"{layer.key}: {layer.source or '—'}{_via(layer.source_url)} ({layer.licence or 'licence not stated'}"
+            f"{f'; published {layer.published}' if layer.published else ''})" for layer in used
         )
         if other:
             layers += f"{'; ' if layers else ''}{other} other layer{'' if other == 1 else 's'} not read by these analyses"
@@ -483,6 +486,7 @@ def _legend(layers: Sequence[MapLayer]) -> str:
     return f'<ul class="legend" aria-label="Legend">{items}</ul>'
 
 
+# @relation(LLR-BRF-012, LLR-BRF-013, scope=function)
 def render_brief_html(brief: Brief, layers: Sequence[MapLayer]) -> str:
     """The brief as one self-contained, printable HTML page."""
     op = brief.operation

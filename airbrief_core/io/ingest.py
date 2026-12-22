@@ -76,6 +76,7 @@ def _is_zip(head: bytes) -> bool:
     return head.startswith(ZIP_MAGIC) or head.startswith(EMPTY_ZIP_MAGIC)
 
 
+# @relation(LLR-IO-001, scope=function)
 def detect_kind(filename: str, head: bytes) -> FileType:
     """Detect the file type from the extension, corrected by magic bytes.
 
@@ -162,6 +163,7 @@ def _is_symlink(info: zipfile.ZipInfo) -> bool:
     return stat.S_ISLNK(mode)
 
 
+# @relation(LLR-IO-002, scope=function)
 def safe_extract_zip(zip_path: Path, dest: Path, limits: IngestLimits) -> list[Path]:
     """Extract ``zip_path`` into ``dest`` with zip-slip and zip-bomb guards.
 
@@ -281,6 +283,7 @@ def _classify_zip(paths: list[Path]) -> FileType:
     )
 
 
+# @relation(LLR-IO-003, scope=function)
 def stage_upload(src: Path, filename: str, workdir: Path, limits: IngestLimits) -> StagedSource:
     """Validate an uploaded file and stage it inside ``workdir``.
 

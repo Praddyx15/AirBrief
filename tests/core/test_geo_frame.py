@@ -1,4 +1,7 @@
-"""Tests for LocalFrame, geodesic distance/bearing and sampling helpers."""
+"""Tests for LocalFrame, geodesic distance/bearing and sampling helpers.
+
+covers: LLR-GEO-017, LLR-GEO-018, LLR-GEO-019
+"""
 
 from __future__ import annotations
 

@@ -26,6 +26,10 @@ log = logging.getLogger("airbrief.api")
 
 API_STATUS_BY_CODE: dict[str, int] = {
     "listing_disabled": 403,
+    "pack_builds_off": 403,
+    "build_running": 409,
+    "no_build_running": 409,
+    "pack_exists": 409,
     "url_not_allowed": 422,
     "dataset_not_ready": 409,
     "analysis_not_finished": 409,
@@ -56,7 +60,10 @@ _STATUS_CODES: dict[int, str] = {
 
 
 class ApiError(AirBriefError):
-    """An API-level error with an optional explicit HTTP status."""
+    """An API-level error with an optional explicit HTTP status.
+
+    @relation(LLR-API-016, scope=class)
+    """
 
     def __init__(
         self,
@@ -166,6 +173,8 @@ def install_exception_handlers(app: FastAPI, *, development: bool = False, proxy
     """Register handlers that turn every failure into the error envelope.
 
     ``proxy_hops`` (``TRUSTED_PROXY_HOPS``) tells the security log which address is the client's.
+
+    @relation(LLR-API-016, scope=function)
     """
 
     def log_if_refusal(request: Request, status: int, code: str) -> None:

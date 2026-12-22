@@ -1,4 +1,7 @@
-"""Plain-language GeoJSON rejection messages and FlightMD report detection."""
+"""Plain-language GeoJSON rejection messages and FlightMD report detection.
+
+covers: LLR-IO-008
+"""
 
 from __future__ import annotations
 

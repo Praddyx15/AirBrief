@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "airbrief-native"
-version = "0.1.0"
+version = "1.2.0"
 description = "Optional C++17 kernel for AirBrief: drone-show separation sweeps and point-in-polygon tests."
 readme = "README.md"
 license = { text = "MIT" }

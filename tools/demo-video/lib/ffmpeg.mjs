@@ -35,8 +35,25 @@ export function run(command, args, { cwd } = {}) {
   });
 }
 
-export function ffmpeg(args, options) {
-  return run("ffmpeg", ["-hide_banner", "-nostdin", "-y", ...args], options);
+/** What ffmpeg and x264 print when the machine had no memory left for them at that moment. */
+const OUT_OF_MEMORY = /malloc of size \d+ failed|Cannot allocate memory|Out of memory/i;
+const MEMORY_RETRY_WAITS_MS = [5_000, 15_000, 30_000];
+
+/**
+ * Run ffmpeg. On a busy machine an encode can fail for lack of memory although the same command
+ * passes seconds later: such a failure is tried again after a pause (three times), so one bad
+ * moment does not cost the whole recording. Any other failure is thrown at once.
+ */
+export async function ffmpeg(args, options) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run("ffmpeg", ["-hide_banner", "-nostdin", "-y", ...args], options);
+    } catch (error) {
+      if (attempt >= MEMORY_RETRY_WAITS_MS.length || !OUT_OF_MEMORY.test(String(error?.message))) throw error;
+      console.warn(`ffmpeg ran out of memory; trying again in ${MEMORY_RETRY_WAITS_MS[attempt] / 1000} s`);
+      await new Promise((resolve) => setTimeout(resolve, MEMORY_RETRY_WAITS_MS[attempt]));
+    }
+  }
 }
 
 export function ffprobe(args, options) {

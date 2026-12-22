@@ -106,6 +106,9 @@ ENVIRONMENT_DEMO_PARAMS: dict[str, Any] = {
 }
 """The environment demo run: Bengaluru (IST) on the June solstice, an early-morning window."""
 
+BATCH_DEMO_PARAMS: dict[str, Any] = {"batch": {"mode": "per_feature", "key_property": "name"}}
+"""A per-feature run: the API fills ``batch.features`` with every feature of the dataset."""
+
 ANALYSIS_PLANS: tuple[AnalysisPlan, ...] = (
     AnalysisPlan("survey", "bengaluru_survey"),
     AnalysisPlan("airspace", "bengaluru_survey"),
@@ -121,6 +124,8 @@ ANALYSIS_PLANS: tuple[AnalysisPlan, ...] = (
     # Environment needs a date (and reads best with a planned window): a fixed one keeps the demo
     # reproducible. The window starts before sunrise, so the daylight check has something to say.
     AnalysisPlan("environment", "bengaluru_survey", params=ENVIRONMENT_DEMO_PARAMS),
+    # One result per feature (docs/features/batch.md): the three farm plots, each keyed by its name.
+    AnalysisPlan("airspace", "plots_shapefile", params=BATCH_DEMO_PARAMS),
 )
 
 

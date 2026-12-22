@@ -23,6 +23,7 @@ from airbrief_core.io.reader import RawFeature, RawLayer
 from airbrief_core.geo.crs import WGS84
 
 
+# covers: LLR-NAT-006
 def test_pairs_within_limit_raises_before_building_pairs() -> None:
     frames, drones = 50, 60
     pos = np.zeros((frames, drones, 3))  # every drone on one point: 1,770 pairs per frame
@@ -34,6 +35,7 @@ def test_pairs_within_limit_raises_before_building_pairs() -> None:
     assert len(small) == 2 * drones * (drones - 1) // 2
 
 
+# covers: LLR-SHW-004
 def test_stacked_show_is_refused_not_exhausting_memory() -> None:
     drones = 400  # 79,800 close pairs per frame: the cap is passed within a few frames
     tracks = [

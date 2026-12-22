@@ -64,6 +64,7 @@ function autoDecimals(abs: number): number {
   return 0;
 }
 
+// @relation(LLR-WEB-003, scope=function)
 export function formatNumber(value: number | null | undefined, options: NumberOptions = {}): string {
   if (!isNum(value)) return EMPTY;
   const opts: Intl.NumberFormatOptions = {};

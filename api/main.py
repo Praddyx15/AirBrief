@@ -23,9 +23,10 @@ from .db import Database, run_migrations
 from .deps import AppContext
 from .errors import install_exception_handlers
 from .jobs import JobRunner, mark_interrupted
+from .packbuild import PackBuilder
 from .headers import SecurityHeadersMiddleware, add_docs_pages
 from .ratelimit import ByteBudget, RateLimiter, RequestGuardMiddleware
-from .routers import analyses, context, files, flightmd, health, meta, samples
+from .routers import analyses, context, datapacks, files, flightmd, health, meta, samples
 from .routers import briefs
 from .storage import Storage, TTLSweeper
 
@@ -46,6 +47,7 @@ OPENAPI_TAGS = [
     {"name": "flightmd", "description": "FlightMD report fetching (SSRF-guarded)."},
     {"name": "meta", "description": "Modules, presets, data packs and limits."},
     {"name": "context", "description": "Context layers for a map view, place search and pasted-geometry parsing."},
+    {"name": "datapacks", "description": "Building a data pack from the web app (ALLOW_PACK_BUILDS)."},
     {"name": "briefs", "description": "Operation evidence brief and bundle (evidence, not authorisation)."},
     {"name": "health", "description": "Service health."},
 ]
@@ -97,7 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         quota_bytes=settings.storage_quota_bytes,
         min_free_bytes=settings.min_free_disk_bytes,
     )
-    registry = DataPackRegistry(settings.datapack_dir)
+    registry = DataPackRegistry(settings.datapack_dir, allow_unverified=settings.unverified_packs_allowed)
     limiter = RateLimiter(settings.rate_limit_per_hour)
     runner = JobRunner(db, storage, settings, registry)
     ctx = AppContext(
@@ -107,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         registry=registry,
         limiter=limiter,
         runner=runner,
+        builds=PackBuilder(settings.datapack_dir, settings.overpass_url),
     )
 
     @asynccontextmanager
@@ -138,6 +141,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if sweeper is not None:
                 sweeper.stop()
             runner.stop(wait=False)
+            if ctx.builds is not None:
+                ctx.builds.stop()
             db.dispose()
 
     app = FastAPI(
@@ -185,7 +190,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["*"],
-        expose_headers=["Content-Disposition", "Retry-After"],
+        # ETag: the basemap reader (pmtiles) compares it between range requests
+        expose_headers=["Content-Disposition", "Retry-After", "ETag"],
         max_age=600,
     )
     # outermost, so a request for a foreign Host is refused before anything else runs
@@ -195,6 +201,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for module in (health, files, samples, analyses, flightmd, meta):
         app.include_router(module.router)
     app.include_router(context.router)
+    app.include_router(datapacks.router)
     app.include_router(briefs.router)
     return app
 

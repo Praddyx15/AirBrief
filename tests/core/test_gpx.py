@@ -1,4 +1,7 @@
-"""Tests for the GPX reader (airbrief_core.io.gpx) and its dispatch through ingest."""
+"""Tests for the GPX reader (airbrief_core.io.gpx) and its dispatch through ingest.
+
+covers: LLR-IO-007
+"""
 
 from __future__ import annotations
 

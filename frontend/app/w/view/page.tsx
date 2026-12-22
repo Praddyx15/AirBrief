@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { WorkspaceClient } from "@/components/workspace/workspace-client";
 import { WorkspaceSkeleton } from "@/components/workspace/workspace-skeleton";
+import { tr } from "@/lib/messages";
 
 export const metadata: Metadata = {
-  title: "Workspace",
-  description: "Map, measurements and planning modules for one dataset. All state is in the URL.",
+  title: tr("pages.workspaceView.title"),
+  description: tr("pages.workspaceView.description"),
 };
 
 /**

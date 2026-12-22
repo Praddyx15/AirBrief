@@ -1,0 +1,205 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: eVTOL siting and corridor
+UID: AB-LLR-EVT
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/evtol.py`, written from the code as read on 2026-11-22 (RS-13): vertiport siting (grid, criteria, exclusions, selection) and corridor routing (study area, cost graph, impassable cells, route shaping, metrics, airspace issues, noise, cruise reference). Design: `docs/lifecycle/06-design/lld-evt.md`.
+
+Tests: `tests/core/test_evtol.py`, `test_choices.py`, `test_zones_followups.py` and `test_heights.py` carry `covers:` lines for these ids. Zone classification (`zones.py`), terrain profile and obstacle hits (`terrain.py`) and the H3 helpers (`geo/h3grid.py`) belong to other items.
+<<<
+
+[REQUIREMENT]
+UID: LLR-EVT-001
+STATUS: Active
+STATEMENT: >>>
+`run_siting` needs a pack with population and DEM layers: without a pack it raises `datapack_missing`, without the layers `layer_missing`. The area must be polygonal: an empty geometry raises `invalid_geometry`, one with no polygonal part after repair raises `geometry_type_not_supported`; an area that covers no H3 cell at the requested resolution raises `invalid_geometry`. When the area needs more than `max_cells` cells the grid is coarsened or truncated and the warning `cells_truncated` names the resolution used.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-002
+STATUS: Active
+STATEMENT: >>>
+Siting criteria per cell, each 0 to 1: demand = people within `demand_radius_km` (Σ density × cell area over the H3 grid disk, evaluated on a parent cell when the disk radius k would exceed 8) / the largest value in the area, 0 everywhere with the warning `no_population` when that largest value is 0; access = 1 − min(d / `access_radius_km`, 1) with d the geodesic distance in km to the nearest point of interest, 0 everywhere with the info `no_pois` when the pack has none; obstacles = 1 − min(L / 5, 1), L = Σ clip(height / 50 m, 0.5, 3) over obstacles within `obstacle_radius_m` (a missing or invalid height counts as 50 m); slope = 1 − min(slope / `max_slope_deg`, 1), 0 where the DEM gives no slope.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-003
+STATUS: Active
+STATEMENT: >>>
+The siting airspace criterion is the zone at the cell centre on the ground under the run's rule profile: green 1.0, yellow without permission 0.5, yellow with permission 0.0, red 0.0. A cell in a band marked `verify_official_map` scores 0.0 and is not excluded as red; each candidate there has `zone_basis = "verify_official_map"` and a note that it may be a red zone, and the warning `verify_official_map` names those candidates.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+- TYPE: Parent
+  VALUE: REQ-ZON-010
+
+[REQUIREMENT]
+UID: LLR-EVT-004
+STATUS: Active
+STATEMENT: >>>
+A siting cell is excluded, with the first reason that applies: `water` (when `exclude_water`), `red_zone` (when `exclude_red_zones`), `unverified_band` (when `unverified_band = "exclude"`, whatever `exclude_red_zones` says), `no_terrain_data` (no slope), `slope` (slope > `max_slope_deg`). Excluded cells have no score and are never candidates. When every cell is excluded the warning `all_cells_excluded` is added; cells excluded as a band add the warning `verify_official_map` with their count and band names.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-005
+STATUS: Active
+STATEMENT: >>>
+The siting score is Σ (weight × criterion) / Σ weights × 100. Eligible cells are taken in order of score (high first, then cell id) and a cell is chosen unless it lies closer than `min_separation_km` (geodesic) to one already chosen, until `top_n` are chosen; candidates are ranked from 1. Fewer than `top_n` (with some eligible) adds the info `fewer_candidates`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-006
+STATUS: Active
+STATEMENT: >>>
+`noise_level_db(L_ref, r_ref, r)` = L_ref − 20 log10(max(r, 0.001) / r_ref). `noise_half_width_m(L_ref, r_ref, T, h)` = √(r_t² − h²) with r_t = r_ref × 10^((L_ref − T) / 20) and h = max(h, 0), or 0 when r_t ≤ h.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-007
+STATUS: Active
+STATEMENT: >>>
+`run_corridor` needs a pack with a population layer (`datapack_missing`, `layer_missing`); origin and destination less than 1 m apart raise `invalid_params`; a pack without a DEM adds the warning `dem_missing`. The study area is `study_area` (an origin or destination outside it adds the warning `endpoint_outside_study_area`) or the origin/destination box in a local frame widened by max(`study_margin_km`, 1 km). The H3 resolution is lowered until the study area / mean hexagon area is at most `max_cells` (warning `grid_coarsened`), else a truncated grid adds `cells_truncated`; the origin and destination cells are always included.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-008
+STATUS: Active
+STATEMENT: >>>
+Neighbouring passable cells are joined by an edge of cost = geodesic distance × (1 + w_ground_risk × mean density / largest density + w_airspace × mean airspace penalty + w_obstacles × mean obstacle penalty) of the two cells. The airspace penalty is 1.0 for red, 1.0 for yellow needing permission (including a `verify_official_map` band), 0.3 for yellow with a ceiling, 0 for green; zones are classified at the cruise height above ground (for a fixed AMSL level: the level minus the cell's ground) with the profile's default ceiling-exceeded zone removed; a cell whose hexagon touches a red pack zone counts as red with penalty at least 1.0. The obstacle penalty is min(1, tallest obstacle in the cell / max(limit, 1 m)), limit = cruise AGL − clearance (fixed AMSL: level − cell ground − clearance), 0 without obstacles.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+- TYPE: Parent
+  VALUE: REQ-ZON-010
+
+[REQUIREMENT]
+UID: LLR-EVT-009
+STATUS: Active
+STATEMENT: >>>
+Impassable cells: red cells when `avoid_red_zones`; cells holding an obstacle taller than the limit of LLR-EVT-008; cells whose centre is in a band to verify when `unverified_band = "exclude"`. An origin or destination cell that is impassable stays usable as an endpoint and adds the warning `origin_blocked` or `destination_blocked` with the reason. When no path joins the two cells the run raises `no_route` with the cell count, the blocked count and the resolution.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-010
+STATUS: Active
+STATEMENT: >>>
+The path is the A* path over the cost graph with the heuristic 0.99 × great-circle distance (radius 6,371,008.8 m). The route is the origin, the path cell centroids and the destination, simplified with a 20 m tolerance in a local frame with the exact endpoints; when the simplified line would meet an impassable cell (within reach of the route) more than 1 m away from the unsimplified route, the unsimplified route is kept. The corridor is the route buffered by `corridor_width_m` / 2.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-011
+STATUS: Active
+STATEMENT: >>>
+Corridor figures: length = geodesic length of the route; detour = max(0, (length / straight distance − 1) × 100) %; flight time = length km / `cruise_speed_kmh` × 60 min; energy = length km × `energy_wh_per_km` / 1,000 kWh. With a DEM, the terrain profile is sampled every `profile_spacing_m`, the highest terrain is the greatest of the profile and the corridor's DEM maximum, and the required cruise level AMSL = max(highest terrain + cruise AGL, each obstacle top AMSL + clearance). Obstacles within half the corridor width that infringe the clearance add the warning `obstacle_conflict`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-012
+STATUS: Active
+STATEMENT: >>>
+The corridor's zones are found at the greatest height above ground along the route (else the cruise AGL). Issues: `red_zone_crossed` (critical when `avoid_red_zones`, else warning) when a red zone is touched; `permission_required` (info) for yellow zones needing permission; `open_airspace_above_ceiling` (warning) when the profile has a default ceiling-exceeded zone, the default zone is not red and that height exceeds the default ceiling; `verify_official_map` (warning) naming the bands to verify crossed or excluded; with `unverified_band = "exclude"` under rules that leave no band undefined, the info `unverified_band_not_applicable` instead.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+- TYPE: Parent
+  VALUE: REQ-ZON-010
+
+[REQUIREMENT]
+UID: LLR-EVT-013
+STATUS: Active
+STATEMENT: >>>
+Noise exposure uses the height h = cruise AGL, or for a fixed AMSL level max(lowest height above ground along the route, 0). A cell is exposed when its centre lies within the half-width of LLR-EVT-006 from the route and its level at slant range √(d² + h²) is at least the threshold − 1e-9 dB; each exposed cell reports its level and population (density × cell area), sorted loudest first, and the totals are summed. A half-width of 0 adds the info `noise_below_threshold`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-EVT-014
+STATUS: Active
+STATEMENT: >>>
+Cruise reference: with `agl` the profile's altitude is the required cruise level and its `agl_m` that level minus the terrain; with `amsl` the level is `cruise_altitude_amsl_m`. Both report the AGL range along the profile and the stretches below `min_agl_m` and above `ceiling_agl_m` (when given), with the origin as take-off point. For `amsl` only: the height issues of `heights.height_issues` are added; without a DEM the single warning `heights_not_assessed` says the heights at that level were not assessed and `heights_assessed` is false; a lowest height above ground ≤ 0 adds the critical issue `terrain_above_flight_level`, otherwise stretches below the minimum add the warning `below_min_agl`; the `heights` layer holds the stretches.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+- TYPE: Parent
+  VALUE: REQ-HGT-002
+
+[REQUIREMENT]
+UID: LLR-EVT-015
+STATUS: Active
+STATEMENT: >>>
+Siting and corridor results carry the eVTOL disclaimer `DISCLAIMER_EVTOL`, the rule profile and the `unverified_band` choice used; candidates and routes are reported as scores and figures, never as an approval.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-008

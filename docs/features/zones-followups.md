@@ -26,7 +26,7 @@ zones its airspace checks and flight audits were judged against as an ED-318 fil
 ## Rule profiles (`zone_profile`)
 
 Same choices, default and lookup (`airbrief_core.models.presets.profile_rules`) as airspace:
-`dgca_2021` (default), `conservative_illustrative`, `custom` (= the run's `zone_rules`; sending
+`dgca_2021`, `conservative_illustrative`, `eu_open`, `faa_part107`, `custom` (= the run's `zone_rules`; sending
 `zone_rules` alone makes it `custom`, `custom` without rules or rules with another profile is
 `422`). The API stores the profile with every airspace, flight-audit and eVTOL run, so a later
 change of the default never changes what a stored run meant. Runs stored before profiles have none:

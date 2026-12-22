@@ -1,4 +1,7 @@
-"""Tests for the numpy/scipy fallback in ``airbrief_core._native`` (runs without the C++ kernel)."""
+"""Tests for the numpy/scipy fallback in ``airbrief_core._native`` (runs without the C++ kernel).
+
+covers: REQ-NAT-001
+"""
 
 from __future__ import annotations
 
@@ -44,10 +47,12 @@ def _brute_force_pairs(pos: np.ndarray, act: np.ndarray, thr: float) -> list[tup
     return out
 
 
+# covers: LLR-NAT-001
 def test_backend_is_known() -> None:
     assert _native.BACKEND in ("cpp", "python")
 
 
+# covers: LLR-NAT-001
 def test_force_python_environment_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AIRBRIEF_FORCE_PYTHON", "1")
     module = importlib.reload(_native)
@@ -61,6 +66,7 @@ def test_force_python_environment_variable(monkeypatch: pytest.MonkeyPatch) -> N
         importlib.reload(_native)
 
 
+# covers: LLR-NAT-002, LLR-NAT-003
 def test_min_separation_known_frames() -> None:
     pos = np.array(
         [
@@ -86,6 +92,7 @@ def test_min_separation_known_frames() -> None:
     np.testing.assert_array_equal(j2, jj)
 
 
+# covers: LLR-NAT-003
 @pytest.mark.parametrize("drones", [2, 7, 60, 300])
 def test_min_separation_matches_brute_force(drones: int) -> None:
     rng = np.random.default_rng(1234 + drones)
@@ -99,6 +106,7 @@ def test_min_separation_matches_brute_force(drones: int) -> None:
     np.testing.assert_array_equal(got[2], expected[2])
 
 
+# covers: LLR-NAT-003
 def test_min_separation_kdtree_path_resolves_ties_like_brute_force() -> None:
     # 400 drones on an integer grid: many exact ties at 1 m; KD-tree path (n > 128).
     xs, ys = np.meshgrid(np.arange(20.0), np.arange(20.0))
@@ -113,6 +121,7 @@ def test_min_separation_kdtree_path_resolves_ties_like_brute_force() -> None:
     assert (ii[0], jj[0]) == (expected[1][0], expected[2][0])
 
 
+# covers: LLR-NAT-003, LLR-NAT-005
 def test_empty_inputs() -> None:
     dist, ii, jj = _native.py_min_separation_frames(np.zeros((0, 5, 3)), np.zeros((0, 5)))
     assert dist.shape == (0,) and ii.shape == (0,) and jj.shape == (0,)
@@ -121,6 +130,7 @@ def test_empty_inputs() -> None:
     assert _native.py_pairs_within(np.zeros((3, 0, 3)), np.zeros((3, 0)), 1.0) == []
 
 
+# covers: LLR-NAT-005
 def test_pairs_within_known_and_strict_threshold() -> None:
     pos = np.array(
         [
@@ -140,6 +150,7 @@ def test_pairs_within_known_and_strict_threshold() -> None:
     assert _native.pairs_within(pos, act, 1.5) == pairs
 
 
+# covers: LLR-NAT-005
 def test_pairs_within_matches_brute_force() -> None:
     rng = np.random.default_rng(99)
     pos = rng.uniform(-10, 10, size=(8, 40, 3))
@@ -151,6 +162,7 @@ def test_pairs_within_matches_brute_force() -> None:
     assert got == sorted(got, key=lambda p: (p[0], p[1], p[2]))
 
 
+# covers: LLR-NAT-002
 @pytest.mark.parametrize(
     ("positions", "active"),
     [
@@ -169,6 +181,7 @@ def test_invalid_tracks_raise_value_error(positions: np.ndarray, active: np.ndar
         _native.pairs_within(positions, active, 1.0)
 
 
+# covers: LLR-NAT-004
 @pytest.mark.parametrize("threshold", [0.0, -1.0, math.nan, math.inf])
 def test_invalid_threshold_raises(threshold: float) -> None:
     with pytest.raises(ValueError):
@@ -177,12 +190,14 @@ def test_invalid_threshold_raises(threshold: float) -> None:
         _native.pairs_within(np.zeros((1, 2, 3)), np.ones((1, 2)), threshold)
 
 
+# covers: LLR-NAT-004
 def test_threshold_too_small_for_extent_raises() -> None:
     pos = np.array([[[0.0, 0.0, 0.0], [1e7, 0.0, 0.0]]])
     with pytest.raises(ValueError):
         _native.pairs_within(pos, np.ones((1, 2)), 1e-3)
 
 
+# covers: LLR-NAT-007
 def test_points_in_polygon_square_with_open_and_closed_rings() -> None:
     xs = np.array([0.5, 1.5, -0.1, 0.999, 0.25])
     ys = np.array([0.5, 0.5, 0.5, 0.999, 1.25])
@@ -197,6 +212,7 @@ def test_points_in_polygon_square_with_open_and_closed_rings() -> None:
     assert _native.points_in_polygon(xs, ys, *closed_ring).tolist() == expected
 
 
+# covers: LLR-NAT-007
 def test_points_in_polygon_concave() -> None:
     # U shape: the notch (1..2 x 1..3) is outside.
     ring_x = [0, 3, 3, 2, 2, 1, 1, 0]
@@ -206,6 +222,7 @@ def test_points_in_polygon_concave() -> None:
     assert _native.py_points_in_polygon(xs, ys, ring_x, ring_y).tolist() == [True, False, True, True]
 
 
+# covers: LLR-NAT-007
 def test_points_in_polygon_validation() -> None:
     with pytest.raises(ValueError):
         _native.py_points_in_polygon([0.0], [0.0, 1.0], [0, 1, 1], [0, 0, 1])

@@ -1,0 +1,194 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: ground risk
+UID: AB-LLR-GRK
+VERSION: Issue 1
+DATE: 2026-11-21
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/groundrisk.py`, written from the code as read on 2026-11-21 (RS-13): the table lookup, the distance functions and the constants. The table values themselves (`SORA_IGRC_COLUMNS`, `SORA_IGRC_ROWS`, `SORA_GRID_SIZES`, the assembly bands) live in `airbrief_core/models/presets.py`, which was not read; their check against JARUS SORA 2.5 is a planned verification case. Design: `docs/lifecycle/06-design/lld-grk.md`.
+
+Not yet covered (planned): `contingency_volume`, `build_operational_volume`, the density grid, the adjacent-area integration, assembly search, landing search and the two run functions. The test that appears to cover these requirements is `tests/core/test_groundrisk.py` (and `test_landing.py`); none carries a trace tag yet and none was run. Not machine-checked.
+<<<
+
+[REQUIREMENT]
+UID: LLR-GRK-001
+STATUS: Active
+STATEMENT: >>>
+The table column is the first, left to right, whose dimension limit and speed limit are both at or above the aircraft's maximum dimension and maximum speed; when none is, there is no column.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-002
+
+[REQUIREMENT]
+UID: LLR-GRK-002
+STATUS: Active
+STATEMENT: >>>
+The density row is the first after row 0 whose upper bound is absent or strictly greater than the density, so a density equal to a bound falls in the higher band; row 0 (controlled ground area) is chosen only by the `controlled` flag.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-002
+
+[REQUIREMENT]
+UID: LLR-GRK-003
+STATUS: Active
+STATEMENT: >>>
+`igrc_lookup` raises `AnalysisError("invalid_params")` when the dimension or the speed is not finite or not greater than 0, or when the density is not finite or is negative, with the offending values in the details.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-007
+
+[REQUIREMENT]
+UID: LLR-GRK-004
+STATUS: Active
+STATEMENT: >>>
+`igrc_lookup` returns `(class, column label, band label, small-aircraft flag)`; the class is the table value at the chosen row and column, and None when there is no column or the cell holds no value, in which case the column label says "Beyond table".
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-007
+- TYPE: Parent
+  VALUE: REQ-GRK-002
+
+[REQUIREMENT]
+UID: LLR-GRK-005
+STATUS: Active
+STATEMENT: >>>
+When a take-off mass is given and is at most 0.25 kg and the speed is at most 25 m/s, `igrc_lookup` returns class 1 with the small-aircraft flag true, whatever the row and column; without a take-off mass the rule is not applied.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+COMMENT: >>>
+The limits are `SORA_SMALL_UAS_MASS_KG` and `SORA_SMALL_UAS_SPEED_MS`; the values 0.25 kg and 25 m/s are from the function's description, the constants were not read.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-002
+
+[REQUIREMENT]
+UID: LLR-GRK-006
+STATUS: Active
+STATEMENT: >>>
+`ballistic_distance_m(speed, height)` is `speed * sqrt(2 * max(0, height) / g)` with g = 9.80665 m/s2.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-001
+
+[REQUIREMENT]
+UID: LLR-GRK-007
+STATUS: Active
+STATEMENT: >>>
+In the earlier footprint method the buffer is the ballistic distance from the planned height at the maximum speed when `buffer_rule` is `ballistic`, and the planned height itself (1:1) otherwise.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-008
+
+[REQUIREMENT]
+UID: LLR-GRK-008
+STATUS: Active
+STATEMENT: >>>
+`auto_grid_m(height)` returns the cell size of the first row of the grid-size table whose maximum height is at or above the height (with 1e-9 m of tolerance), and the last row's size for any greater height.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-002
+
+[REQUIREMENT]
+UID: LLR-GRK-009
+STATUS: Active
+STATEMENT: >>>
+`adjacent_distance_m(speed)` returns the raw distance `speed * 180 s` and that distance held between 5 km and 35 km.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-003
+
+[REQUIREMENT]
+UID: LLR-GRK-010
+STATUS: Active
+STATEMENT: >>>
+`assembly_band(people)` is `unknown` for no figure, `lt_40k` below the lower band limit, `40k_400k` from the lower to the upper limit with both ends included, and `gt_400k` above.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-004
+
+[REQUIREMENT]
+UID: LLR-GRK-011
+STATUS: Active
+STATEMENT: >>>
+`density_band(density)` returns the label of the density row for the density, and `igrc_table` marks that row; both raise `AnalysisError("invalid_params")` for a non-finite or negative density, as `igrc_lookup` does (LLR-GRK-003).
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Until 2026-11-22 both helpers read a non-finite density as 0, the least restrictive band (PR-002, fixed). Their callers in the module pass finite densities held at 0 or above.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-002
+
+[REQUIREMENT]
+UID: LLR-GRK-012
+STATUS: Active
+STATEMENT: >>>
+Computation is bounded: the density grid is coarsened beyond 2,000,000 candidate cells in its bounding box, samples at most 8 points per axis per cell and 4,000,000 points in all; the adjacent area is sampled every 500 m, with a larger step beyond 250,000 points; volume buffers use 16 segments per quarter circle.
+<<<
+VERIFICATION: Analysis, Test
+VERIFICATION_NOTE: The constants were read; how they are applied (`_grid_cells`, `_density_grid`, `_adjacent`) was not, and is a planned LLR. tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-002
+
+[REQUIREMENT]
+UID: LLR-GRK-013
+STATUS: Active
+STATEMENT: >>>
+The landing score weights are slope 0.4, land cover 0.4 and population 0.2; land-cover scores are grass or open ground 1.0, farmland 0.8, other 0.4, forest 0.1, built-up 0 and water 0, with unmapped ground counted as "other"; the slope limit is 15 degrees, the population score reaches 0 at 50,000 people per km2, cells are 30 m and double in size beyond 5,000 cells, and at most 10 candidates are returned.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_landing.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-005

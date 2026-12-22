@@ -148,6 +148,7 @@ class _RawViolation:
     limit: float
 
 
+# @relation(LLR-SHW-001, scope=function)
 def _clean_track(track: TrackInput) -> _Track:
     """Duplicate timestamps keep the last position."""
     t = np.asarray(track.times, dtype=np.float64)
@@ -180,6 +181,7 @@ def _clean_track(track: TrackInput) -> _Track:
     )
 
 
+# @relation(LLR-SHW-007, scope=function)
 def _polygon_param(value: GeoJSON | None, label: str) -> BaseGeometry | None:
     if value is None:
         return None
@@ -210,6 +212,7 @@ def _interp_tracks(
     return out
 
 
+# @relation(LLR-SHW-003, scope=function)
 def _time_grid(t0: float, duration: float, rate: float) -> NDArray[np.float64]:
     count = int(math.floor(duration * rate + 1e-6)) + 1
     return t0 + np.arange(count, dtype=np.float64) / rate
@@ -256,6 +259,8 @@ def _group_conflicts(
 
     Returns arrays ``(i, j, start_frame, end_frame, closest_frame, min_dist)`` sorted by start
     frame then pair. The closest frame is the earliest frame with the minimum distance.
+
+    @relation(LLR-SHW-004, scope=function)
     """
     if not pairs:
         empty_i = np.empty(0, dtype=np.int64)
@@ -286,6 +291,7 @@ def _group_conflicts(
     return ev_i[chrono], ev_j[chrono], ev_start[chrono], ev_end[chrono], ev_best[chrono], ev_dist[chrono]
 
 
+# @relation(LLR-SHW-005, scope=function)
 def _central_difference(values: NDArray[np.float64], half: int, rate: float) -> NDArray[np.float64]:
     """Windowed central difference along axis 0 (one-sided at the ends)."""
     frames = values.shape[0]
@@ -311,6 +317,7 @@ def _collection(features: list[GeoJSON]) -> GeoJSON:
     return {"type": "FeatureCollection", "features": features}
 
 
+# @relation(LLR-SHW-007, scope=function)
 def derived_show_box(
     xs: list[NDArray[np.float64]], ys: list[NDArray[np.float64]], margin_m: float
 ) -> BaseGeometry:
@@ -325,6 +332,7 @@ def derived_show_box(
     )
 
 
+# @relation(LLR-SHW-008, scope=function)
 def audience_buffer(params: ShowParams, max_height_m: float, max_speed_ms: float) -> ShowAudienceBuffer:
     """The audience distance for ``params.audience_buffer_rule`` (step 7 of the module docstring)."""
     height = max(0.0, float(max_height_m))
@@ -365,6 +373,7 @@ class _Pads:
     phases_unchecked: list[str]
 
 
+# @relation(LLR-SHW-010, scope=function)
 def pad_spacing(
     tracks: list[_Track], xs: list[NDArray[np.float64]], ys: list[NDArray[np.float64]],
     zs: list[NDArray[np.float64]], params: ShowParams, t_start: float, t_end: float,
@@ -430,6 +439,7 @@ def pad_spacing(
     return _Pads(spacing=spacing, total_conflicts=total, features=features, phases_unchecked=unchecked)
 
 
+# @relation(LLR-SHW-006, scope=function)
 def _endurance_violations(airborne: NDArray[np.bool_], rate: float, endurance_s: float) -> list[_RawViolation]:
     """Drones airborne for longer than ``endurance_s`` in total (frames count ``1 / rate`` s)."""
     cumulative = np.cumsum(airborne, axis=0, dtype=np.float64) / rate
@@ -446,6 +456,8 @@ def _endurance_violations(airborne: NDArray[np.bool_], rate: float, endurance_s:
     return out
 
 
+# @relation(LLR-SHW-001, LLR-SHW-002, LLR-SHW-003, LLR-SHW-004, LLR-SHW-005, LLR-SHW-006, scope=function)
+# @relation(LLR-SHW-007, LLR-SHW-009, LLR-SHW-011, LLR-SHW-012, scope=function)
 def run(params: ShowParams, ctx: AnalysisContext) -> ShowResult:
     """Validate a drone show (see the module docstring)."""
     issues: list[Issue] = list(ctx.issues)

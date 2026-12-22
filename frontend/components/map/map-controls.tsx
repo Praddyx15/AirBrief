@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import {
   ArrowDown,
   ArrowLeft,
@@ -75,20 +76,21 @@ export function arrangeControls(options: {
 }
 
 function PanPad({ onPan, tooltipSide, labelled = true }: { onPan: (dx: number, dy: number) => void; tooltipSide: "left" | "top"; labelled?: boolean }) {
+  const t = useTranslations("map.controls");
   return (
     <div
       role={labelled ? "group" : undefined}
-      aria-label={labelled ? "Pan the map" : undefined}
+      aria-label={labelled ? t("pan") : undefined}
       className="grid grid-cols-3 rounded border border-border bg-surface/95"
     >
       <span aria-hidden />
-      <IconButton label="Pan north" side={tooltipSide} size="icon-sm" icon={<ArrowUp />} onClick={() => onPan(0, -PAN_PX)} />
+      <IconButton label={t("panNorth")} side={tooltipSide} size="icon-sm" icon={<ArrowUp />} onClick={() => onPan(0, -PAN_PX)} />
       <span aria-hidden />
-      <IconButton label="Pan west" side={tooltipSide} size="icon-sm" icon={<ArrowLeft />} onClick={() => onPan(-PAN_PX, 0)} />
+      <IconButton label={t("panWest")} side={tooltipSide} size="icon-sm" icon={<ArrowLeft />} onClick={() => onPan(-PAN_PX, 0)} />
       <span aria-hidden />
-      <IconButton label="Pan east" side={tooltipSide} size="icon-sm" icon={<ArrowRight />} onClick={() => onPan(PAN_PX, 0)} />
+      <IconButton label={t("panEast")} side={tooltipSide} size="icon-sm" icon={<ArrowRight />} onClick={() => onPan(PAN_PX, 0)} />
       <span aria-hidden />
-      <IconButton label="Pan south" side={tooltipSide} size="icon-sm" icon={<ArrowDown />} onClick={() => onPan(0, PAN_PX)} />
+      <IconButton label={t("panSouth")} side={tooltipSide} size="icon-sm" icon={<ArrowDown />} onClick={() => onPan(0, PAN_PX)} />
       <span aria-hidden />
     </div>
   );
@@ -103,6 +105,7 @@ function PanPad({ onPan, tooltipSide, labelled = true }: { onPan: (dx: number, d
  * controls move into a second column. Touch-only devices get no keyboard help button.
  */
 export function MapControls({ mapRef, view3d, onView3dChange, onFit, basemap, onShowShortcuts, className }: MapControlsProps) {
+  const t = useTranslations("map.controls");
   const layout = useMapOverlay();
   const obstacleRef = useMapObstacle("controls");
   const pan = (dx: number, dy: number) => mapRef.current?.panBy([dx, dy]);
@@ -118,12 +121,12 @@ export function MapControls({ mapRef, view3d, onView3dChange, onFit, basemap, on
   });
 
   const zoomBar = (
-    <div role="toolbar" aria-label="Map view" aria-orientation="vertical" className="flex flex-col rounded border border-border bg-surface/95">
-      <IconButton label="Zoom in" shortcut="+" side="left" size="icon-sm" icon={<Plus />} onClick={() => mapRef.current?.zoomIn()} />
-      <IconButton label="Zoom out" shortcut="-" side="left" size="icon-sm" icon={<Minus />} onClick={() => mapRef.current?.zoomOut()} />
+    <div role="toolbar" aria-label={t("view")} aria-orientation="vertical" className="flex flex-col rounded border border-border bg-surface/95">
+      <IconButton label={t("zoomIn")} shortcut="+" side="left" size="icon-sm" icon={<Plus />} onClick={() => mapRef.current?.zoomIn()} />
+      <IconButton label={t("zoomOut")} shortcut="-" side="left" size="icon-sm" icon={<Minus />} onClick={() => mapRef.current?.zoomOut()} />
       <span aria-hidden className="mx-1.5 h-px bg-border" />
       <IconButton
-        label="Fit to data"
+        label={t("fit")}
         shortcut="F"
         side="left"
         size="icon-sm"
@@ -133,7 +136,7 @@ export function MapControls({ mapRef, view3d, onView3dChange, onFit, basemap, on
       />
       {view3d ? (
         <IconButton
-          label="Reset north and tilt to 50°"
+          label={t("resetNorth")}
           side="left"
           size="icon-sm"
           icon={<Compass />}
@@ -150,10 +153,10 @@ export function MapControls({ mapRef, view3d, onView3dChange, onFit, basemap, on
       <Popover>
         <div className="rounded border border-border bg-surface/95">
           <PopoverTrigger asChild>
-            <IconButton label="Pan the map" side="left" size="icon-sm" icon={<Move />} />
+            <IconButton label={t("pan")} side="left" size="icon-sm" icon={<Move />} />
           </PopoverTrigger>
         </div>
-        <PopoverContent side="left" align="start" aria-label="Pan the map" className="w-auto p-1" data-print="hide">
+        <PopoverContent side="left" align="start" aria-label={t("pan")} className="w-auto p-1" data-print="hide">
           <PanPad onPan={pan} tooltipSide="top" labelled={false} />
         </PopoverContent>
       </Popover>
@@ -164,33 +167,36 @@ export function MapControls({ mapRef, view3d, onView3dChange, onFit, basemap, on
       <ToggleGroup
         type="single"
         size="sm"
-        aria-label="Map perspective"
+        aria-label={t("perspective")}
         value={view3d ? "3d" : "2d"}
         onValueChange={(v) => {
           if (v === "2d" || v === "3d") onView3dChange(v === "3d");
         }}
         className="bg-surface/95"
       >
-        <ToggleGroupItem value="2d" aria-label="2D map view">
-          2D
+        <ToggleGroupItem value="2d" aria-label={t("view2d")}>
+          {t("short2d")}
         </ToggleGroupItem>
-        <ToggleGroupItem value="3d" aria-label="3D map view, tilted 50 degrees">
-          3D
+        <ToggleGroupItem value="3d" aria-label={t("view3d")}>
+          {t("short3d")}
         </ToggleGroupItem>
       </ToggleGroup>
 
       {showKeys ? (
         <div className="rounded border border-border bg-surface/95">
-          <IconButton label="Keyboard shortcuts" shortcut="?" side="left" size="icon-sm" icon={<Keyboard />} onClick={onShowShortcuts} />
+          <IconButton label={t("shortcuts")} shortcut="?" side="left" size="icon-sm" icon={<Keyboard />} onClick={onShowShortcuts} />
         </div>
       ) : null}
 
       {showNote ? (
         <p className="max-w-44 rounded border border-border bg-surface/95 px-2 py-1 text-right text-xs text-fg-muted">
-          No basemap (offline mode).{" "}
-          <Link href="/settings" className="text-accent-text underline">
-            Change in Settings
-          </Link>
+          {t.rich("noBasemap", {
+            link: (chunks) => (
+              <Link href="/settings" className="text-accent-text underline">
+                {chunks}
+              </Link>
+            ),
+          })}
         </p>
       ) : null}
     </>

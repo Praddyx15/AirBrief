@@ -22,6 +22,7 @@ import {
   Printer,
   Wrench,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AnalysisSummary, IssueList } from "@/components/report/analysis-summary";
 import { AnalysisCsvItems, PACK_KINDS, analysisEnvelope, analysisGeojson } from "@/components/report/analysis-export";
 import { BRIEF_MODE, briefHref } from "@/components/report/brief-href";
+import { briefLinkHref, findBriefLink } from "@/lib/brief-links";
 import { ExportItem, useExportSaver } from "@/components/report/export-items";
 import { GeometrySvg } from "@/components/report/geometry-svg";
 import { MAX_LAYER_FEATURES, buildMapLayers } from "@/components/report/map-layers";
@@ -139,6 +141,7 @@ function ExportMenu({
   features: DatasetFeatureCollection | null;
   measurements: readonly MeasurementItem[] | null;
 }) {
+  const t = useTranslations("report");
   const [open, setOpen] = useState(false);
   const meta = useMeta().data;
   const saver = useExportSaver();
@@ -190,7 +193,7 @@ function ExportMenu({
         {
           key: "analysis-kml",
           ...ANALYSIS_EXPORT_LABEL.kml,
-          description: "Needs the AirBrief API: not available in the read-only demo",
+          description: t("export.needsApi"),
           name: `${base}.kml`,
         },
       );
@@ -209,12 +212,12 @@ function ExportMenu({
       <PopoverTrigger asChild>
         <Button size="sm" variant="secondary">
           <Download aria-hidden />
-          Export
+          {t("export.button")}
           <ChevronDown aria-hidden />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="max-h-[min(75vh,36rem)] w-80 overflow-y-auto p-1">
-        <ul aria-label="Export formats" className="flex flex-col">
+        <ul aria-label={t("view.exportFormats")} className="flex flex-col">
           {entries.map((entry) => (
             <li key={entry.key}>
               <ExportItem
@@ -231,7 +234,7 @@ function ExportMenu({
           ))}
           {completedAnalysis && !DEMO_MODE ? (
             <>
-              <li className="mt-1 border-t border-border px-2 pb-0.5 pt-1.5 text-xs font-medium text-fg-muted">Analysis CSV tables</li>
+              <li className="mt-1 border-t border-border px-2 pb-0.5 pt-1.5 text-xs font-medium text-fg-muted">{t("view.analysisCsvTables")}</li>
               {open ? <AnalysisCsvItems analysis={completedAnalysis} base={`${name}-${completedAnalysis.kind}`} saver={saver} /> : null}
             </>
           ) : null}
@@ -242,7 +245,7 @@ function ExportMenu({
                 className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm font-medium text-fg no-underline hover:bg-surface pointer-coarse:min-h-11"
               >
                 <FileStack aria-hidden className="size-4 text-fg-muted" />
-                Create brief
+                {t("view.createBrief")}
               </Link>
             </li>
           ) : null}
@@ -254,36 +257,57 @@ function ExportMenu({
 
 function DatasetSummary({ file }: { file: FileInfo }) {
   const units = useUnits();
-  const t = file.totals;
+  const t = useTranslations("report.view");
+  const totals = file.totals;
   const source = crsSourceLabel(file.crs_source);
   return (
     <div className="space-y-3">
-      <KpiGrid label="Dataset summary">
-        <KpiTile label="Features" value={formatNumber(file.feature_count)} explanation={`${file.layer_count} layer${file.layer_count === 1 ? "" : "s"}`} />
+      <KpiGrid label={t("datasetSummary")}>
+        <KpiTile label={t("features")} value={formatNumber(file.feature_count)} explanation={t("layerCount", { count: file.layer_count })} />
         <KpiTile
-          label="Coordinate system"
-          value={file.crs ?? "Unknown"}
-          explanation={source ? `From ${source}` : "Not detected"}
+          label={t("crs")}
+          value={file.crs ?? t("unknown")}
+          explanation={source ? t("crsFrom", { source }) : t("notDetected")}
           tone={file.crs ? "neutral" : "warn"}
-          toneLabel="Features not measured"
+          toneLabel={t("notMeasuredTone")}
         />
-        <KpiTile label="File" value={fileTypeLabel(file.file_type) ?? "—"} explanation={formatBytes(file.size_bytes)} />
-        <KpiTile label="Measured" value={formatNumber(t?.measured ?? null)} explanation={t ? `${t.not_applicable} not applicable, ${t.unsupported + t.skipped + t.error} not measured` : undefined} />
-        <KpiTile label="Total area" value={areaParts(t?.area_m2 ?? null, units)} explanation={t ? `Perimeter ${formatLength(t.perimeter_m, units)}` : undefined} />
-        <KpiTile label="Total length" value={lengthParts(t?.length_m ?? null, units)} explanation={t && t.length_3d_m > 0 ? `3D ${formatLength(t.length_3d_m, units)}` : undefined} />
+        <KpiTile label={t("file")} value={fileTypeLabel(file.file_type) ?? "—"} explanation={formatBytes(file.size_bytes)} />
+        <KpiTile
+          label={t("measured")}
+          value={formatNumber(totals?.measured ?? null)}
+          explanation={
+            totals
+              ? t("measuredDetail", {
+                  notApplicable: String(totals.not_applicable),
+                  notMeasured: String(totals.unsupported + totals.skipped + totals.error),
+                })
+              : undefined
+          }
+        />
+        <KpiTile
+          label={t("totalArea")}
+          value={areaParts(totals?.area_m2 ?? null, units)}
+          explanation={totals ? t("perimeterValue", { length: formatLength(totals.perimeter_m, units) }) : undefined}
+        />
+        <KpiTile
+          label={t("totalLength")}
+          value={lengthParts(totals?.length_m ?? null, units)}
+          explanation={totals && totals.length_3d_m > 0 ? t("length3dValue", { length: formatLength(totals.length_3d_m, units) }) : undefined}
+        />
       </KpiGrid>
       {file.layers.length > 0 ? (
         <p className="text-sm text-fg-muted">
-          <span className="font-medium text-fg">Layers: </span>
+          <span className="font-medium text-fg">{t("layersLabel")} </span>
           {file.layers.map((l) => `${l.name} (${l.feature_count})`).join(", ")}
         </p>
       ) : null}
-      {file.issues.length > 0 ? <IssueList issues={file.issues} label="Dataset issues" /> : null}
+      {file.issues.length > 0 ? <IssueList issues={file.issues} label={t("datasetIssues")} /> : null}
     </div>
   );
 }
 
 function StatusCell({ item }: { item: MeasurementItem }) {
+  const t = useTranslations("report.view");
   const m = item.measurement;
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
@@ -291,7 +315,7 @@ function StatusCell({ item }: { item: MeasurementItem }) {
       {m.repaired ? (
         <Badge variant="warn">
           <Wrench aria-hidden />
-          Repaired
+          {t("repaired")}
         </Badge>
       ) : null}
     </span>
@@ -300,23 +324,24 @@ function StatusCell({ item }: { item: MeasurementItem }) {
 
 /** Below 768 px (screen only): one card per feature, with the numbers first (PLAN: tables become cards). */
 function MeasurementCards({ items, totals, units }: { items: readonly MeasurementItem[]; totals: MeasurementTotals | null; units: Units }) {
+  const t = useTranslations("report.view");
   return (
     <div className="space-y-2 md:hidden print:hidden">
-      <ul className="space-y-2" aria-label="Measurements per feature">
+      <ul className="space-y-2" aria-label={t("measurementsPerFeature")}>
         {items.map((i) => {
           const m = i.measurement;
           const values: [string, string][] = [];
-          if (m.area_m2 !== null) values.push(["Area", formatArea(m.area_m2, units)]);
-          if (m.perimeter_m !== null) values.push(["Perimeter", formatLength(m.perimeter_m, units)]);
-          if (m.length_m !== null) values.push(["Length", formatLength(m.length_m, units)]);
-          if (m.length_3d_m !== null) values.push(["3D length", formatLength(m.length_3d_m, units)]);
-          if (m.deviation_pct !== null) values.push(["Geodesic Δ", formatPercent(m.deviation_pct, { maximumFractionDigits: 4 })]);
+          if (m.area_m2 !== null) values.push([t("area"), formatArea(m.area_m2, units)]);
+          if (m.perimeter_m !== null) values.push([t("perimeter"), formatLength(m.perimeter_m, units)]);
+          if (m.length_m !== null) values.push([t("length"), formatLength(m.length_m, units)]);
+          if (m.length_3d_m !== null) values.push([t("length3d"), formatLength(m.length_3d_m, units)]);
+          if (m.deviation_pct !== null) values.push([t("geodesicDelta"), formatPercent(m.deviation_pct, { maximumFractionDigits: 4 })]);
           return (
             <li key={i.feature_index} className="rounded border border-border bg-surface p-3 text-xs">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <p className="min-w-0 break-words text-sm font-medium">
-                  <span className="num mr-1.5 text-xs font-normal text-fg-muted">#{i.feature_index}</span>
-                  {i.name ?? "Unnamed"}
+                  <span className="num mr-1.5 text-xs font-normal text-fg-muted">{t("featureNumber", { index: String(i.feature_index) })}</span>
+                  {i.name ?? t("unnamed")}
                 </p>
                 <StatusCell item={i} />
               </div>
@@ -329,11 +354,11 @@ function MeasurementCards({ items, totals, units }: { items: readonly Measuremen
                   </div>
                 ))}
                 <div className="min-w-0">
-                  <dt className="text-fg-muted">Type</dt>
+                  <dt className="text-fg-muted">{t("type")}</dt>
                   <dd className="break-words text-fg">{i.geometry_type}</dd>
                 </div>
                 <div className="min-w-0">
-                  <dt className="text-fg-muted">Layer</dt>
+                  <dt className="text-fg-muted">{t("layer")}</dt>
                   <dd className="break-words text-fg">{i.layer}</dd>
                 </div>
               </dl>
@@ -344,17 +369,17 @@ function MeasurementCards({ items, totals, units }: { items: readonly Measuremen
       {totals ? (
         <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded border border-border bg-elevated p-3 text-xs">
           <div className="col-span-2 font-medium text-fg">
-            <dt className="inline">Totals: </dt>
+            <dt className="inline">{t("totalsLabel")} </dt>
             <dd className="inline">
-              {formatNumber(totals.measured)} measured of {formatNumber(totals.feature_count)}
+              {t("measuredOf", { measured: formatNumber(totals.measured), total: formatNumber(totals.feature_count) })}
             </dd>
           </div>
           {(
             [
-              ["Area", formatArea(totals.area_m2, units)],
-              ["Perimeter", formatLength(totals.perimeter_m, units)],
-              ["Length", formatLength(totals.length_m, units)],
-              ["3D length", formatLength(totals.length_3d_m, units)],
+              [t("area"), formatArea(totals.area_m2, units)],
+              [t("perimeter"), formatLength(totals.perimeter_m, units)],
+              [t("length"), formatLength(totals.length_m, units)],
+              [t("length3d"), formatLength(totals.length_3d_m, units)],
             ] as const
           ).map(([label, value]) => (
             <div key={label} className="min-w-0">
@@ -370,24 +395,25 @@ function MeasurementCards({ items, totals, units }: { items: readonly Measuremen
 
 function MeasurementsTable({ data }: { data: AllMeasurements }) {
   const units = useUnits();
+  const t = useTranslations("report.view");
   const { items, total, totals } = data;
   return (
     <div className="space-y-1">
       <MeasurementCards items={items} totals={totals} units={units} />
       <Table className="text-xs" containerClassName="hidden md:block print:block">
-        <caption className="sr-only">Measurements per feature</caption>
+        <caption className="sr-only">{t("measurementsPerFeature")}</caption>
         <TableHeader>
           <TableRow>
-            <TableHead className="text-right">#</TableHead>
-            <TableHead>Name</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead className="text-right">Area</TableHead>
-            <TableHead className="text-right">Perimeter</TableHead>
-            <TableHead className="text-right">Length</TableHead>
-            <TableHead className="text-right">3D length</TableHead>
-            <TableHead className="text-right">Geodesic Δ</TableHead>
-            <TableHead>Type</TableHead>
-            <TableHead>Layer</TableHead>
+            <TableHead className="text-right">{t("number")}</TableHead>
+            <TableHead>{t("name")}</TableHead>
+            <TableHead>{t("status")}</TableHead>
+            <TableHead className="text-right">{t("area")}</TableHead>
+            <TableHead className="text-right">{t("perimeter")}</TableHead>
+            <TableHead className="text-right">{t("length")}</TableHead>
+            <TableHead className="text-right">{t("length3d")}</TableHead>
+            <TableHead className="text-right">{t("geodesicDelta")}</TableHead>
+            <TableHead>{t("type")}</TableHead>
+            <TableHead>{t("layer")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -397,7 +423,7 @@ function MeasurementsTable({ data }: { data: AllMeasurements }) {
               <TableRow key={i.feature_index}>
                 <TableCell className="num text-right">{i.feature_index}</TableCell>
                 <TableCell className="max-w-[16rem]">
-                  <span className="block truncate">{i.name ?? "Unnamed"}</span>
+                  <span className="block truncate">{i.name ?? t("unnamed")}</span>
                   {m.reason ? <span className="block text-fg-muted">{m.reason}</span> : null}
                 </TableCell>
                 <TableCell>
@@ -420,7 +446,7 @@ function MeasurementsTable({ data }: { data: AllMeasurements }) {
           <TableFooter>
             <TableRow>
               <TableHead scope="row" colSpan={3} className="text-fg">
-                Totals ({formatNumber(totals.measured)} measured of {formatNumber(totals.feature_count)})
+                {t("totalsRow", { measured: formatNumber(totals.measured), total: formatNumber(totals.feature_count) })}
               </TableHead>
               <TableCell className="num whitespace-nowrap text-right">{formatArea(totals.area_m2, units)}</TableCell>
               <TableCell className="num whitespace-nowrap text-right">{formatLength(totals.perimeter_m, units)}</TableCell>
@@ -433,20 +459,17 @@ function MeasurementsTable({ data }: { data: AllMeasurements }) {
       </Table>
       {total > items.length ? (
         <p className="text-xs text-fg-muted">
-          Showing the first {formatNumber(items.length)} of {formatNumber(total)} features. Export the CSV for all of
-          them.
+          {t("showingFirst", { shown: formatNumber(items.length), total: formatNumber(total) })}
         </p>
       ) : null}
-      <p className="text-xs text-fg-muted">
-        Areas and lengths are computed in a local equal-area / transverse-Mercator projection per feature; Geodesic Δ
-        is the difference from the ellipsoidal (geodesic) value.
-      </p>
+      <p className="text-xs text-fg-muted">{t("methodNote")}</p>
     </div>
   );
 }
 
 function AnalysisSection({ analysis, datasetId }: { analysis: AnalysisInfo; datasetId: string | null }) {
   const units = useUnits();
+  const t = useTranslations("report.view");
   const active = isAnalysisActive(analysis.status);
   return (
     <section aria-labelledby="report-analysis" className="print-break-before space-y-4">
@@ -455,26 +478,26 @@ function AnalysisSection({ analysis, datasetId }: { analysis: AnalysisInfo; data
           {analysisKindLabel(analysis.kind)}
         </h2>
         <p className="num text-xs text-fg-muted">
-          {analysis.finished_at ? `Finished ${formatDate(analysis.finished_at, { withTime: true })}` : `Created ${formatDate(analysis.created_at, { withTime: true })}`}
+          {analysis.finished_at
+            ? t("finished", { date: formatDate(analysis.finished_at, { withTime: true }) })
+            : t("created", { date: formatDate(analysis.created_at, { withTime: true }) })}
           {analysis.duration_ms !== null ? ` · ${formatDuration(analysis.duration_ms / 1000)}` : ""}
-          {analysis.datapack && PACK_KINDS.has(analysis.kind) ? ` · data pack ${analysis.datapack}` : ""}
-          {analysis.backend ? ` · ${analysis.backend === "cpp" ? "native kernel" : "Python"}` : ""}
+          {analysis.datapack && PACK_KINDS.has(analysis.kind) ? ` · ${t("dataPack", { name: analysis.datapack })}` : ""}
+          {analysis.backend ? ` · ${analysis.backend === "cpp" ? t("nativeKernel") : t("python")}` : ""}
         </p>
       </div>
 
       {datasetId && analysis.dataset_id && analysis.dataset_id !== datasetId ? (
         <Alert variant="warn">
-          <AlertTitle>Different dataset</AlertTitle>
-          <AlertDescription>This analysis was run on another dataset than the one shown above.</AlertDescription>
+          <AlertTitle>{t("differentDatasetTitle")}</AlertTitle>
+          <AlertDescription>{t("differentDataset")}</AlertDescription>
         </Alert>
       ) : null}
 
       {analysis.datapack_synthetic && PACK_KINDS.has(analysis.kind) ? (
         <Alert variant="warn">
-          <AlertTitle>Synthetic data</AlertTitle>
-          <AlertDescription>
-            Computed with the synthetic demo data pack: terrain, population and obstacles are invented for testing.
-          </AlertDescription>
+          <AlertTitle>{t("syntheticTitle")}</AlertTitle>
+          <AlertDescription>{t("synthetic")}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -482,13 +505,13 @@ function AnalysisSection({ analysis, datasetId }: { analysis: AnalysisInfo; data
         <div className="space-y-2 rounded border border-border p-4" aria-busy="true">
           <p className="flex items-center gap-2 text-sm">
             <Loader2 className="size-4 animate-spin text-accent motion-reduce:animate-none" aria-hidden />
-            {analysis.status === "PENDING" ? "Queued" : `Running${analysis.stage ? `: ${analysis.stage}` : ""}`}
+            {analysis.status === "PENDING" ? t("queued") : analysis.stage ? t("runningStage", { stage: analysis.stage }) : t("running")}
           </p>
-          <Progress value={analysis.progress * 100} label="Analysis progress" />
-          <p className="text-xs text-fg-muted">This page updates when the analysis finishes.</p>
+          <Progress value={analysis.progress * 100} label={t("analysisProgress")} />
+          <p className="text-xs text-fg-muted">{t("updatesWhenDone")}</p>
         </div>
       ) : analysis.status === "FAILED" || analysis.status === "CANCELLED" ? (
-        <ErrorState error={analysis.error ?? { code: "cancelled", message: "The analysis was cancelled." }} />
+        <ErrorState error={analysis.error ?? { code: "cancelled", message: t("cancelled") }} />
       ) : (
         <AnalysisSummary analysis={analysis} units={units} />
       )}
@@ -497,6 +520,7 @@ function AnalysisSection({ analysis, datasetId }: { analysis: AnalysisInfo; data
 }
 
 function AnalysesPicker({ datasetId }: { datasetId: string }) {
+  const t = useTranslations("report.view");
   const mine = useMyDatasetAnalysisIds(datasetId);
   const analyses = useAnalyses(datasetId, { ids: mine });
   const items = analyses.data?.items ?? [];
@@ -504,7 +528,7 @@ function AnalysesPicker({ datasetId }: { datasetId: string }) {
   return (
     <section aria-labelledby="report-analyses" className="space-y-2" data-print="hide">
       <h2 id="report-analyses" className="text-lg font-semibold">
-        Add an analysis to this report
+        {t("addAnalysis")}
       </h2>
       <ul className="divide-y divide-border rounded border border-border">
         {items.map((a) => (
@@ -519,10 +543,10 @@ function AnalysesPicker({ datasetId }: { datasetId: string }) {
                 href={workspaceHref({ datasetId, analysisId: a.id }, "/w/report")}
                 className="text-accent-text underline-offset-4 hover:underline"
               >
-                Include
+                {t("include")}
                 <span className="sr-only">
                   {" "}
-                  {analysisKindLabel(a.kind)} from {formatDate(a.created_at, { withTime: true })}
+                  {t("includeWhat", { kind: analysisKindLabel(a.kind), date: formatDate(a.created_at, { withTime: true }) })}
                 </span>
               </Link>
             ) : (
@@ -536,11 +560,48 @@ function AnalysesPicker({ datasetId }: { datasetId: string }) {
 }
 
 /** Each mode mounts only while shown, so the report's queries do not run behind the brief. */
+/**
+ * `?brief=<sha256>`, the link FlightMD puts on a report planned with a brief: opens the brief
+ * this browser made with that hash. The API keeps no briefs, so elsewhere it can only say so.
+ */
+function BriefByHash({ sha256 }: { sha256: string }) {
+  const t = useTranslations("report.view");
+  const router = useRouter();
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    const link = findBriefLink(sha256);
+    if (link) router.replace(briefLinkHref(link));
+    else setMissing(true);
+  }, [sha256, router]);
+
+  if (!missing) {
+    return (
+      <p role="status" className="text-sm text-fg-muted">
+        {t("lookingForBrief")}
+      </p>
+    );
+  }
+  const valid = /^[0-9a-f]{64}$/i.test(sha256);
+  return (
+    <section aria-labelledby="brief-missing" className="max-w-2xl space-y-3">
+      <h1 id="brief-missing" className="text-xl font-semibold text-fg">
+        {valid ? t("briefNotHere") : t("notBriefHash")}
+      </h1>
+      <p className="text-sm text-fg">{t("briefNotKept")}</p>
+      <p className="break-all font-mono text-xs text-fg-muted">{t("sha256", { hash: sha256 })}</p>
+      <Button variant="outline" size="sm" asChild>
+        <Link href="/w">{t("openWorkspace")}</Link>
+      </Button>
+    </section>
+  );
+}
+
 export function ReportView() {
   const { datasetId: datasetParam, analysisId } = useWorkspaceParams();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  const t = useTranslations("report.view");
   const mode = searchParams.get("mode") === BRIEF_MODE ? "brief" : "report";
   const analysis = useAnalysis(analysisId);
   const datasetId = datasetParam ?? analysis.data?.dataset_id ?? null;
@@ -558,23 +619,26 @@ export function ReportView() {
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
 
+  const briefHash = searchParams.get("brief");
+  if (briefHash) return <BriefByHash sha256={briefHash} />;
+
   return (
     <Tabs value={mode} onValueChange={setMode} className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2" data-print="hide">
         <Button variant="ghost" size="sm" asChild>
           <Link href={backHref}>
             <ArrowLeft aria-hidden />
-            Back to the workspace
+            {t("backToWorkspace")}
           </Link>
         </Button>
-        <TabsList aria-label="Report or operation brief">
+        <TabsList aria-label={t("modes")}>
           <TabsTrigger value="report">
             <FileText aria-hidden />
-            Report
+            {t("report")}
           </TabsTrigger>
           <TabsTrigger value="brief">
             <FileStack aria-hidden />
-            Brief
+            {t("brief")}
           </TabsTrigger>
         </TabsList>
       </div>
@@ -591,6 +655,7 @@ export function ReportView() {
 
 function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null; analysisId: string | null }) {
   const units = useUnits();
+  const t = useTranslations("report.view");
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
 
   const analysis = useAnalysis(analysisId);
@@ -613,16 +678,16 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
     return (
       <EmptyState
         icon={<FileQuestion />}
-        title="Nothing to report yet"
+        title={t("nothingTitle")}
         headingLevel="h1"
-        description="Open a dataset in the workspace and choose Report, or pick a recent dataset. A brief can combine analyses from your history."
+        description={t("nothing")}
         action={
           <div className="flex flex-wrap justify-center gap-2">
             <Button asChild>
-              <Link href="/w">Go to the workspace</Link>
+              <Link href="/w">{t("goToWorkspace")}</Link>
             </Button>
             <Button asChild variant="secondary">
-              <Link href={briefHref()}>Create a brief</Link>
+              <Link href={briefHref()}>{t("createABrief")}</Link>
             </Button>
           </div>
         }
@@ -632,7 +697,7 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
 
   const fileInfo = file.data ?? null;
   const analysisInfo = analysis.data ?? null;
-  const title = fileInfo?.filename ?? (analysisInfo ? analysisKindLabel(analysisInfo.kind) : "Report");
+  const title = fileInfo?.filename ?? (analysisInfo ? analysisKindLabel(analysisInfo.kind) : t("report"));
 
   return (
     <article className="space-y-8" aria-labelledby="report-title">
@@ -640,7 +705,7 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => window.print()}>
             <Printer aria-hidden />
-            Print
+            {t("print")}
           </Button>
           <ExportMenu
             file={fileInfo}
@@ -654,16 +719,16 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
       <header className="space-y-2 border-b border-border pb-4">
         <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-fg-muted">
           <FileText className="size-3.5" aria-hidden />
-          AirBrief report
+          {t("airbriefReport")}
         </p>
         <h1 id="report-title" className="break-words text-2xl font-semibold tracking-tight">
-          {file.isPending && datasetId ? "Loading report…" : title}
+          {file.isPending && datasetId ? t("loadingReport") : title}
         </h1>
         <p className="num flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
-          {generatedAt ? <span>Generated {generatedAt}</span> : null}
-          {datasetId ? <span className="break-all">Dataset {datasetId}</span> : null}
-          {analysisId ? <span className="break-all">Analysis {analysisId}</span> : null}
-          <span>Units: {units}</span>
+          {generatedAt ? <span>{t("generated", { date: generatedAt })}</span> : null}
+          {datasetId ? <span className="break-all">{t("datasetId", { id: datasetId })}</span> : null}
+          {analysisId ? <span className="break-all">{t("analysisId", { id: analysisId })}</span> : null}
+          <span>{t("units", { units })}</span>
         </p>
       </header>
 
@@ -671,14 +736,14 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
         <section aria-labelledby="report-dataset" className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="report-dataset" className="text-lg font-semibold">
-              Dataset
+              {t("dataset")}
             </h2>
             {fileInfo ? <FileStatusBadge status={fileInfo.status} file={fileInfo} /> : null}
           </div>
           {file.isPending ? (
             <div aria-busy="true">
               <span className="sr-only" role="status">
-                Loading the dataset…
+                {t("loadingDataset")}
               </span>
               <SkeletonText lines={4} />
             </div>
@@ -689,16 +754,16 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
               retrying={file.isFetching}
               actions={
                 <Button size="sm" variant="ghost" asChild>
-                  <Link href="/w">Back to datasets</Link>
+                  <Link href="/w">{t("backToDatasets")}</Link>
                 </Button>
               }
             />
           ) : fileInfo?.status === "FAILED" ? (
-            <ErrorState error={fileInfo.error ?? "Processing failed."} title={`Could not process ${fileInfo.filename}`} />
+            <ErrorState error={fileInfo.error ?? t("processingFailed")} title={t("couldNotProcess", { filename: fileInfo.filename })} />
           ) : fileInfo && !completed ? (
             <Alert variant="info" icon={<Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}>
-              <AlertTitle>Still processing</AlertTitle>
-              <AlertDescription>The report fills in when processing finishes.</AlertDescription>
+              <AlertTitle>{t("stillProcessingTitle")}</AlertTitle>
+              <AlertDescription>{t("stillProcessing")}</AlertDescription>
             </Alert>
           ) : fileInfo ? (
             <DatasetSummary file={fileInfo} />
@@ -709,7 +774,7 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
       {(datasetId && completed) || analysisInfo?.status === "COMPLETED" ? (
         <section aria-labelledby="report-map" className="space-y-3">
           <h2 id="report-map" className="text-lg font-semibold">
-            Overview map
+            {t("overviewMap")}
           </h2>
           {features.isPending && completed ? (
             <Skeleton className="aspect-[16/9] w-full" />
@@ -719,13 +784,16 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
             <GeometrySvg
               layers={mapLayers}
               units={units}
-              title={`Overview map of ${title}${analysisInfo ? ` with ${analysisKindLabel(analysisInfo.kind).toLowerCase()} layers` : ""}`}
+              title={
+                analysisInfo
+                  ? t("mapTitleWith", { title, kind: analysisKindLabel(analysisInfo.kind).toLowerCase() })
+                  : t("mapTitle", { title })
+              }
             />
           )}
           {skipped.length > 0 ? (
             <p className="text-xs text-fg-muted">
-              Not drawn (more than {formatNumber(MAX_LAYER_FEATURES)} features): {skipped.join(", ")}. They are included
-              in the GeoJSON export.
+              {t("notDrawn", { max: formatNumber(MAX_LAYER_FEATURES), layers: skipped.join(", ") })}
             </p>
           ) : null}
         </section>
@@ -734,12 +802,12 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
       {datasetId && completed ? (
         <section aria-labelledby="report-measurements" className="space-y-3">
           <h2 id="report-measurements" className="text-lg font-semibold">
-            Measurements
+            {t("measurements")}
           </h2>
           {measurements.isPending ? (
             <div aria-busy="true">
               <span className="sr-only" role="status">
-                Loading measurements…
+                {t("loadingMeasurements")}
               </span>
               <SkeletonText lines={6} />
             </div>
@@ -755,7 +823,7 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
         analysis.isPending ? (
           <div aria-busy="true" className="space-y-3">
             <span className="sr-only" role="status">
-              Loading the analysis…
+              {t("loadingAnalysis")}
             </span>
             <Skeleton className="h-6 w-48" />
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -775,14 +843,10 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
 
       <section aria-labelledby="report-disclaimers" className={cn("print-avoid-break space-y-2 border-t border-border pt-4 text-xs text-fg-muted")}>
         <h2 id="report-disclaimers" className="text-sm font-semibold text-fg">
-          Disclaimers and data sources
+          {t("disclaimers")}
         </h2>
         <p className="font-medium text-fg">{DISCLAIMER}.</p>
-        <p>
-          Airspace zones are illustrative rules applied around aerodrome reference points, not an official airspace
-          map. Population grids are modelled estimates; ground-risk numbers are evidence for a SORA-style assessment,
-          not the assessment itself. Always obtain the official permission for your flight.
-        </p>
+        <p>{t("airspaceNote")}</p>
         <ul className="space-y-0.5">
           {DATA_ATTRIBUTIONS.map((a) => (
             <li key={a.label}>
@@ -790,7 +854,7 @@ function ReportBody({ datasetParam, analysisId }: { datasetParam: string | null;
             </li>
           ))}
         </ul>
-        <p>Generated by AirBrief (MIT licence).</p>
+        <p>{t("generatedBy")}</p>
       </section>
     </article>
   );

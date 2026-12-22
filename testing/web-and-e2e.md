@@ -10,15 +10,16 @@ cd frontend
 npm ci
 npm run lint          # ESLint, no warnings allowed
 npm run typecheck     # next typegen, then tsc --noEmit
+npm test              # Vitest: the known-answer tests in lib/*.test.ts
 npm run build         # production build; must end with the route table and no errors
 ```
 
-`app/globals.css` is generated from the suite tokens (`design/suite-tokens.json`) by
+`app/globals.css` is generated from the shared design tokens (`design/design-tokens.json`) by
 `node scripts/gen-tokens.mjs`; `pytest tests/frontend` checks their contrast.
 
 ## End to end: Playwright and axe-core
 
-25 spec files in `frontend/e2e/`, run one at a time (`workers: 1`) against a real API and a
+28 spec files in `frontend/e2e/`, run one at a time (`workers: 1`) against a real API and a
 production build of the web app, with the synthetic `demo` pack. Most of them also run axe-core
 and fail on serious or critical accessibility violations.
 
@@ -52,7 +53,12 @@ PLAYWRIGHT_BROWSERS_PATH=0 PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000 E2E_API_URL
 
 `PLAYWRIGHT_BROWSERS_PATH=0` keeps the browser inside `frontend/node_modules`, matched to this
 Playwright version, instead of the user-wide cache. A full run takes 40 to 60 minutes; one file:
-`npm run e2e -- e2e/zones.spec.ts`; one test: `npm run e2e -- -g "Open in FlightMD"`.
+`npm run e2e -- e2e/zones.spec.ts`; one test: `npm run e2e -- -g "Open in FlightMD"`. CI runs the
+suite in two halves side by side, `E2E_HALF=1 npm run e2e` and `E2E_HALF=2 npm run e2e`, each
+against its own API; a half fails the same way here. `FIRST_HALF` in `playwright.config.ts` lists
+the first half's files, chosen so both take about as long; the second half is every other file.
+When one half grows much slower, move a file across (`npx playwright test --list` with each
+`E2E_HALF` shows what runs where).
 
 Expected: every test passes (152 on 2026-10-30, about 45 minutes in all). On a machine short of memory a test can fail with "Target
 crashed" (Chromium was killed); close other programs and run that file again. If a test fails

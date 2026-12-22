@@ -25,7 +25,9 @@ None of this makes a brief an authorisation. It is still evidence for planning, 
 - `layers.<key>.source_url` for OpenStreetMap layers: the Overpass server that answered. When the
   main server (`overpass-api.de`) is overloaded the seed falls back to a mirror. The mirror then
   shows in the manifest and in the brief's provenance ("osm_overpass via overpass.private.coffee"),
-  and the seed prints `[obstacles] served by the mirror …`.
+  and the seed prints `[obstacles] served by …, not …`. A server of your own (`OVERPASS_URL`,
+  `--overpass`) is asked first and recorded by its scheme and host only, since a paid instance
+  carries its key in the path.
 
 Anyone can recompute `content_sha256` from the layer files. List the files named in the manifest:
 

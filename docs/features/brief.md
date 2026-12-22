@@ -60,6 +60,7 @@ its main tables cut to 8 rows, its notes and disclaimer) to the sections it info
 | Ground risk | ground risk (iGRC evidence, density, footprint, SORA 2.5 operational volume terms, adjacent area, assemblies) |
 | Environment | environment (sun, planned window against the daylight profile, magnetic declination, wind at height, power lines and masts) |
 | Line of sight | line of sight (visual and radio line of sight, Fresnel clearance, hidden patch, observers, radio paths) |
+| Containment and contingency | ground risk with an operational volume (contingency volume, ground risk buffer, the landing candidates with score, slope, land cover and density; "Landing candidates not assessed" when the pack had neither terrain nor land cover) and line of sight (area in visual line of sight, largest hidden patch, the route in sight) |
 | Survey and spray effort | survey (GSD or GSD range over the relief, photos, flight time, batteries, transit, GCPs, storage, spray mix and tank loads) |
 | Flight audit | flight audit (height limit, training-area exits, distance from take-off, zones crossed, "not assessed" banners) |
 | Drone show | show (separation, violations, derived or given box, audience rule and formula, pads, endurance, origin) |
@@ -77,7 +78,8 @@ Identical messages are said once.
 
 **Provenance** (`provenance`):
 
-- `airbrief_version`, `schema_version` (results) and `brief_schema_version` (1.0);
+- `airbrief_version`, `schema_version` (results) and `brief_schema_version` (1.2: 1.1 added the
+  zone file dates, 1.2 the containment section);
 - `started_utc` / `finished_utc`: the earliest start and latest finish of the analyses;
 - per analysis: data pack and synthetic flag, backend, times, `params_sha256` and `result_sha256`
   (SHA-256 of the **canonical JSON**, see below), and `input_sha256`, the SHA-256 of the uploaded
@@ -161,7 +163,7 @@ the browser with the same shape, and KML and CSV need the API):
 | Kind | Tables |
 |---|---|
 | airspace | `all` (zones, obstacles, grid cells, profile, aerodromes, below-minimum and above-ceiling stretches), `zones`, `obstacles`, `grid`, `profile`, `aerodromes`, `height_segments` |
-| ground_risk (operational volume) | `all`, `volume`, `terms`, `grid`, `assemblies`, `hotspots` |
+| ground_risk (operational volume) | `all`, `volume`, `terms`, `grid`, `assemblies`, `landing`, `hotspots` |
 | ground_risk (earlier footprint method) | `cells`, `hotspots` |
 | flight_audit | `all` (profile, exceedances, training-area exits, distance-from-take-off segments, zones), `profile`, `exceedances`, `area_exits`, `distance`, `zones` |
 | line_of_sight | `all`, `observers`, `radio_paths`, `radio_profile`, `route_hidden` |
@@ -213,7 +215,9 @@ With the synthetic demo pack (`python -m seed.datapack --synthetic --name demo`)
    (3 found, 3 clearance conflicts, tallest 65 m), Ground risk (iGRC 5, density 4,789 people/km²,
    8,598 people, footprint 1.76 km²);
    Environment, Line of sight, Survey and spray effort, Flight audit, Drone show and eVTOL listed as
-   "Not assessed"; in the provenance, the input file SHA-256 of `bengaluru_survey.kml`
+   "Not assessed"; a *Containment and contingency* card with the contingency volume (46.6 m), the
+   ground risk buffer and ten landing candidates (#1 scores 84.5: the synthetic playing field), or
+   that section "Not assessed" for a ground-risk run without the operational volume; in the provenance, the input file SHA-256 of `bengaluru_survey.kml`
    (`c3baa8beb603164f41284d67c60a702492d64f7cf7b19026832a95e155f65987`) for both analyses.
 4. **Print / Save as PDF**: one A4 page (the toolbar says the text scale).
 5. **Download bundle (.zip)**: open `brief.html` offline; `provenance.json` lists the SHA-256 of
@@ -225,7 +229,8 @@ With the synthetic demo pack (`python -m seed.datapack --synthetic --name demo`)
 
 - `tests/core/test_brief.py` — canonical JSON and hashes, metric formatting, every section present
   and "not assessed", each module's B1 facts (flight-audit exits and distance, show box, audience
-  rule, pads, endurance, origin, ground-risk volume, environment, line of sight, height reference),
+  rule, pads, endurance, origin, ground-risk volume, environment, line of sight, height reference,
+  the containment section from ground risk and line of sight and its partial and not-assessed cases),
   cross-checks (grouped areas, duplicates once), synthetic watermark rules, self-contained HTML
   with every user text (operator, reference, notes, feature names) escaped.
 - `tests/core/test_kml_write.py` — the shared KML writer round-trips through the hardened reader;
@@ -241,4 +246,7 @@ With the synthetic demo pack (`python -m seed.datapack --synthetic --name demo`)
 
 ## Linking a flown flight back to its brief
 
-Under the printed preview the brief's SHA-256 is shown with a copy button. Paste it into FlightMD's upload form (planning brief) and FlightMD keeps it in the report as `metadata.planning_brief_sha256` (schema 1.7). Audit that report in AirBrief and the flight audit says which brief the flight was planned with, with a link when the brief was built in the same browser (the API stores no briefs, so this browser's list, `airbrief-briefs` in localStorage, is the only record). The brief of the flight audit itself shows the hash as a fact.
+Under the printed preview the brief's SHA-256 is shown with a copy button. Paste it into FlightMD's upload form (planning brief) and FlightMD keeps it in the report as `metadata.planning_brief_sha256` (schema 1.7). Audit that report in AirBrief and the flight audit says which brief the flight was planned with, with a link when the brief was built in the same browser (the API stores no briefs, so this browser's list, `airbrief-briefs` in localStorage, is the only record). The brief of the flight audit itself shows the hash as a fact. FlightMD's report links back with
+`/w/report?brief=<sha256>`: in the browser that made the brief it opens in brief mode with its
+dataset and analyses; anywhere else the page says the brief was not made there and shows the
+hash, so a bundle can be matched to it.

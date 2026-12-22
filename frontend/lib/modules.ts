@@ -11,6 +11,7 @@ import type { Layer, PickingInfo } from "@deck.gl/core";
 import type { HatchAtlas } from "./colors";
 import { formatDate, formatHeight, formatLength, formatNumber, formatSpeed, formatUtcOffset } from "./format";
 import { DAYLIGHT_PROFILE_SHORT } from "./labels";
+import { tr } from "./messages";
 import type { Units } from "./store";
 import type { AnalysisInfo, AnalysisKind, DatasetFeatureCollection, FeatureCollection, FileInfo, ZoneKind } from "./types";
 
@@ -46,64 +47,64 @@ export interface ModuleMetaEntry {
 export const MODULE_META: Readonly<Record<ModuleId, ModuleMetaEntry>> = {
   measure: {
     id: "measure",
-    label: "Measure",
-    description: "Area, perimeter and length of every feature, with the CRS and geodesic check used.",
+    label: tr("app.moduleMeta.measure.label"),
+    description: tr("app.moduleMeta.measure.description"),
     icon: "Ruler",
     kinds: [],
   },
   airspace: {
     id: "airspace",
-    label: "Airspace",
-    description: "Indicative airspace zones, ceilings, terrain and obstacles for a planned flight.",
+    label: tr("app.moduleMeta.airspace.label"),
+    description: tr("app.moduleMeta.airspace.description"),
     icon: "Plane",
     kinds: ["airspace"],
   },
   "ground-risk": {
     id: "ground-risk",
-    label: "Ground risk",
-    description: "SORA 2.5 evidence: the operational volume, people under and around it, and the intrinsic ground risk class.",
+    label: tr("app.moduleMeta.groundRisk.label"),
+    description: tr("app.moduleMeta.groundRisk.description"),
     icon: "Users",
     kinds: ["ground_risk"],
   },
   evtol: {
     id: "evtol",
-    label: "eVTOL",
-    description: "Score vertiport sites and route an air-taxi corridor between two of them.",
+    label: tr("app.moduleMeta.evtol.label"),
+    description: tr("app.moduleMeta.evtol.description"),
     icon: "Building2",
     kinds: ["evtol_siting", "evtol_corridor"],
   },
   shows: {
     id: "shows",
-    label: "Shows",
-    description: "Validate a drone-show choreography: separation, dynamics, geofence and audience safety.",
+    label: tr("app.moduleMeta.shows.label"),
+    description: tr("app.moduleMeta.shows.description"),
     icon: "Sparkles",
     kinds: ["show"],
   },
   survey: {
     id: "survey",
-    label: "Survey",
-    description: "Estimate mapping or spraying effort over an area or a corridor: GSD over relief, photos, batteries, time, GCPs and spray mix.",
+    label: tr("app.moduleMeta.survey.label"),
+    description: tr("app.moduleMeta.survey.description"),
     icon: "Grid3x3",
     kinds: ["survey"],
   },
   "flight-audit": {
     id: "flight-audit",
-    label: "Flight audit",
-    description: "Audit a flown track (FlightMD, GPX, KML or CSV) against height limits, zones, a training area and distance from take-off.",
+    label: tr("app.moduleMeta.flightAudit.label"),
+    description: tr("app.moduleMeta.flightAudit.description"),
     icon: "Route",
     kinds: ["flight_audit"],
   },
   environment: {
     id: "environment",
-    label: "Environment",
-    description: "Sun and civil twilight, magnetic declination, wind at height and nearby power lines and masts, as evidence.",
+    label: tr("app.moduleMeta.environment.label"),
+    description: tr("app.moduleMeta.environment.description"),
     icon: "Sun",
     kinds: ["environment"],
   },
   "line-of-sight": {
     id: "line-of-sight",
-    label: "Line of sight",
-    description: "Terrain viewshed from the pilot and observers, and radio path Fresnel clearance, as geometric evidence.",
+    label: tr("app.moduleMeta.lineOfSight.label"),
+    description: tr("app.moduleMeta.lineOfSight.description"),
     icon: "RadioTower",
     kinds: ["line_of_sight"],
   },
@@ -152,9 +153,9 @@ function stringParam(params: Record<string, unknown>, key: string): string | nul
 }
 
 function zoneRulesPart(p: Readonly<Record<string, unknown>>): string | null {
-  if (p.zone_profile === "custom" || p.zone_rules) return "custom rules";
+  if (p.zone_profile === "custom" || p.zone_rules) return tr("app.summary.customRules");
   // no zone_profile: stored before profiles, with the conservative rules
-  return p.zone_profile === "dgca_2021" ? null : "conservative rules";
+  return p.zone_profile === "dgca_2021" ? null : tr("app.summary.conservativeRules");
 }
 
 function resultField(analysis: AnalysisInfo, key: string): unknown {
@@ -178,38 +179,46 @@ export function analysisParamsSummary(
     const v = resultField(analysis, key);
     return typeof v === "number" && Number.isFinite(v) ? v : null;
   };
-  const agl = (m: number | null) => (m === null ? null : `${formatHeight(m, units)} AGL`);
+  const agl = (m: number | null) => (m === null ? null : tr("app.summary.agl", { height: formatHeight(m, units) }));
   // A planned height in its reference (airbrief_core heights): "120 m above take-off", "1,050 m AMSL".
   const planned = (m: number | null, reference: unknown) =>
-    m === null ? null : reference === "takeoff" ? `${formatHeight(m, units)} above take-off` : reference === "amsl" ? `${formatHeight(m, units)} AMSL` : agl(m);
+    m === null
+      ? null
+      : reference === "takeoff"
+        ? tr("app.summary.aboveTakeoff", { height: formatHeight(m, units) })
+        : reference === "amsl"
+          ? tr("app.summary.amsl", { height: formatHeight(m, units) })
+          : reference === "ellipsoid"
+            ? tr("app.summary.aboveEllipsoid", { height: formatHeight(m, units) })
+            : agl(m);
   const parts: (string | null)[] = [];
   switch (analysis.kind) {
     case "airspace":
       parts.push(planned(numberParam(p, "altitude_agl_m") ?? resultNumber("altitude_agl_m"), p.height_reference));
-      if (p.grid !== false) parts.push("grid");
+      if (p.grid !== false) parts.push(tr("app.summary.grid"));
       parts.push(zoneRulesPart(p));
       if (Array.isArray(p.zone_dataset_ids) && p.zone_dataset_ids.length > 0) {
-        parts.push(`zones from ${formatNumber(p.zone_dataset_ids.length)} layer${p.zone_dataset_ids.length === 1 ? "" : "s"}`);
+        parts.push(tr("app.summary.zoneLayers", { count: p.zone_dataset_ids.length }));
       }
       break;
     case "ground_risk": {
       const dim = numberParam(p, "max_dimension_m");
       const speed = numberParam(p, "max_speed_ms");
-      parts.push(dim === null ? null : `${formatLength(dim, units)} span`);
+      parts.push(dim === null ? null : tr("app.summary.span", { length: formatLength(dim, units) }));
       parts.push(speed === null ? null : formatSpeed(speed, units));
       parts.push(agl(numberParam(p, "altitude_agl_m")));
-      if (p.buffer_rule === "ballistic") parts.push("ballistic buffer");
-      if (p.volume && typeof p.volume === "object") parts.push("SORA 2.5 volume");
-      if (Array.isArray(p.assemblies) && p.assemblies.length > 0) parts.push(`${formatNumber(p.assemblies.length)} event${p.assemblies.length === 1 ? "" : "s"}`);
+      if (p.buffer_rule === "ballistic") parts.push(tr("app.summary.ballisticBuffer"));
+      if (p.volume && typeof p.volume === "object") parts.push(tr("app.summary.soraVolume"));
+      if (Array.isArray(p.assemblies) && p.assemblies.length > 0) parts.push(tr("app.summary.events", { count: p.assemblies.length }));
       break;
     }
     case "evtol_siting": {
       const top = numberParam(p, "top_n");
       const sep = numberParam(p, "min_separation_km");
-      parts.push(top === null ? null : `top ${formatNumber(top)}`);
-      parts.push(sep === null ? null : `${formatLength(sep * 1000, units)} apart`);
+      parts.push(top === null ? null : tr("app.summary.top", { count: formatNumber(top) }));
+      parts.push(sep === null ? null : tr("app.summary.apart", { length: formatLength(sep * 1000, units) }));
       parts.push(zoneRulesPart(p));
-      if (p.unverified_band === "exclude") parts.push("airport bands kept out");
+      if (p.unverified_band === "exclude") parts.push(tr("app.summary.airportBandsOut"));
       break;
     }
     case "evtol_corridor": {
@@ -217,23 +226,23 @@ export function analysisParamsSummary(
       const to = stringParam(p, "destination_name");
       const width = numberParam(p, "corridor_width_m");
       parts.push(from && to ? `${from} → ${to}` : null);
-      parts.push(width === null ? null : `${formatLength(width, units)} wide`);
+      parts.push(width === null ? null : tr("app.summary.wide", { length: formatLength(width, units) }));
       parts.push(
         p.cruise_reference === "amsl"
           ? planned(numberParam(p, "cruise_altitude_amsl_m"), "amsl")
           : agl(numberParam(p, "cruise_altitude_agl_m") ?? resultNumber("cruise_altitude_agl_m")),
       );
       parts.push(zoneRulesPart(p));
-      if (p.unverified_band === "exclude") parts.push("airport bands kept out");
+      if (p.unverified_band === "exclude") parts.push(tr("app.summary.airportBandsOut"));
       break;
     }
     case "show": {
       const drones = Array.isArray(p.tracks) ? p.tracks.length : resultNumber("drone_count");
       const sep = numberParam(p, "min_separation_m");
-      parts.push(drones === null ? null : `${formatNumber(drones)} drone${drones === 1 ? "" : "s"}`);
-      parts.push(sep === null ? null : `${formatLength(sep, units)} separation`);
+      parts.push(drones === null ? null : tr("app.summary.drones", { count: drones }));
+      parts.push(sep === null ? null : tr("app.summary.separation", { length: formatLength(sep, units) }));
       if (p.audience_buffer_rule === "ballistic" || p.audience_buffer_rule === "one_to_one") {
-        parts.push(p.audience_buffer_rule === "ballistic" ? "ballistic audience distance" : "1:1 audience distance");
+        parts.push(p.audience_buffer_rule === "ballistic" ? tr("app.summary.ballisticAudience") : tr("app.summary.oneToOneAudience"));
       }
       break;
     }
@@ -244,8 +253,12 @@ export function analysisParamsSummary(
         const spray = p.spray && typeof p.spray === "object" ? (p.spray as Record<string, unknown>) : {};
         const rate = numberParam(spray, "rate_l_per_ha") ?? 20;
         const swath = numberParam(spray, "swath_m") ?? 5;
-        parts.push("Spraying", `${formatNumber(rate)} L/ha`, `${formatLength(swath, units)} swath`);
-        parts.push(coverage === null ? null : `corridor ${formatLength(coverage, units)} wide`);
+        parts.push(
+          tr("app.summary.spraying"),
+          tr("app.summary.rate", { rate: formatNumber(rate) }),
+          tr("app.summary.swath", { length: formatLength(swath, units) }),
+        );
+        parts.push(coverage === null ? null : tr("app.summary.corridor", { length: formatLength(coverage, units) }));
         break;
       }
       const camera = p.camera;
@@ -261,26 +274,26 @@ export function analysisParamsSummary(
       );
       const gsd = numberParam(p, "target_gsd_cm");
       parts.push(
-        gsd !== null ? `${formatNumber(gsd)} cm/px` : planned(numberParam(p, "altitude_agl_m") ?? resultNumber("altitude_agl_m"), p.height_reference),
+        gsd !== null ? tr("app.summary.gsd", { gsd: formatNumber(gsd) }) : planned(numberParam(p, "altitude_agl_m") ?? resultNumber("altitude_agl_m"), p.height_reference),
       );
       const front = numberParam(p, "front_overlap_pct");
       const side = numberParam(p, "side_overlap_pct");
-      parts.push(front !== null && side !== null ? `${formatNumber(front)}/${formatNumber(side)}% overlap` : null);
-      parts.push(coverage === null ? null : `corridor ${formatLength(coverage, units)} wide`);
-      if (p.transit_legs === true) parts.push("transit legs");
+      parts.push(front !== null && side !== null ? tr("app.summary.overlap", { front: formatNumber(front), side: formatNumber(side) }) : null);
+      parts.push(coverage === null ? null : tr("app.summary.corridor", { length: formatLength(coverage, units) }));
+      if (p.transit_legs === true) parts.push(tr("app.summary.transitLegs"));
       break;
     }
     case "flight_audit": {
       const ceiling = numberParam(p, "ceiling_agl_m") ?? resultNumber("ceiling_agl_m");
-      parts.push(ceiling === null ? null : `${formatHeight(ceiling, units)} ceiling`);
+      parts.push(ceiling === null ? null : tr("app.summary.ceiling", { height: formatHeight(ceiling, units) }));
       const flight = resultField(analysis, "flight") as { file_name?: unknown; track_name?: unknown } | undefined;
       const track = p.track && typeof p.track === "object" ? (p.track as { name?: unknown }) : null;
       const flightName = [flight?.file_name, flight?.track_name, track?.name].find((v): v is string => typeof v === "string" && v.length > 0);
       parts.push(flightName ?? null);
       const farLimit = numberParam(p, "max_distance_from_home_m");
-      parts.push(farLimit === null ? null : `${formatLength(farLimit, units)} from take-off`);
+      parts.push(farLimit === null ? null : tr("app.summary.fromTakeoff", { length: formatLength(farLimit, units) }));
       parts.push(zoneRulesPart(p));
-      if (p.band_ceiling === "permission") parts.push("band ceilings as permission");
+      if (p.band_ceiling === "permission") parts.push(tr("app.summary.bandCeilingsPermission"));
       break;
     }
     case "environment": {
@@ -295,7 +308,7 @@ export function analysisParamsSummary(
         ? (p.daylight_profile as keyof typeof DAYLIGHT_PROFILE_SHORT)
         : "india_daylight";
       const minSun = numberParam(p, "min_sun_elevation_deg") ?? 0;
-      parts.push(profile === "custom" ? `sun ≥ ${formatNumber(minSun)}°` : DAYLIGHT_PROFILE_SHORT[profile]);
+      parts.push(profile === "custom" ? tr("app.summary.sun", { degrees: formatNumber(minSun) }) : DAYLIGHT_PROFILE_SHORT[profile]);
       parts.push(agl(numberParam(p, "height_agl_m") ?? resultNumber("height_agl_m")));
       break;
     }
@@ -303,9 +316,15 @@ export function analysisParamsSummary(
       // e.g. "120 m AGL · 2 observers · 2.4 GHz"
       parts.push(agl(numberParam(p, "target_height_agl_m") ?? resultNumber("target_height_agl_m") ?? 120));
       const observers = Array.isArray(p.observers) ? p.observers.length : null;
-      parts.push(observers === null || observers === 0 ? null : `${formatNumber(observers)} observer${observers === 1 ? "" : "s"}`);
+      parts.push(observers === null || observers === 0 ? null : tr("app.summary.observers", { count: observers }));
       const mhz = p.radio_check === false ? null : (numberParam(p, "frequency_mhz") ?? 2400);
-      parts.push(mhz === null ? null : mhz >= 1000 ? `${formatNumber(mhz / 1000, { maximumFractionDigits: 3 })} GHz` : `${formatNumber(mhz)} MHz`);
+      parts.push(
+        mhz === null
+          ? null
+          : mhz >= 1000
+            ? tr("app.summary.ghz", { value: formatNumber(mhz / 1000, { maximumFractionDigits: 3 }) })
+            : tr("app.summary.mhz", { value: formatNumber(mhz) }),
+      );
       break;
     }
     default:
@@ -315,7 +334,7 @@ export function analysisParamsSummary(
   if (batch) {
     // the API lists feature_count; older static demo dumps still have the features
     const n = typeof batch.feature_count === "number" ? batch.feature_count : Array.isArray(batch.features?.features) ? batch.features.features.length : null;
-    parts.push(n === null ? "one result per feature" : `one result per feature (${formatNumber(n)})`);
+    parts.push(n === null ? tr("app.summary.perFeature") : tr("app.summary.perFeatureCount", { count: formatNumber(n) }));
   }
   return parts.filter((s): s is string => Boolean(s)).join(" · ");
 }

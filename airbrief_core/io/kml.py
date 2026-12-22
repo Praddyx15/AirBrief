@@ -387,6 +387,7 @@ def _parse_xml(data: bytes) -> Any:
     return root
 
 
+# @relation(LLR-IO-006, scope=function)
 def parse_kml(data: bytes, layer_prefix: str | None = None) -> list[RawLayer]:
     """Parse KML bytes into layers (one per Document/Folder that directly holds placemarks).
 

@@ -16,7 +16,10 @@ Algorithm (docs/SPEC.md §3 *Flight audit*):
    follows its altitude mode): ``amsl`` (``absolute``) — as FlightMD; ``above_ground``
    (``relativeToGround``) — the recorded value *is* the height above ground; ``above_takeoff``
    (``clampToGround`` or another mode) — heights above the take-off point (AMSL calibrated at
-   take-off whatever ``calibration`` says). A 2D track (no altitudes at all) has no heights to
+   take-off whatever ``calibration`` says); ``ellipsoid`` (chosen, never assumed) — GNSS heights
+   above the WGS84 ellipsoid, made AMSL with the data pack's geoid grid at every fix
+   (``h − N``) and then read as ``amsl`` (without a grid, ``N = 0`` and a warning
+   ``vertical_reference_approximated``). A 2D track (no altitudes at all) has no heights to
    audit: the profile shows 0 m, ``heights_assessed = False`` and an issue
    ``heights_not_assessed`` says so.
 3. **Altitude reference** (the DEM is optional):
@@ -120,7 +123,7 @@ from ..integrations.flightmd import FlightTrack, parse_flightmd_report
 from ..integrations.position_track import parse_position_track
 from ..models.analyses import AuditExceedance, AuditFinding, AuditSegment, FlightAuditParams, FlightAuditResult
 from ..models.common import BBox, GeoJSON, Issue, NearestAerodrome, ProfilePoint, Severity, Verdict, ZoneRing, ZoneRules
-from ..models.presets import DIGITAL_SKY_URL, DISCLAIMER_AIRSPACE, profile_rules
+from ..models.presets import airspace_disclaimer, official_map, profile_rules
 from .base import AnalysisContext
 from .heights import dem_info, index_runs
 from .zones import (
@@ -146,7 +149,7 @@ _POPULATION_MAX_POINTS = 200_000
 _HOME_RING_VERTICES = 72
 
 AltitudeReference = Literal["terrain_calibrated", "terrain_raw", "takeoff_relative", "recorded_agl"]
-HeightsMode = Literal["amsl", "above_ground", "above_takeoff"]
+HeightsMode = Literal["amsl", "above_ground", "above_takeoff", "ellipsoid"]
 Band = Literal["ok", "near", "over"]
 
 
@@ -188,7 +191,10 @@ def _runs(mask: NDArray[np.bool_]) -> list[tuple[int, int]]:
 
 
 def _fraction(e0: float, e1: float) -> float:
-    """Where ``excess`` crosses zero between two fixes, as a fraction of the step (linear)."""
+    """Where ``excess`` crosses zero between two fixes, as a fraction of the step (linear).
+
+    @relation(LLR-AUD-010, scope=function)
+    """
     denom = e1 - e0
     if denom == 0.0:
         return 1.0
@@ -242,7 +248,10 @@ class _Run:
 
 
 def _excess_runs(track: _Track, excess: NDArray[np.float64]) -> list[_Run]:
-    """Runs where ``excess > 0``, each from crossing to crossing (see step 5 of the docstring)."""
+    """Runs where ``excess > 0``, each from crossing to crossing (see step 5 of the docstring).
+
+    @relation(LLR-AUD-010, LLR-AUD-012, scope=function)
+    """
     out: list[_Run] = []
     last = track.n - 1
     for start, end in _runs(excess > 0.0):
@@ -269,7 +278,10 @@ def _times_fields(run: _Run) -> dict[str, float | None]:
 
 
 def _profile_indices(n: int, agl: NDArray[np.float64]) -> NDArray[np.int64]:
-    """Indices kept in the profile: all, or an even decimation plus each bucket's maximum."""
+    """Indices kept in the profile: all, or an even decimation plus each bucket's maximum.
+
+    @relation(LLR-AUD-017, scope=function)
+    """
     if n <= PROFILE_MAX_POINTS:
         return np.arange(n, dtype=np.int64)
     buckets = PROFILE_MAX_POINTS // 2
@@ -286,6 +298,7 @@ def _profile_indices(n: int, agl: NDArray[np.float64]) -> NDArray[np.int64]:
 
 
 def _band(max_agl: float, limit: float) -> Band:
+    """@relation(LLR-AUD-017, scope=function)"""
     if max_agl > limit:
         return "over"
     if max_agl >= limit - NEAR_MARGIN_M:
@@ -294,6 +307,7 @@ def _band(max_agl: float, limit: float) -> Band:
 
 
 def _limit_reason(states: list[ZoneState], index: int, ceiling: float) -> str:
+    """@relation(LLR-AUD-010, scope=function)"""
     state = states[index]
     zone_ceiling = state.ceiling_agl_m
     if zone_ceiling is not None and zone_ceiling < ceiling:
@@ -305,7 +319,10 @@ def _limit_reason(states: list[ZoneState], index: int, ceiling: float) -> str:
 
 
 def _capped_limit_issues(states: list[ZoneState], ceiling: float) -> list[Issue]:
-    """Where zone ceilings undercut the requested one, so the result never shows it as applied."""
+    """Where zone ceilings undercut the requested one, so the result never shows it as applied.
+
+    @relation(LLR-AUD-009, scope=function)
+    """
     default: list[float] = []
     zoned: dict[str, float] = {}
     for s in states:
@@ -344,20 +361,31 @@ def _capped_limit_issues(states: list[ZoneState], ceiling: float) -> list[Issue]
 
 def _raised_band_ceilings(rules: ZoneRules, ceiling: float) -> ZoneRules:
     """The rules with every yellow-above band ceiling raised to at least the flight ceiling, so
-    such a band never wins over a zone with a lower ceiling where they overlap."""
+    such a band never wins over a zone with a lower ceiling where they overlap.
+
+    @relation(LLR-AUD-011, scope=function)
+    """
     def ring(r: ZoneRing) -> ZoneRing:
         if r.ceiling_exceeded_zone != "yellow" or r.ceiling_agl_m is None:
             return r
         return r.model_copy(update={"ceiling_agl_m": max(float(r.ceiling_agl_m), ceiling)})
 
-    raised = [rule.model_copy(update={"rings": [ring(r) for r in rule.rings]}) for rule in rules.rules]
+    raised = []
+    for rule in rules.rules:
+        approach = rule.approach
+        if approach is not None:
+            approach = approach.model_copy(update={"rings": [ring(r) for r in approach.rings]})
+        raised.append(rule.model_copy(update={"rings": [ring(r) for r in rule.rings], "approach": approach}))
     return rules.model_copy(update={"rules": raised})
 
 
 def _segment_reach(agl: NDArray[np.float64]) -> NDArray[np.float64]:
     """Per fix, the highest of its own height and its neighbours': the ends of the segments it is
     on, as the zone hits count them. A fix whose own height is missing stays NaN (unknown: every
-    zone counts there); a neighbour's NaN never hides a known height."""
+    zone counts there); a neighbour's NaN never hides a known height.
+
+    @relation(LLR-AUD-009, scope=function)
+    """
     reach = agl.copy()
     reach[:-1] = np.fmax(reach[:-1], agl[1:])
     reach[1:] = np.fmax(reach[1:], agl[:-1])
@@ -371,7 +399,10 @@ def _yellow_ceiling(state: ZoneState) -> float | None:
 
 
 def _heights_mode(params: FlightAuditParams, flight: FlightTrack, issues: list[Issue]) -> HeightsMode:
-    """How the track's altitudes are read (step 2 of the module docstring)."""
+    """How the track's altitudes are read (step 2 of the module docstring).
+
+    @relation(LLR-AUD-006, scope=function)
+    """
     if params.track is None:
         return "amsl"
     if not flight.has_heights:
@@ -397,8 +428,45 @@ def _heights_mode(params: FlightAuditParams, flight: FlightTrack, issues: list[I
     return "above_takeoff"
 
 
+def _above_geoid(
+    alts: NDArray[np.float64], lons: NDArray[np.float64], lats: NDArray[np.float64], distance: NDArray[np.float64],
+    pack: DataPack | None, issues: list[Issue],
+) -> NDArray[np.float64]:
+    """Heights above the WGS84 ellipsoid made AMSL with the pack's geoid grid: ``h − N`` at each fix
+    (fixes beyond the grid take N interpolated along the track).
+
+    @relation(LLR-AUD-007, scope=function)
+    """
+    geoid = pack.geoid() if pack is not None else None
+    n = np.asarray(geoid.sample(lons, lats), dtype=np.float64) if geoid is not None else np.full(lons.shape, np.nan)
+    if not np.isfinite(n).any():
+        issues.append(Issue(
+            code="vertical_reference_approximated",
+            message=(
+                "The data pack has no geoid grid here: the track's heights above the WGS84 ellipsoid were read as "
+                "AMSL. The geoid lies between −106 m and +85 m from the ellipsoid; the take-off calibration removes "
+                "that offset from the heights above ground, not from the AMSL values."
+            ),
+            severity=Severity.WARNING,
+        ))
+        return alts
+    n = _fill_gaps(n, distance)
+    issues.append(Issue(
+        code="geoid_applied",
+        message=(
+            f"The track's heights above the WGS84 ellipsoid were made AMSL with the data pack's geoid grid: "
+            f"N from {float(np.min(n)):.2f} m to {float(np.max(n)):.2f} m along the track."
+        ),
+        severity=Severity.INFO,
+    ))
+    return alts - n
+
+
 def _coverage_gap(pack: DataPack | None, lons: NDArray[np.float64], lats: NDArray[np.float64]) -> str | None:
-    """Why aerodrome zones were not checked along the flight, or None when they were everywhere."""
+    """Why aerodrome zones were not checked along the flight, or None when they were everywhere.
+
+    @relation(LLR-AUD-013, scope=function)
+    """
     if pack is None:
         return "Airspace not assessed: no data pack covers this flight — aerodrome zones were not checked."
     if "aerodromes" not in pack.layers:
@@ -417,7 +485,10 @@ def _coverage_gap(pack: DataPack | None, lons: NDArray[np.float64], lats: NDArra
 
 
 def _area_polygon(value: GeoJSON) -> BaseGeometry:
-    """The training area as a 2D polygon (a closed line is accepted as its outline)."""
+    """The training area as a 2D polygon (a closed line is accepted as its outline).
+
+    @relation(LLR-AUD-012, scope=function)
+    """
     geom = geojson_to_geometry(value)
     if geom.is_empty:
         raise AnalysisError("invalid_geometry", "The training area is empty", details={"parameter": "training_box"})
@@ -465,6 +536,7 @@ def _segment_feature(index: int, segment: AuditSegment, coords: list[list[float]
 
 
 def _overlaps_armed(finding: AuditFinding, windows: list[list[float]] | None) -> bool | None:
+    """@relation(LLR-AUD-015, scope=function)"""
     if windows is None or finding.t_start_s is None:
         return None
     start = finding.t_start_s
@@ -480,6 +552,7 @@ def _place_findings(
     states: list[ZoneState],
     armed_windows: list[list[float]] | None,
 ) -> tuple[list[AuditFinding], list[GeoJSON]]:
+    """@relation(LLR-AUD-015, scope=function)"""
     times = track.times
     placed: list[AuditFinding] = []
     features: list[GeoJSON] = []
@@ -528,7 +601,11 @@ def _place_findings(
 
 
 def run(params: FlightAuditParams, ctx: AnalysisContext) -> FlightAuditResult:
-    """Audit a flown track against terrain, limits, zones and population (see above)."""
+    """Audit a flown track against terrain, limits, zones and population (see above).
+
+    @relation(LLR-AUD-008, LLR-AUD-009, LLR-AUD-011, LLR-AUD-012, LLR-AUD-013, scope=function)
+    @relation(LLR-AUD-014, LLR-AUD-015, LLR-AUD-016, LLR-AUD-017, scope=function)
+    """
     issues: list[Issue] = list(ctx.issues)
     if params.track is not None:
         ctx.step("Reading position track", 0.02)
@@ -548,9 +625,12 @@ def run(params: FlightAuditParams, ctx: AnalysisContext) -> FlightAuditResult:
     lons = np.ascontiguousarray(pts[:, 0])
     lats = np.ascontiguousarray(pts[:, 1])
     alts = np.ascontiguousarray(pts[:, 2])
+    distance = _cumulative_distance(lons, lats)
+    if mode == "ellipsoid":
+        alts = _above_geoid(alts, lons, lats, distance, ctx.datapack, issues)
+        mode = "amsl"
     n = lons.size
     home_lon, home_lat, home_alt = float(lons[0]), float(lats[0]), float(alts[0])
-    distance = _cumulative_distance(lons, lats)
     total_distance = float(distance[-1])
     times = np.asarray(flight.times, dtype=np.float64) if flight.times is not None else None
     track = _Track(lons=lons, lats=lats, alts=alts, distance=distance, times=times)
@@ -641,6 +721,7 @@ def run(params: FlightAuditParams, ctx: AnalysisContext) -> FlightAuditResult:
     ctx.check_cancelled()
 
     ctx.step("Airspace zones", 0.3)
+    zone_inputs = [*params.user_zones, *params.dataset_zones]
     # the heights flown say which zones' vertical bands the flight was in; band and open-airspace
     # ceilings stay the limits (a 2D track: every zone counts)
     reach = _segment_reach(agl) if heights_assessed else None
@@ -649,7 +730,7 @@ def run(params: FlightAuditParams, ctx: AnalysisContext) -> FlightAuditResult:
         lats,
         pack=pack,
         rules=rules,
-        user_zones=params.user_zones,
+        user_zones=zone_inputs,
         include_datapack_zones=params.include_datapack_zones,
         reach_agl=reach,
     )
@@ -661,7 +742,7 @@ def run(params: FlightAuditParams, ctx: AnalysisContext) -> FlightAuditResult:
             lats,
             pack=pack,
             rules=_raised_band_ceilings(rules, ceiling),
-            user_zones=params.user_zones,
+            user_zones=zone_inputs,
             include_datapack_zones=params.include_datapack_zones,
             reach_agl=reach,
         )
@@ -676,7 +757,7 @@ def run(params: FlightAuditParams, ctx: AnalysisContext) -> FlightAuditResult:
         path_geom,
         pack=pack,
         rules=rules,
-        user_zones=params.user_zones,
+        user_zones=zone_inputs,
         include_datapack_zones=params.include_datapack_zones,
         fixes=(lons, lats, agl) if heights_assessed else None,
     )
@@ -695,7 +776,7 @@ def run(params: FlightAuditParams, ctx: AnalysisContext) -> FlightAuditResult:
         issues.append(
             Issue(
                 code="not_assessed",
-                message=f"{gap} Treat the flight as unverified there and check it on DGCA Digital Sky ({DIGITAL_SKY_URL}).",
+                message=f"{gap} Treat the flight as unverified there and check it on {official_map(rules.jurisdiction)}.",
                 severity=Severity.WARNING,
             )
         )
@@ -921,7 +1002,7 @@ def run(params: FlightAuditParams, ctx: AnalysisContext) -> FlightAuditResult:
         layers["findings"] = _collection(finding_features)
     # Last layer, so an export cut at its feature cap drops the bands before the flight.
     zone_features = ring_polygons(pack, rules, BBox.from_bounds(path_geom.bounds))["features"]
-    zone_features += touched_polygon_zones(path_geom, pack=pack, rules=rules, user_zones=params.user_zones,
+    zone_features += touched_polygon_zones(path_geom, pack=pack, rules=rules, user_zones=zone_inputs,
                                            include_datapack_zones=params.include_datapack_zones)["features"]
     if zone_features:
         layers["zones"] = _collection(zone_features)
@@ -959,7 +1040,7 @@ def run(params: FlightAuditParams, ctx: AnalysisContext) -> FlightAuditResult:
         overflown_population=_r(population, 1),
         max_density_per_km2=_r(max_density, 1),
         footprint_area_km2=_r(footprint_km2, 4),
-        disclaimer=DISCLAIMER_AIRSPACE,
+        disclaimer=airspace_disclaimer(rules.jurisdiction),
         issues=issues,
         layers=layers,
         assessment_complete=gap is None,

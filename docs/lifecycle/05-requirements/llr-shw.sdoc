@@ -1,0 +1,165 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: drone-show validation
+UID: AB-LLR-SHW
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/shows.py`, written from the code as read on 2026-11-22 (RS-13): track checks, origin and local frame, resampling, separation, dynamics, endurance and low-altitude motion, ceiling and geofence, audience distance, pad spacing, verdict and playback frames. Design: `docs/lifecycle/06-design/lld-shw.md`.
+
+Tests: `tests/core/test_shows.py` and `tests/core/test_review_regressions.py` carry `covers:` lines for these ids. The separation kernels (`_native.pairs_within`, `_native.min_separation_frames`) belong to the native item; the refusal of tracks without heights is in `TrackInput` (`models/analyses.py`) and is not described here.
+<<<
+
+[REQUIREMENT]
+UID: LLR-SHW-001
+STATUS: Active
+STATEMENT: >>>
+`run` refuses: no tracks with `no_tracks`; a drone id used by two tracks, non-numeric coordinates, non-finite times or coordinates, a longitude beyond ±180 or latitude beyond ±90 degrees, or tracks spanning no time (latest time − earliest time ≤ 0) with `invalid_params`. Each track is sorted by time (stable) and, of samples with the same time, the last is kept.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-002
+STATUS: Active
+STATEMENT: >>>
+Positions are projected to east and north metres in a `LocalFrame` at the origin. The origin is `origin` when given (`origin_source = "given"`), else the mean of the drones' first positions with the info issue `origin_inferred` (`"inferred"`). Up is the altitude for `relative`; for `absolute` it is the altitude minus the origin's ground altitude, which is the third origin value when given, else the lowest first altitude of all tracks (with the info issue `origin_ground_inferred` when an origin without an altitude was given).
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-003
+STATUS: Active
+STATEMENT: >>>
+All drones are interpolated linearly onto one grid t0 + k / rate, k = 0 .. floor(duration × rate + 1e-6), holding each drone's first and last positions outside its own times. When (floor(duration × rate) + 1) × drones exceeds 6,000,000 the rate becomes floor(((6,000,000 / drones − 1) / duration) × 100) / 100 Hz with the warning `sample_rate_reduced`; when that rate would be below 0.2 Hz the show is refused with `invalid_params`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Memory guard not asked for by REQ-PLN-002: a large show is checked at a lower rate (with a warning) or refused, never silently thinned.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-004
+STATUS: Active
+STATEMENT: >>>
+A drone is airborne in a frame when its up value is greater than `airborne_threshold_m`. Every pair of airborne drones closer than `min_separation_m` (strict, 3D) in a frame is a close pair-frame; consecutive frames of the same pair form one conflict with its start and end time, the time and distance of closest approach (the earliest frame at the minimum) and the ENU midpoint of the pair there. More than 500,000 close pair-frames refuse the show with `too_many_conflicts`. The minimum separation over the show is reported with its pair and time; when fewer than two drones are ever airborne it is None with the info issue `no_airborne_pairs`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-005
+STATUS: Active
+STATEMENT: >>>
+Velocity is the windowed central difference of position over half = max(1, round(`dynamics_window_s` × rate / 2)) frames each side, one-sided at the ends of the show, and acceleration the same applied to velocity; a window that is not whole frames adds the info issue `dynamics_window_adjusted`. Horizontal speed, climb rate, descent rate and 3D acceleration greater than their limits + 1e-9 are violations `speed_h`, `climb`, `descent`, `acceleration`; consecutive frames of one drone over a limit form one violation with the peak value and the limit.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-006
+STATUS: Active
+STATEMENT: >>>
+With `endurance_s`, a drone whose airborne frames total more than `endurance_s` + 1e-9 s (each frame 1 / rate s) is an `endurance` violation from the frame the total passes the limit to its last airborne frame, peak = its total airborne time. With `min_navigation_altitude_m`, frames where up is below that altitude and horizontal speed is greater than `low_altitude_speed_tolerance_ms` + 1e-9 are `low_altitude_motion` violations (limit = the tolerance). Without these parameters the checks are not made.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-007
+STATUS: Active
+STATEMENT: >>>
+Up greater than `ceiling_m` + 1e-9 is a `ceiling` violation. With a `show_box` polygon (`show_box_source = "given"`), an airborne position outside it in 2D is a `geofence` violation, peak = the largest distance outside, limit 0. Without one, the box is the east/north rectangle around every track position widened by `show_box_margin_m` (`"derived"`), the geofence is not checked and the info issue `show_box_derived` is added. A show box or audience area with no polygonal part raises `geometry_type_not_supported`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-008
+STATUS: Active
+STATEMENT: >>>
+`audience_buffer(params, h, v)` with h and v clamped at 0 gives the base distance: `fixed` = `audience_buffer_m`; `one_to_one` = h; `ballistic` = v × √(2h / 9.80665); the distance used is base × (1 + `audience_breach_margin_pct` / 100), with the formula text. `run` passes the greatest up value of the track vertices and the greatest horizontal speed of the show.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-009
+STATUS: Active
+STATEMENT: >>>
+With an audience polygon, an airborne position inside the polygon buffered by the audience distance is an `audience` violation, peak = the smallest distance to the polygon, limit = the distance; the box-to-audience distance is reported, and a box that intersects the buffer adds the warning `box_overlaps_audience_buffer` (a site warning). Without one, the info issue `no_audience` is added. When the distance is greater than 0 the `audience_line` layer is the show box buffered by it.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-010
+STATUS: Active
+STATEMENT: >>>
+`pad_spacing`: drones at or below `airborne_threshold_m` at their first (last) position stand on a take-off (landing) pad; with at least two, the smallest horizontal spacing and its pair are reported and every pair closer than `min_pad_spacing_m` is a pad conflict at the show's first (last) time. At most 200 conflicts are listed (`conflicts_truncated`); more than 100,000 close pairs in a phase list only the closest and mark the list truncated. A phase with fewer than two drones on the ground is not checked and adds the info issue `pads_not_checked`; any pad conflict adds the warning `pad_spacing`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-011
+STATUS: Active
+STATEMENT: >>>
+The verdict is `fail` when there is any conflict, violation or pad conflict, else `caution` on a site warning, else `pass`; it counts every event. At most `max_events` events are listed, conflicts first (in start order) then violations (sorted by start frame, drone, kind); when any are left out `events_truncated` is true with the warning `events_truncated`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-SHW-012
+STATUS: Active
+STATEMENT: >>>
+Playback frames are the positions re-interpolated at `playback_rate_hz` and rounded to 0.01 m, with the origin [lon, lat, ground altitude] and drone ids; when (floor(duration × rate) + 1) × drones exceeds 1,000,000 the rate becomes max((1,000,000 / drones − 1) / duration, 0.001) Hz with the info issue `playback_rate_reduced`. Per drone the result gives airborne seconds (airborne frames / rate), distance flown, greatest up value, horizontal speed, climb, descent and acceleration.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002

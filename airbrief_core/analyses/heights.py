@@ -1,4 +1,4 @@
-"""Terrain-true heights: one planned height read as AGL, above take-off or AMSL.
+"""Terrain-true heights: one planned height read as AGL, above take-off, AMSL or above the ellipsoid.
 
 Definitions (ICAO Annex 2, Chapter 1: *altitude* is measured from mean sea level, *height* from a
 specified datum). With ``h`` the planned value, ``z(x)`` the DEM ground elevation (m AMSL) below
@@ -7,7 +7,11 @@ the aircraft and ``T`` the ground elevation at the take-off point:
 * ``agl`` — the aircraft follows the terrain h above it: ``AGL(x) = h``, ``AMSL(x) = z(x) + h``;
 * ``takeoff`` — the aircraft holds h above the take-off point (DJI "ALT", ArduPilot relative
   altitude): flight level ``L = T + h``, ``AGL(x) = L − z(x)``;
-* ``amsl`` — the aircraft holds a level h above mean sea level: ``L = h``, ``AGL(x) = h − z(x)``.
+* ``amsl`` — the aircraft holds a level h above mean sea level: ``L = h``, ``AGL(x) = h − z(x)``;
+* ``ellipsoid`` — the aircraft holds h above the WGS84 ellipsoid (a GNSS height): with ``N`` the
+  geoid height at the take-off point from the data pack's geoid grid, ``L = h − N``, then as AMSL.
+  N changes little over one flight (EGM2008 near Bengaluru: about 0.05 m per km), which this
+  single value neglects.
 
 Over rising ground a constant flight level comes closer to the ground (120 m above a take-off at
 900 m over ground at 990 m is 30 m AGL); over a valley it climbs above the ceiling.
@@ -26,6 +30,11 @@ the signed excess ``e`` (positive inside the run) a run starts and ends at the l
 ``f = −e₀ / (e₁ − e₀)`` between neighbouring samples, applied to the distance along the route
 (the same rule as the flight audit's exceedances); a run touching an end of the route starts or
 ends there.
+
+Vertical datum (:func:`height_issues`): DEM heights are above the geoid. Without a geoid grid in
+the pack an AMSL plan carries ``vertical_reference_approximated`` (a GNSS height read as AMSL is
+off by N), and so does a plan above the ellipsoid, read with ``N = 0`` (EGM96 spans −106 m to
++85 m). With a grid, an ellipsoid plan notes the N it used (``geoid_applied``).
 
 The DEM is described from the data-pack manifest (:func:`dem_info`): Copernicus DEM is a digital
 surface model (roofs and canopy included) on the EGM2008 geoid (Copernicus DEM Product Handbook),
@@ -74,12 +83,14 @@ REFERENCE_LABELS: dict[str, str] = {
     "agl": "above ground",
     "takeoff": "above take-off",
     "amsl": "AMSL",
+    "ellipsoid": "above the WGS84 ellipsoid",
 }
 """How a planned value reads in text: "120 m above take-off"."""
 
 _M_PER_DEG_LAT = 111_320.0
 
 
+# @relation(LLR-HGT-001, scope=function)
 def index_runs(mask: NDArray[np.bool_] | Sequence[bool]) -> list[tuple[int, int]]:
     """Inclusive ``(start, end)`` index runs of ``True`` in ``mask``."""
     padded = np.concatenate([[False], np.asarray(mask, dtype=bool), [False]]).astype(np.int8)
@@ -89,6 +100,7 @@ def index_runs(mask: NDArray[np.bool_] | Sequence[bool]) -> list[tuple[int, int]
     return list(zip(starts.tolist(), ends.tolist(), strict=True))
 
 
+# @relation(LLR-HGT-002, scope=function)
 def _crossing(d0: float, d1: float, e0: float, e1: float) -> float:
     """Distance where the excess crosses zero between two samples (linear; d1 when undefined)."""
     if not (math.isfinite(e0) and math.isfinite(e1)) or e1 == e0:
@@ -97,6 +109,7 @@ def _crossing(d0: float, d1: float, e0: float, e1: float) -> float:
     return d0 + f * (d1 - d0)
 
 
+# @relation(LLR-HGT-003, scope=function)
 def segments(
     mask: NDArray[np.bool_] | Sequence[bool],
     distance: ArrayLike,
@@ -124,6 +137,7 @@ def segments(
     return out
 
 
+# @relation(LLR-HGT-004, scope=function)
 def height_segments(
     distance: ArrayLike,
     agl: ArrayLike,
@@ -162,6 +176,7 @@ def height_segments(
     return out
 
 
+# @relation(LLR-HGT-009, scope=function)
 def default_takeoff(geom: BaseGeometry) -> tuple[float, float, TakeoffSource]:
     """The take-off point assumed when none is given (see the module docstring)."""
     lines = lineal_part(geom)
@@ -185,13 +200,15 @@ def default_takeoff(geom: BaseGeometry) -> tuple[float, float, TakeoffSource]:
     return float(centre.x), float(centre.y), "centroid"
 
 
-def _sample_one(dem: RasterSampler | None, lon: float, lat: float) -> float | None:
-    if dem is None:
+# @relation(LLR-HGT-011, scope=function)
+def _sample_one(raster: RasterSampler | None, lon: float, lat: float) -> float | None:
+    if raster is None:
         return None
-    value = float(np.asarray(dem.sample(np.array([lon]), np.array([lat])), dtype=np.float64)[0])
+    value = float(np.asarray(raster.sample(np.array([lon]), np.array([lat])), dtype=np.float64)[0])
     return value if math.isfinite(value) else None
 
 
+# @relation(LLR-HGT-010, scope=function)
 def takeoff_point(
     geom: BaseGeometry | None,
     given: Sequence[float] | None,
@@ -199,8 +216,10 @@ def takeoff_point(
     elevation_override: float | None,
     *,
     source: TakeoffSource | None = None,
+    geoid: RasterSampler | None = None,
 ) -> TakeoffPoint:
-    """The take-off point with its ground elevation (override first, then the DEM).
+    """The take-off point with its ground elevation (override first, then the DEM) and the geoid
+    height there when ``geoid`` (the pack's grid) covers it.
 
     ``given`` wins over the geometry; ``source`` names the origin of ``given`` (default "given").
     """
@@ -211,33 +230,46 @@ def takeoff_point(
         lon, lat, where = default_takeoff(geom)
     else:
         raise ValueError("a take-off point needs a geometry or a given position")
+    n = _sample_one(geoid, lon, lat)
+    geoid_m = round(n, 3) if n is not None else None
     if elevation_override is not None:
         return TakeoffPoint(
             lon=round(lon, 8), lat=round(lat, 8), elevation_m=round(float(elevation_override), 2),
-            source=where, elevation_source="override",
+            source=where, elevation_source="override", geoid_height_m=geoid_m,
         )
     sampled = _sample_one(dem, lon, lat)
     return TakeoffPoint(
         lon=round(lon, 8), lat=round(lat, 8),
         elevation_m=round(sampled, 2) if sampled is not None else None,
-        source=where, elevation_source="dem" if sampled is not None else None,
+        source=where, elevation_source="dem" if sampled is not None else None, geoid_height_m=geoid_m,
     )
 
 
-def flight_level(ref: HeightReference, value_m: float, takeoff_elev_m: float | None) -> float | None:
-    """The constant flight level (m AMSL) of a plan, or None (``agl`` has none; unknown take-off)."""
+# @relation(LLR-HGT-005, scope=function)
+def flight_level(
+    ref: HeightReference, value_m: float, takeoff_elev_m: float | None, geoid_m: float | None = None
+) -> float | None:
+    """The constant flight level (m AMSL) of a plan, or None (``agl`` has none; unknown take-off).
+
+    ``geoid_m`` is the geoid height N at the take-off point: a plan above the ellipsoid flies
+    ``h − N`` AMSL (``h`` when N is unknown, which :func:`height_issues` reports).
+    """
     if ref == "amsl":
         return float(value_m)
+    if ref == "ellipsoid":
+        return float(value_m) - (geoid_m or 0.0)
     if ref == "takeoff" and takeoff_elev_m is not None:
         return float(takeoff_elev_m) + float(value_m)
     return None
 
 
+# @relation(LLR-HGT-006, LLR-HGT-007, LLR-HGT-008, scope=function)
 def heights_from_ground(
     ground: ArrayLike,
     ref: HeightReference,
     value_m: float,
     takeoff_elev_m: float | None,
+    geoid_m: float | None = None,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """``(agl, amsl)`` per sample from the ground elevations (NaN where unknown; module docstring)."""
     z = np.asarray(ground, dtype=np.float64)
@@ -245,11 +277,11 @@ def heights_from_ground(
     known = np.isfinite(z)
     if ref == "agl":
         return np.full(z.shape, h), z + h
-    level = flight_level(ref, h, takeoff_elev_m)
+    level = flight_level(ref, h, takeoff_elev_m, geoid_m)
     amsl = np.full(z.shape, np.nan if level is None else level)
     if level is None:
         # Above take-off with an unknown take-off elevation: flat ground at the take-off level.
-        # AMSL never gets here (its level is the value itself).
+        # AMSL and the ellipsoid never get here (their level needs no take-off elevation).
         return np.full(z.shape, h), amsl
     flat = h if ref == "takeoff" else (level - float(takeoff_elev_m) if takeoff_elev_m is not None else np.nan)
     agl = np.where(known, level - np.where(known, z, 0.0), flat)
@@ -257,7 +289,7 @@ def heights_from_ground(
 
 
 def _height_issues(
-    ref: HeightReference, ground: NDArray[np.float64], takeoff_elev_m: float | None
+    ref: HeightReference, ground: NDArray[np.float64], takeoff_elev_m: float | None, geoid_m: float | None
 ) -> list[Issue]:
     if ref == "agl":
         return []
@@ -296,13 +328,32 @@ def _height_issues(
             ),
             severity=Severity.WARNING,
         ))
-    if ref == "amsl":
+    if ref == "amsl" and geoid_m is None:
         issues.append(Issue(
             code="vertical_reference_approximated",
             message=(
                 "AMSL heights are compared with the DEM's heights above the geoid (≈ mean sea level). "
                 "A GNSS altitude above the WGS84 ellipsoid differs by the local geoid undulation, and a "
                 "barometric altitude depends on the pressure setting."
+            ),
+            severity=Severity.INFO,
+        ))
+    elif ref == "ellipsoid" and geoid_m is None:
+        issues.append(Issue(
+            code="vertical_reference_approximated",
+            message=(
+                "The data pack has no geoid grid at the take-off point: heights above the WGS84 ellipsoid "
+                "were read as AMSL. The geoid lies between −106 m and +85 m from the ellipsoid, so the "
+                "heights above ground may be off by that much."
+            ),
+            severity=Severity.WARNING,
+        ))
+    elif ref == "ellipsoid":
+        issues.append(Issue(
+            code="geoid_applied",
+            message=(
+                f"Heights above the WGS84 ellipsoid were made AMSL with the geoid height at the take-off "
+                f"point, N = {geoid_m:.2f} m (the data pack's geoid grid)."
             ),
             severity=Severity.INFO,
         ))
@@ -317,11 +368,13 @@ def resolve_heights(
     value_m: float,
     takeoff_lonlat: Sequence[float] | None = None,
     takeoff_elev_m: float | None = None,
+    geoid: RasterSampler | None = None,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], float | None, list[Issue]]:
     """Heights above ground and above sea level at each point, for a plan read in ``ref``.
 
     Returns ``(agl, amsl, takeoff_elev, issues)``: NaN marks an unknown value; ``takeoff_elev`` is
     the override, else the DEM at ``takeoff_lonlat`` (None in ``agl`` mode or when unknown).
+    ``geoid`` (the pack's grid) gives N at ``takeoff_lonlat``, else at the first point.
     """
     x = np.asarray(lons, dtype=np.float64)
     y = np.asarray(lats, dtype=np.float64)
@@ -332,13 +385,20 @@ def resolve_heights(
     takeoff = None if ref == "agl" else takeoff_elev_m
     if ref != "agl" and takeoff is None and takeoff_lonlat is not None:
         takeoff = _sample_one(dem, float(takeoff_lonlat[0]), float(takeoff_lonlat[1]))
-    agl, amsl = heights_from_ground(ground, ref, value_m, takeoff)
-    return agl, amsl, takeoff, _height_issues(ref, ground, takeoff)
+    if takeoff_lonlat is not None:
+        geoid_m = _sample_one(geoid, float(takeoff_lonlat[0]), float(takeoff_lonlat[1]))
+    else:
+        geoid_m = _sample_one(geoid, float(x.flat[0]), float(y.flat[0])) if x.size else None
+    agl, amsl = heights_from_ground(ground, ref, value_m, takeoff, geoid_m)
+    return agl, amsl, takeoff, _height_issues(ref, ground, takeoff, geoid_m)
 
 
-def height_issues(ref: HeightReference, ground: ArrayLike, takeoff_elev_m: float | None) -> list[Issue]:
-    """The notes :func:`resolve_heights` adds, for callers that sampled the ground themselves."""
-    return _height_issues(ref, np.asarray(ground, dtype=np.float64), takeoff_elev_m)
+def height_issues(
+    ref: HeightReference, ground: ArrayLike, takeoff_elev_m: float | None, geoid_m: float | None = None
+) -> list[Issue]:
+    """The notes :func:`resolve_heights` adds, for callers that sampled the ground themselves.
+    ``geoid_m`` is N at the take-off point from the pack's geoid grid (None without one)."""
+    return _height_issues(ref, np.asarray(ground, dtype=np.float64), takeoff_elev_m, geoid_m)
 
 
 def reference_phrase(ref: HeightReference, value_m: float) -> str:

@@ -30,6 +30,7 @@ from shapely.geometry.base import BaseGeometry
 from airbrief_core.errors import AirBriefError, AnalysisError
 from airbrief_core.geo.transform import geojson_to_geometry, geometry_to_geojson
 from airbrief_core.geo.validity import polygonal_part
+from airbrief_core.inputs import flight_audit_track_bounds as flight_audit_track_bounds
 
 __all__ = [
     "NOT_TRAINING_BOX_RE",
@@ -164,23 +165,3 @@ def resolve_flight_audit_track(
         if box is not None:
             resolved["training_box"] = box[0]
             resolved.setdefault("training_box_name", box[1])
-
-
-def flight_audit_track_bounds(data: dict[str, Any]) -> tuple[float, float, float, float] | None:
-    """WGS84 bounds of an audited position track and its training area (pack selection)."""
-    lons: list[float] = []
-    lats: list[float] = []
-    track = data.get("track") or {}
-    for c in track.get("coordinates") or []:
-        lons.append(float(c[0]))
-        lats.append(float(c[1]))
-    box = data.get("training_box")
-    if box:
-        geom = geojson_to_geometry(box)
-        if not geom.is_empty:
-            min_lon, min_lat, max_lon, max_lat = geom.bounds
-            lons += [float(min_lon), float(max_lon)]
-            lats += [float(min_lat), float(max_lat)]
-    if not lons:
-        return None
-    return min(lons), min(lats), max(lons), max(lats)

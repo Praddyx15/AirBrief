@@ -73,6 +73,7 @@ from ..models.environment import (
     WindAtHeight,
 )
 from .base import AnalysisContext
+from .heights import dem_info
 
 if TYPE_CHECKING:
     from ..data.datapack import DataPack
@@ -248,6 +249,7 @@ def _event(t: float | None, lon: float, lat: float, day: date, offset: int) -> S
     )
 
 
+# @relation(LLR-ENV-002, scope=function)
 def sun_times(lon: float, lat: float, day: date, utc_offset_min: int = 0, *, track_step_s: float = TRACK_STEP_S) -> SunSummary:
     """Sunrise, sunset, civil dawn and dusk, solar noon, polar flags and the 24 h track of a local day."""
     t0 = local_midnight_utc(day, utc_offset_min)
@@ -432,6 +434,7 @@ def _daylight_statement(
     return text[:1].upper() + text[1:] + "."
 
 
+# @relation(LLR-ENV-003, scope=function)
 def daylight_check(
     lon: float,
     lat: float,
@@ -490,6 +493,7 @@ def sun_window(lon: float, lat: float, day: date, utc_offset_min: int, min_deg: 
     )
 
 
+# @relation(LLR-ENV-004, scope=function)
 def magnetic_summary(lon: float, lat: float, altitude_m: float, at_unix: float) -> MagneticSummary:
     """WMM2025 elements at a point, ``altitude_m`` above the ellipsoid, at a Unix time."""
     moment = _utc(at_unix)
@@ -522,6 +526,7 @@ def _signed(value: float) -> str:
     return f"{'+' if value >= 0 else '−'}{abs(value):.1f}"
 
 
+# @relation(LLR-ENV-005, scope=function)
 def wind_at_height(
     surface_wind_ms: float,
     height_agl_m: float,
@@ -600,6 +605,7 @@ def _emi_label(kind: str, voltage_kv: float | None, distance_m: float, target: s
     return f"{head} · {where}"
 
 
+# @relation(LLR-ENV-006, scope=function)
 def emi_proximity(geom: BaseGeometry, pack: DataPack | None, radius_m: float, max_items: int = MAX_EMI_ITEMS) -> EmiEvidence:
     """Power infrastructure and communication masts within ``radius_m`` of a WGS84 geometry."""
     if pack is None:
@@ -998,6 +1004,7 @@ def run(params: EnvironmentParams, ctx: AnalysisContext) -> EnvironmentResult:
         emi_radius_m=emi_radius,
         emi_truncated=emi.truncated,
         sun_window=window_result,
+        dem=dem_info(ctx.datapack) if ground is not None else None,
         facts=facts,
         issues=issues,
         method=_method_text(params, ground, magnetic, emi_radius),

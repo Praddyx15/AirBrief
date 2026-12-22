@@ -1,5 +1,8 @@
 """Aerodrome perimeters and runways in data packs, and the any-region pack builder (offline: the
-downloads are replaced by fakes)."""
+downloads are replaced by fakes).
+
+covers: REQ-DPK-005
+"""
 
 from __future__ import annotations
 
@@ -77,6 +80,31 @@ def test_runways_from_ourairports() -> None:
     assert [list(c) for c in runway["geometry"]["coordinates"]] == [[77.69, 13.2], [77.73, 13.2]]
 
 
+def test_a_runway_without_ends_is_laid_along_its_heading_or_number() -> None:
+    head = ("id,airport_ref,airport_ident,length_ft,width_ft,surface,lighted,closed,le_ident,le_latitude_deg,"
+            "le_longitude_deg,le_elevation_ft,le_heading_degT,le_displaced_threshold_ft,he_ident,he_latitude_deg,"
+            "he_longitude_deg,he_elevation_ft,he_heading_degT\n")
+    text = head + (
+        "1,1,SSAA,3281,98,GRS,0,0,09,,,,90,,27,,,,270\n"  # a heading: exactly east-west, 1,000 m
+        "2,2,SBFI,8875,148,ASP,0,0,15,,,,,,33,,,,\n"  # only its number: 150 magnetic
+        "3,3,SSBB,,60,GRS,0,0,18,,,,,,36,,,,\n"  # no length
+        "4,4,SSCC,2000,60,GRS,0,0,N,,,,,,S,,,,\n"  # no number either
+    )
+    positions = {"SSAA": (-48.0, -15.0), "SBFI": (-54.4894, -25.5942), "SSBB": (-48.0, -16.0), "SSCC": (-48.0, -17.0)}
+    assert seed.runways_from_ourairports(text, positions) == []  # without the reference points, as before
+    east_west, foz = seed.runways_from_ourairports(text, positions, positions)
+    assert east_west["properties"]["estimated"] is True and east_west["properties"]["le_ident"] == "09"
+    (w_lon, w_lat), (e_lon, e_lat) = east_west["geometry"]["coordinates"]
+    assert (w_lon + e_lon) / 2 == pytest.approx(-48.0, abs=1e-6) and w_lat == pytest.approx(e_lat, abs=1e-5)
+    assert (e_lon - w_lon) * 111_320 * np.cos(np.radians(15.0)) == pytest.approx(1000.0, rel=0.01)
+    # Foz do Iguaçu's 15/33 is published at 130 degrees true: its number and the declination there
+    # (about 18 degrees west) come to within the rounding of a runway number
+    (a_lon, a_lat), (b_lon, b_lat) = foz["geometry"]["coordinates"]
+    bearing = np.degrees(np.arctan2((b_lon - a_lon) * np.cos(np.radians(25.59)), b_lat - a_lat)) % 360
+    assert bearing == pytest.approx(130.0, abs=5.0)
+
+
+# covers: LLR-RAS-012
 def test_synthetic_pack_has_outlines(synthetic_pack: DataPack) -> None:
     assert {"aerodrome_perimeters", "runways"} <= set(synthetic_pack.layers)
     assert synthetic_pack.integrity == "verified"
@@ -87,6 +115,37 @@ def test_synthetic_pack_has_outlines(synthetic_pack: DataPack) -> None:
     assert (maxy - miny) / (maxx - minx) > 1.5
     assert {a.ident: a.scheduled_service for a in synthetic_pack.aerodromes()} == {
         "VOBL": True, "VOBG": False, "VOYK": False, "VOJK": False}
+
+
+# covers: LLR-RAS-012
+def test_perimeter_and_runway_files_keep_only_usable_features(tmp_path: Path) -> None:
+    import json
+
+    from airbrief_core.data.aerodromes import read_perimeters, read_runways
+
+    square = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]}
+    other = {"type": "Polygon", "coordinates": [[[5, 5], [6, 5], [6, 6], [5, 6], [5, 5]]]}
+    perimeters = tmp_path / "aerodrome_perimeters.geojson"
+    perimeters.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"ident": " vobl "}, "geometry": square},
+        {"type": "Feature", "properties": {"ident": "VOBL"}, "geometry": other},
+        {"type": "Feature", "properties": {"ident": "VOBG"}, "geometry": {"type": "Point", "coordinates": [0, 0]}},
+        {"type": "Feature", "properties": {}, "geometry": square},
+    ]}), encoding="utf-8")
+    found = read_perimeters(perimeters)
+    assert list(found) == ["VOBL"] and found["VOBL"].bounds == (0.0, 0.0, 1.0, 1.0)
+    line = {"type": "LineString", "coordinates": [[0, 0], [0, 0.03]]}
+    runways = tmp_path / "runways.geojson"
+    runways.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"airport_ident": "vobl", "width_m": 45}, "geometry": line},
+        {"type": "Feature", "properties": {"airport_ident": "VOBL", "width_m": 0, "estimated": True}, "geometry": line},
+        {"type": "Feature", "properties": {"airport_ident": "VOBL"},
+         "geometry": {"type": "LineString", "coordinates": [[0, 0], [0, 0]]}},
+        {"type": "Feature", "properties": {"airport_ident": "VOBG", "estimated": "yes"}, "geometry": line},
+    ]}), encoding="utf-8")
+    by_ident = read_runways(runways)
+    assert [(r.width_m, r.estimated) for r in by_ident["VOBL"]] == [(45.0, False), (None, True)]
+    assert [r.estimated for r in by_ident["VOBG"]] == [False]
 
 
 def test_worldpop_url_and_region_bbox() -> None:
@@ -161,6 +220,7 @@ def test_region_pack_from_a_bbox_offline(tmp_path: Path, monkeypatch: pytest.Mon
     assert pack.integrity == "verified"
     assert pack.manifest.region == "kathmandu" and "population" not in pack.layers
     assert set(pack.perimeters()) == {"VNKT"} and len(pack.runways()["VNKT"]) == 1
-    assert pack.manifest.layers["aerodrome_perimeters"].source_url == "https://overpass.test/api"
+    # not one of the public servers: named by its host, as a server of your own would be
+    assert pack.manifest.layers["aerodrome_perimeters"].source_url == "https://overpass.test"
     assert pack.manifest.layers["runways"].source == "ourairports_runways"
     assert pack.perimeters()["VNKT"].contains(Point(85.3591, 27.6966))

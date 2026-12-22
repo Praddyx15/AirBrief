@@ -1,4 +1,7 @@
-"""Analysis exports are complete: airspace CSV tables beyond zones, H3 results as GeoJSON polygons."""
+"""Analysis exports are complete: airspace CSV tables beyond zones, H3 results as GeoJSON polygons.
+
+covers: REQ-BRF-007
+"""
 
 from __future__ import annotations
 

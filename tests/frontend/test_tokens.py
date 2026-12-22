@@ -1,5 +1,5 @@
 """Contrast of the web app's colour tokens (frontend/app/globals.css), both themes, and the
-generated token blocks in step with frontend/design/suite-tokens.json."""
+generated token blocks in step with frontend/design/design-tokens.json."""
 
 from __future__ import annotations
 
@@ -75,11 +75,11 @@ def test_rgb_channels_match_the_hex(theme: str) -> None:
             assert channels[name] == expected, name
 
 
-def test_suite_values_are_used() -> None:
-    suite = json.loads((FRONTEND / "design" / "suite-tokens.json").read_text(encoding="utf-8"))["themes"]
+def test_shared_values_are_used() -> None:
+    shared = json.loads((FRONTEND / "design" / "design-tokens.json").read_text(encoding="utf-8"))["themes"]
     for theme, css_name, token in [("dark", "bg", "bg0"), ("dark", "danger", "warnRedText"), ("light", "danger", "warnRedText"),
                                    ("light", "text", "fg0"), ("dark", "warn", "cautionAmber")]:
-        assert THEMES[theme][css_name] == suite[theme][token].lower()
+        assert THEMES[theme][css_name] == shared[theme][token].lower()
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -88,3 +88,12 @@ def test_generated_blocks_are_up_to_date() -> None:
         ["node", "scripts/gen-tokens.mjs", "--check"], cwd=FRONTEND, capture_output=True, text=True, timeout=60
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.network
+def test_flightmd_keeps_the_same_tokens() -> None:
+    from airbrief_core.data.fetch import fetch_bytes
+
+    url = "https://raw.githubusercontent.com/Praddyx15/FlightMD/main/frontend/design/tokens.json"
+    ours = json.loads((FRONTEND / "design" / "design-tokens.json").read_text(encoding="utf-8"))
+    assert json.loads(fetch_bytes(url)) == ours

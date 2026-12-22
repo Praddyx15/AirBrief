@@ -3,18 +3,18 @@ import type { ReactNode } from "react";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import { headers } from "next/headers";
+import { tr } from "@/lib/messages";
 import { cn } from "@/lib/utils";
 import { Providers } from "./providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "AirBrief",
-    template: "%s · AirBrief",
+    default: tr("pages.root.title"),
+    template: tr("pages.root.titleTemplate"),
   },
-  description:
-    "Open-source geospatial workspace for drone and eVTOL planning: measure uploaded geometry, check indicative airspace, ground risk, survey effort, drone shows and flight logs.",
-  applicationName: "AirBrief",
+  description: tr("pages.root.description"),
+  applicationName: tr("pages.root.title"),
   robots: { index: true, follow: true },
 };
 
@@ -41,7 +41,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en" className={cn(GeistSans.variable, GeistMono.variable)} suppressHydrationWarning>
       <body className="min-h-dvh bg-bg font-sans text-fg antialiased">
         <a href="#main" className="skip-link">
-          Skip to main content
+          {tr("pages.root.skipToMain")}
         </a>
         <Providers nonce={nonce}>{children}</Providers>
       </body>

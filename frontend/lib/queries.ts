@@ -59,9 +59,11 @@ import {
 } from "./types";
 import { useHistory } from "./store";
 import { useQueries, type UseQueryResult as ContextQueryResult } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getContext, getPlaces, parseGeometry } from "./api";
 import { createBrief, getAnalysisTables } from "./api";
+import { cancelPackBuild, getPackBuild, startPackBuild } from "./api";
+import type { PackBuild, PackBuildRequest } from "./types";
 import type { Brief, BriefRequest, ExportTableInfo } from "./types";
 import type {
   BBoxList,
@@ -93,6 +95,7 @@ export const queryKeys = {
   analysesGlobal: () => ["analyses", "list", "global"] as const,
   analysesAll: () => ["analyses", "list"] as const,
   analysis: (id: string) => ["analyses", "detail", id] as const,
+  packBuild: () => ["datapacks", "build"] as const,
 };
 
 /** Default retry policy: no retries for 4xx or demo errors; up to 2 for network/5xx. */
@@ -540,5 +543,46 @@ export function useAnalysisTables(
 export function useCreateBrief(): UseMutationResult<Brief, ApiError, BriefRequest> {
   return useMutation<Brief, ApiError, BriefRequest>({
     mutationFn: (body) => createBrief(body),
+  });
+}
+
+/**
+ * The pack build running, or the last one: polled every second while it runs. When it ends the
+ * pack list and the context layers are read again, so the new pack is used straight away.
+ */
+export function usePackBuild(enabled: boolean): UseQueryResult<PackBuild | null, ApiError> {
+  const client = useQueryClient();
+  const query = useQuery<PackBuild | null, ApiError>({
+    queryKey: queryKeys.packBuild(),
+    queryFn: ({ signal }) => getPackBuild(signal),
+    enabled: enabled && !DEMO_MODE,
+    refetchInterval: (q) => (q.state.data?.state === "running" ? POLL_INTERVAL_MS : false),
+  });
+  const state = query.data?.state;
+  const before = useRef(state);
+  useEffect(() => {
+    if (before.current === "running" && state === "done") {
+      void client.invalidateQueries({ queryKey: queryKeys.meta() });
+      void client.invalidateQueries({ queryKey: queryKeys.health() });
+      void client.invalidateQueries({ queryKey: ["context"] });
+    }
+    before.current = state;
+  }, [client, state]);
+  return query;
+}
+
+export function useStartPackBuild(): UseMutationResult<PackBuild, ApiError, PackBuildRequest> {
+  const client = useQueryClient();
+  return useMutation<PackBuild, ApiError, PackBuildRequest>({
+    mutationFn: startPackBuild,
+    onSuccess: (build) => client.setQueryData(queryKeys.packBuild(), build),
+  });
+}
+
+export function useCancelPackBuild(): UseMutationResult<PackBuild, ApiError, void> {
+  const client = useQueryClient();
+  return useMutation<PackBuild, ApiError, void>({
+    mutationFn: () => cancelPackBuild(),
+    onSuccess: (build) => client.setQueryData(queryKeys.packBuild(), build),
   });
 }

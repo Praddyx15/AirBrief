@@ -1,0 +1,28 @@
+{
+  "close": "Close",
+  "closePanel": "Close panel",
+  "commandDialog": {
+    "title": "Command palette",
+    "description": "Search for commands, modules, datasets and features."
+  },
+  "dataTable": {
+    "empty": "No rows to show."
+  },
+  "errorState": {
+    "title": "Something went wrong",
+    "howToFix": "How to fix:",
+    "retry": "Retry"
+  },
+  "field": {
+    "required": "(required)",
+    "errorSummaryTitle": "Please fix the following"
+  },
+  "stepper": {
+    "label": "Progress",
+    "completed": "(completed)"
+  },
+  "table": {
+    "fallbackLabel": "Table",
+    "scrollRegion": "{label} (scrolls sideways)"
+  }
+}

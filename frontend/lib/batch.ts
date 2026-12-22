@@ -6,6 +6,7 @@
 import { CATEGORICAL, toneVar } from "./colors";
 import { EMI_KIND_LABEL } from "./labels";
 import { areaParts, formatDuration, formatHeight, formatLength, formatNumber, formatPercent, formatSpeed } from "./format";
+import { tr } from "./messages";
 import type { Units } from "./store";
 import type { AnalysisInfo, AnalysisKind, BatchItem, BatchResult, DatasetFeatureCollection, EmiKind } from "./types";
 
@@ -101,24 +102,24 @@ function str(item: BatchItem, key: string): string | null {
 }
 
 const AIRSPACE: BatchColumn[] = [
-  { id: "band", header: "Band", text: (i) => str(i, "band") ?? "Outside mapped zones", sort: (i) => str(i, "band") },
+  { id: "band", header: tr("app.batch.band"), text: (i) => str(i, "band") ?? tr("app.batch.outsideZones"), sort: (i) => str(i, "band") },
   {
     id: "ceiling",
-    header: "Free-flight ceiling",
+    header: tr("app.batch.ceiling"),
     numeric: true,
-    text: (i, c) => (i.values.permission_required ? "Permission" : formatHeight(num(i, "effective_ceiling_agl_m"), c.units)),
+    text: (i, c) => (i.values.permission_required ? tr("app.batch.permission") : formatHeight(num(i, "effective_ceiling_agl_m"), c.units)),
     sort: (i) => (i.values.permission_required ? -1 : num(i, "effective_ceiling_agl_m")),
   },
   {
     id: "conflicts",
-    header: "Obstacle conflicts",
+    header: tr("app.batch.conflicts"),
     numeric: true,
     text: (i) => formatNumber(num(i, "obstacle_conflicts")),
     sort: (i) => num(i, "obstacle_conflicts"),
   },
   {
     id: "aerodrome",
-    header: "Nearest aerodrome",
+    header: tr("app.batch.aerodrome"),
     text: (i, c) => {
       const km = num(i, "nearest_aerodrome_km");
       const ident = str(i, "nearest_aerodrome");
@@ -129,63 +130,73 @@ const AIRSPACE: BatchColumn[] = [
 ];
 
 const GROUND_RISK: BatchColumn[] = [
-  { id: "igrc", header: "iGRC", numeric: true, text: (i) => (num(i, "igrc") === null ? "Beyond table" : formatNumber(num(i, "igrc"))), sort: (i) => num(i, "igrc") ?? 99 },
-  { id: "band", header: "Density band", text: (i) => str(i, "band") ?? "—", sort: (i) => num(i, "max_density_per_km2") },
+  { id: "igrc", header: tr("app.batch.igrc"), numeric: true, text: (i) => (num(i, "igrc") === null ? tr("app.batch.beyondTable") : formatNumber(num(i, "igrc"))), sort: (i) => num(i, "igrc") ?? 99 },
+  { id: "band", header: tr("app.batch.densityBand"), text: (i) => str(i, "band") ?? "—", sort: (i) => num(i, "max_density_per_km2") },
   {
     id: "density",
-    header: "Highest density",
+    header: tr("app.batch.density"),
     numeric: true,
-    text: (i) => `${formatNumber(num(i, "max_density_per_km2"), { maximumFractionDigits: 0 })} /km²`,
+    text: (i) => tr("app.batch.perKm2", { value: formatNumber(num(i, "max_density_per_km2"), { maximumFractionDigits: 0 }) }),
     sort: (i) => num(i, "max_density_per_km2"),
   },
-  { id: "people", header: "People in footprint", numeric: true, text: (i) => formatNumber(num(i, "population"), { maximumFractionDigits: 0 }), sort: (i) => num(i, "population") },
+  { id: "people", header: tr("app.batch.people"), numeric: true, text: (i) => formatNumber(num(i, "population"), { maximumFractionDigits: 0 }), sort: (i) => num(i, "population") },
   {
     id: "adjacent",
-    header: "Adjacent density",
+    header: tr("app.batch.adjacent"),
     numeric: true,
-    text: (i) => (num(i, "adjacent_density_per_km2") === null ? "—" : `${formatNumber(num(i, "adjacent_density_per_km2"), { maximumFractionDigits: 0 })} /km²`),
+    text: (i) =>
+      num(i, "adjacent_density_per_km2") === null
+        ? "—"
+        : tr("app.batch.perKm2", { value: formatNumber(num(i, "adjacent_density_per_km2"), { maximumFractionDigits: 0 }) }),
     sort: (i) => num(i, "adjacent_density_per_km2"),
   },
 ];
 
 const SURVEY: BatchColumn[] = [
-  { id: "area", header: "Area", numeric: true, text: (i, c) => c.area(num(i, "area_ha") === null ? null : (num(i, "area_ha") as number) * 10_000), sort: (i) => num(i, "area_ha") },
-  { id: "photos", header: "Photos", numeric: true, text: (i) => formatNumber(num(i, "photos")), sort: (i) => num(i, "photos") },
-  { id: "minutes", header: "Total time", numeric: true, text: (i) => formatDuration(num(i, "minutes") === null ? null : (num(i, "minutes") as number) * 60), sort: (i) => num(i, "minutes") },
-  { id: "batteries", header: "Batteries", numeric: true, text: (i) => formatNumber(num(i, "batteries")), sort: (i) => num(i, "batteries") },
-  { id: "gsd", header: "GSD", numeric: true, text: (i) => (num(i, "gsd_cm") === null ? "—" : `${formatNumber(num(i, "gsd_cm"), { maximumFractionDigits: 2 })} cm/px`), sort: (i) => num(i, "gsd_cm") },
+  { id: "area", header: tr("app.batch.area"), numeric: true, text: (i, c) => c.area(num(i, "area_ha") === null ? null : (num(i, "area_ha") as number) * 10_000), sort: (i) => num(i, "area_ha") },
+  { id: "photos", header: tr("app.batch.photos"), numeric: true, text: (i) => formatNumber(num(i, "photos")), sort: (i) => num(i, "photos") },
+  { id: "minutes", header: tr("app.batch.minutes"), numeric: true, text: (i) => formatDuration(num(i, "minutes") === null ? null : (num(i, "minutes") as number) * 60), sort: (i) => num(i, "minutes") },
+  { id: "batteries", header: tr("app.batch.batteries"), numeric: true, text: (i) => formatNumber(num(i, "batteries")), sort: (i) => num(i, "batteries") },
+  {
+    id: "gsd",
+    header: tr("app.batch.gsd"),
+    numeric: true,
+    text: (i) => (num(i, "gsd_cm") === null ? "—" : tr("app.batch.gsdValue", { value: formatNumber(num(i, "gsd_cm"), { maximumFractionDigits: 2 }) })),
+    sort: (i) => num(i, "gsd_cm"),
+  },
 ];
 
 const ENVIRONMENT: BatchColumn[] = [
   {
     id: "emi",
-    header: "Nearest power line or mast",
+    header: tr("app.batch.emi"),
     text: (i, c) => {
       const kind = str(i, "emi_nearest_kind");
-      if (kind === null) return num(i, "emi_count") === null ? "Not checked" : "None";
+      if (kind === null) return num(i, "emi_count") === null ? tr("app.batch.notChecked") : tr("app.batch.none");
       const kv = num(i, "emi_nearest_kv");
-      const label = (EMI_KIND_LABEL[kind as EmiKind] ?? kind) + (kv === null ? "" : `, ${formatNumber(kv)} kV`);
+      const name = EMI_KIND_LABEL[kind as EmiKind] ?? kind;
+      const label = kv === null ? name : tr("app.batch.withKv", { label: name, kv: formatNumber(kv) });
       return `${formatLength(num(i, "emi_nearest_m"), c.units)} (${label})`;
     },
     sort: (i) => num(i, "emi_nearest_m"),
   },
-  { id: "count", header: "Nearby", numeric: true, text: (i) => formatNumber(num(i, "emi_count")), sort: (i) => num(i, "emi_count") },
+  { id: "count", header: tr("app.batch.nearby"), numeric: true, text: (i) => formatNumber(num(i, "emi_count")), sort: (i) => num(i, "emi_count") },
   {
     id: "daylight",
-    header: "Outside daylight",
+    header: tr("app.batch.daylight"),
     numeric: true,
     text: (i) => formatDuration(num(i, "daylight_minutes_outside") === null ? null : (num(i, "daylight_minutes_outside") as number) * 60),
     sort: (i) => num(i, "daylight_minutes_outside"),
   },
-  { id: "declination", header: "Declination", numeric: true, text: (i) => `${formatNumber(num(i, "declination_deg"), { maximumFractionDigits: 1 })}°`, sort: (i) => num(i, "declination_deg") },
-  { id: "wind", header: "Wind margin", numeric: true, text: (i, c) => formatSpeed(num(i, "wind_margin_ms"), c.units), sort: (i) => num(i, "wind_margin_ms") },
+  { id: "declination", header: tr("app.batch.declination"), numeric: true, text: (i) => `${formatNumber(num(i, "declination_deg"), { maximumFractionDigits: 1 })}°`, sort: (i) => num(i, "declination_deg") },
+  { id: "wind", header: tr("app.batch.wind"), numeric: true, text: (i, c) => formatSpeed(num(i, "wind_margin_ms"), c.units), sort: (i) => num(i, "wind_margin_ms") },
 ];
 
 const LINE_OF_SIGHT: BatchColumn[] = [
-  { id: "visible", header: "Visible", numeric: true, text: (i) => formatPercent(num(i, "visible_pct")), sort: (i) => num(i, "visible_pct") },
-  { id: "hidden", header: "Hidden area", numeric: true, text: (i, c) => areaParts(num(i, "hidden_area_m2"), c.units).text, sort: (i) => num(i, "hidden_area_m2") },
-  { id: "fresnel", header: "Worst Fresnel clearance", numeric: true, text: (i) => formatPercent(num(i, "radio_worst_clearance_pct")), sort: (i) => num(i, "radio_worst_clearance_pct") },
-  { id: "beyond", header: "Beyond VLOS guidance", numeric: true, text: (i) => formatPercent(num(i, "beyond_guidance_pct")), sort: (i) => num(i, "beyond_guidance_pct") },
+  { id: "visible", header: tr("app.batch.visible"), numeric: true, text: (i) => formatPercent(num(i, "visible_pct")), sort: (i) => num(i, "visible_pct") },
+  { id: "hidden", header: tr("app.batch.hidden"), numeric: true, text: (i, c) => areaParts(num(i, "hidden_area_m2"), c.units).text, sort: (i) => num(i, "hidden_area_m2") },
+  { id: "fresnel", header: tr("app.batch.fresnel"), numeric: true, text: (i) => formatPercent(num(i, "radio_worst_clearance_pct")), sort: (i) => num(i, "radio_worst_clearance_pct") },
+  { id: "beyond", header: tr("app.batch.beyond"), numeric: true, text: (i) => formatPercent(num(i, "beyond_guidance_pct")), sort: (i) => num(i, "beyond_guidance_pct") },
 ];
 
 export const BATCH_COLUMNS: Readonly<Partial<Record<AnalysisKind, readonly BatchColumn[]>>> = {

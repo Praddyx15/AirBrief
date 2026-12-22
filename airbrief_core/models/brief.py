@@ -53,7 +53,7 @@ __all__ = [
     "signed_note",
 ]
 
-BRIEF_SCHEMA_VERSION = "1.1"
+BRIEF_SCHEMA_VERSION = "1.2"
 """Version of the brief JSON (``Brief``). Minor for additive changes, major for breaking ones."""
 
 UNSIGNED_NOTE = (
@@ -98,6 +98,7 @@ SectionKey = Literal[
     "ground_risk",
     "environment",
     "line_of_sight",
+    "containment",
     "survey",
     "flight_audit",
     "show",
@@ -112,6 +113,7 @@ SECTION_ORDER: tuple[SectionKey, ...] = (
     "ground_risk",
     "environment",
     "line_of_sight",
+    "containment",
     "survey",
     "flight_audit",
     "show",
@@ -126,6 +128,7 @@ SECTION_TITLES: dict[str, str] = {
     "ground_risk": "Ground risk",
     "environment": "Environment",
     "line_of_sight": "Line of sight",
+    "containment": "Containment and contingency",
     "survey": "Survey and spray effort",
     "flight_audit": "Flight audit",
     "show": "Drone show",
@@ -318,6 +321,8 @@ class PackLayerProvenance(OutputModel):
     sha256: str | None = None
     source_url: str | None = None
     """The server that delivered the layer (for OSM layers, the Overpass mirror that answered)."""
+    published: str | None = None
+    """The date a national zone file gives itself (zones layer only, when the file says)."""
 
 
 class PackProvenance(OutputModel):

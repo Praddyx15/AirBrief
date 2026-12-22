@@ -1,0 +1,333 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: airspace check, analysis runtime and terrain helpers
+UID: AB-LLR-AIR
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/base.py` (the run context), `airbrief_core/analyses/__init__.py` (the registry), `airbrief_core/orchestrator.py` (validation, pack checks and the result envelope), `airbrief_core/analyses/airspace.py` (the airspace and terrain check) and `airbrief_core/analyses/terrain.py` (terrain and obstacle helpers), written from the code as read on 2026-11-22 (RS-13). Zone classification itself is in `llr-zon.sdoc` and the height reference in `llr-hgt.sdoc`. Design: `docs/lifecycle/06-design/lld-air.md`.
+
+Not covered here: the band evidence and band sentences (`_band_evidence`, `_band_text`, see `llr-zon.sdoc`), the stretch and take-off layers, and the per-feature (batch) run, which is in `llr-bat.sdoc`.
+<<<
+
+[REQUIREMENT]
+UID: LLR-AIR-001
+STATUS: Active
+STATEMENT: >>>
+`AnalysisContext.step(stage, fraction)` first raises `AnalysisCancelled` (code `cancelled`) when the context's cancel event is set, then calls the progress callback with `fraction` clamped to 0..1. `check_cancelled()` raises the same error under the same condition and does nothing when there is no cancel event.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_orchestrator.py, tests/core/test_airspace.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[REQUIREMENT]
+UID: LLR-AIR-002
+STATUS: Active
+STATEMENT: >>>
+`AnalysisContext.require(*layers)` raises `AnalysisError("datapack_missing")` with `details.required_layers` when the context has no data pack, and `AnalysisError("layer_missing")` with `details.datapack` and `details.missing` (in the order asked) when the pack lacks any of the layers; otherwise it returns the pack.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_orchestrator.py, tests/core/test_line_of_sight.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-LOS-001
+- TYPE: Parent
+  VALUE: REQ-GRK-007
+
+[REQUIREMENT]
+UID: LLR-AIR-003
+STATUS: Active
+STATEMENT: >>>
+`REGISTRY` holds exactly the nine analysis kinds of `ANALYSIS_KINDS`, each with its parameter and result models and runner. Required layers: `ground_risk` population; `evtol_siting` population and dem; `evtol_corridor` population; `line_of_sight` dem; `airspace`, `show`, `survey`, `flight_audit` and `environment` none. `get_spec(kind)` returns None for an unknown kind; `AnalysisSpec.meta()` gives kind, title, description, requires, optional and the parameter JSON schema.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_orchestrator.py
+ALLOCATION: core
+COMMENT: >>>
+No HLR names the registry; REQ-API-001 (the endpoints of SPEC 4, including the analysis list in `/api/meta`) is the nearest parent.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-001
+
+[REQUIREMENT]
+UID: LLR-AIR-004
+STATUS: Active
+STATEMENT: >>>
+`validate_params(kind, params)` raises `AnalysisError("invalid_params")` for: a kind not in the registry (`details.kind`, `details.known` sorted); parameters that are neither a mapping nor a model (`details.type`); and parameters the kind's model rejects, with the message "Invalid parameters for '<kind>': <first error location>: <first error message>" and `details.errors` listing every error as `{loc, msg, type}`. An instance of the kind's own model is returned unchanged; another model is dumped (set fields only) and validated.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_orchestrator.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-004
+- TYPE: Parent
+  VALUE: REQ-ING-004
+
+[REQUIREMENT]
+UID: LLR-AIR-005
+STATUS: Active
+STATEMENT: >>>
+When `run_analysis_sync` is given a data pack and the kind requires or can use any layer (every kind except `show`), it calls `DataPack.ensure_usable()` before the run, so a pack whose files fail their hashes is refused with `DataPackError("datapack_integrity")`; a pack with integrity `unverified` adds one warning issue `datapack_unverified` naming the pack to the result.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-003
+
+[REQUIREMENT]
+UID: LLR-AIR-006
+STATUS: Active
+STATEMENT: >>>
+`run_analysis_sync` raises `AnalysisCancelled` before running when the cancel event is already set; any `AirBriefError` from the module propagates unchanged; any other exception, or a result that does not validate against the kind's result model, becomes `AirBriefError("internal_error")` with the message "The <kind> analysis failed unexpectedly." and `details` holding only the kind and the exception class name.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_orchestrator.py, tests/core/test_input_validation.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-004
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[REQUIREMENT]
+UID: LLR-AIR-007
+STATUS: Active
+STATEMENT: >>>
+A successful `run_analysis_sync` reports `("done", 1.0)` to the progress callback and returns an `AnalysisEnvelope` with the core version, the kind, the validated parameters and the result as JSON, the pack's name, synthetic flag and `content_sha256` (None, false and None without a pack), the backend (`python`, or the native module's backend for `show`), start and finish times in UTC as ISO 8601 with milliseconds and a `Z` suffix, and the duration in whole milliseconds.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_orchestrator.py, tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-003
+- TYPE: Parent
+  VALUE: REQ-BRF-002
+
+[REQUIREMENT]
+UID: LLR-AIR-008
+STATUS: Active
+STATEMENT: >>>
+Parameters carrying `batch` are run by `run_batch` once per feature instead of the module's runner. `run_analysis` runs `run_analysis_sync` in a worker thread; when the awaiting task is cancelled it sets the cancel event (one is created when none is given) so the worker stops at its next checkpoint, and re-raises the cancellation.
+<<<
+VERIFICATION: Test, Inspection
+VERIFICATION_NOTE: tests/core/test_orchestrator.py runs the asynchronous path; the cancellation hand-over and the batch dispatch were checked by reading `orchestrator.py` (the batch run itself is tested under llr-bat).
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+- TYPE: Parent
+  VALUE: REQ-BAT-001
+
+[REQUIREMENT]
+UID: LLR-AIR-009
+STATUS: Active
+STATEMENT: >>>
+The airspace check reads its geometry as WGS84 GeoJSON, drops Z values and raises `AnalysisError("invalid_geometry")` when the geometry is empty, when any coordinate has |latitude| > 90 or |longitude| > 540 (with `details.max_abs_lon` and `details.max_abs_lat`), or when nothing valid is left after repair. A repaired geometry adds the info issue `geometry_repaired`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-004
+
+[REQUIREMENT]
+UID: LLR-AIR-010
+STATUS: Active
+STATEMENT: >>>
+The airspace check notes its coverage once per code: without a pack, the warning `datapack_missing` only; with a pack, the warning `out_of_coverage` when the geometry's bounding box is not inside the pack's, a warning `layer_missing_<layer>` for each of `aerodromes`, `dem`, `obstacles` and `zones` the pack lacks, and the info issue `synthetic_datapack` for a synthetic pack. The check still runs with whatever is present.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-009
+
+[REQUIREMENT]
+UID: LLR-AIR-011
+STATUS: Active
+STATEMENT: >>>
+`assessment_gap(pack, geom)` returns None only when a pack with an `aerodromes` layer covers the geometry's bounding box. Otherwise it returns, in this order of checks: `NOT_ASSESSED_SUMMARY` without a pack; "Airspace not assessed: data pack '<name>' has no aerodrome layer …" without that layer; "Airspace not assessed: the geometry lies outside data pack '<name>' …" when the bounding boxes do not meet; "Airspace only partly assessed: the geometry extends beyond data pack '<name>' …" when they meet but the pack does not cover it. The result's `assessment_complete` is true only when the gap is None.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py, tests/core/test_review_seams.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-009
+
+[REQUIREMENT]
+UID: LLR-AIR-012
+STATUS: Active
+STATEMENT: >>>
+The airspace verdict is `fail` when a red zone is among the zone hits or the classified samples, or when a take-off, AMSL or ellipsoid plan whose heights were assessed reaches 0 m or less above the ground; else `caution` when permission is required, the effective ceiling is below the checked height (the planned value for an `agl` plan, the highest height above ground otherwise), any obstacle conflicts, `assessment_gap` gives a reason, or a terrain-true plan is below its minimum or its heights were not assessed; else `pass`. With a gap, the warning issue `not_assessed` holds the gap text and "Treat the area as unverified and check it on <the jurisdiction's official map>."
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py, tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-011
+- TYPE: Parent
+  VALUE: REQ-ZON-009
+
+[REQUIREMENT]
+UID: LLR-AIR-013
+STATUS: Active
+STATEMENT: >>>
+The airspace check classifies, at the planned height above ground of each sample: the geometry's vertices (every k-th one, k = ceil(n / 20,000), plus the last, when there are more than 20,000), up to 2,000 interior grid points of a polygonal part spaced max(30 m, √(area / 2,000)), the route profile samples, and the grid cells when the geometry has a polygonal part and no lineal part. Zone hits are taken at the highest planned height above ground, else at the height over flat ground at the take-off, else unjudged. `permission_required` is true when any hit or sample that is not red requires permission. `effective_ceiling_agl_m` is None when permission is required or a red zone is touched anywhere; otherwise it is the smallest ceiling among the hits and samples that need no permission, rounded to 0.01 m, or None when none has a ceiling.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-004
+- TYPE: Parent
+  VALUE: REQ-ZON-011
+
+[REQUIREMENT]
+UID: LLR-AIR-014
+STATUS: Active
+STATEMENT: >>>
+For a geometry with a lineal part of positive length the airspace check builds a terrain profile every `profile_spacing_m`, enlarged to length / 5,000 (info issue `profile_spacing_increased`) when it would give more than 5,000 samples. Each sample's `limit_agl_m` is 0 in a red zone, the band's rule ceiling (`rule_ceiling_agl_m`, None when it has none) where permission is required, and the zone ceiling otherwise. For an `agl` plan `agl_m` is the planned value and `altitude_amsl_m` the terrain plus that value (None without terrain); for the other references both come from the ground under the sample and are None where the ground is unknown.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-002
+
+[REQUIREMENT]
+UID: LLR-AIR-015
+STATUS: Active
+STATEMENT: >>>
+With `grid` true the flyability grid covers the polygonal part plus the lineal and point parts buffered by 50 m in a local frame, with H3 cells at `h3_resolution`, at most `max_grid_cells` (info issue `grid_truncated` when cut). Each cell is classified at its centroid and carries the DEM height there and the tallest obstacle with a usable `height_m` located in it. Its status is `restricted` in a red zone; else `permission` where permission is required; else `limited` when the zone ceiling is below the planned height above ground at the cell or the tallest obstacle plus `vertical_clearance_m` is above it; else `free`. Without `grid` the result has no cells and `grid_resolution` is None.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-004
+- TYPE: Parent
+  VALUE: REQ-ZON-013
+
+[REQUIREMENT]
+UID: LLR-AIR-016
+STATUS: Active
+STATEMENT: >>>
+For an `agl` plan the airspace result has `agl_min_m` = `agl_max_m` = the planned value, `min_agl_m` None and no stretch or cell below a minimum; the stretches above the free-flight ceiling and the count of grid cells more than 1e-6 m above their ceiling are reported for every plan. For a `takeoff`, `amsl` or `ellipsoid` plan the ground under the flight is the terrain summary's minimum and maximum, the profile terrain and (for an area without lines) the grid terrain; `heights_assessed` is true only when some ground is known and the plan is AMSL or ellipsoidal or the take-off elevation is known; when assessed, a lowest height above ground of 0 m or less with a known flight level adds the critical issue `terrain_above_flight_level`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-002
+- TYPE: Parent
+  VALUE: REQ-HGT-004
+
+[REQUIREMENT]
+UID: LLR-AIR-017
+STATUS: Active
+STATEMENT: >>>
+The airspace check adds, once each: under a perimeter profile, the warning `perimeter_approximated` naming the aerodromes whose bands were measured from the reference point and the info issue `perimeter_from_runways` for those measured from the runway hull; the warning `aerodrome_not_operational` naming every aerodrome set to false in `aerodrome_operational`; the info issue `zones_inactive` when zones were left out for the window or the heights; the info issue `zone_window_not_checked` when user or dataset zones have a validity period or schedule and no planned window was given (they are then treated as active); and the info issue `vertical_reference_approximated` when such zones have WGS84 limits and the pack has no geoid grid.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py, tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-003
+- TYPE: Parent
+  VALUE: REQ-ZON-005
+
+[REQUIREMENT]
+UID: LLR-AIR-018
+STATUS: Active
+STATEMENT: >>>
+The airspace summary opens with the gap text when there is a gap. Its first finding is, in this order: a red zone touched (up to three names, then "and N more"); permission required; the checked height above the effective ceiling; with a gap that is not a partial one, "<subject> was checked at <planned height> against user zones and the default rules only."; with a partial gap or an unknown height above ground, "<subject> was checked at <planned height>."; only otherwise the free-flight wording ("allows … without permission" or "stays within … free-flight ceiling"). It then adds the heights sentence (terrain-true plans), the count of conflicting obstacles or of obstacles within the search distance, "No data pack was available, …" without a pack, and the band sentences.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py, tests/core/test_review_seams.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-009
+
+[REQUIREMENT]
+UID: LLR-AIR-019
+STATUS: Active
+STATEMENT: >>>
+Every airspace result carries the jurisdiction's airspace disclaimer, `assessment_banner` = the jurisdiction's zones notice + " Rules: <profile label>.", the `zone_profile` used, the issues of the run, and the layers `input` (with the verdict), `zones` (aerodrome rings in the bounding box plus the touched polygon zones) and `obstacles`, plus `heights` and `takeoff` for terrain-true plans. It has no field that grants a permission or states go or no-go.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py, tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-008
+- TYPE: Parent
+  VALUE: REQ-ZON-001
+
+[REQUIREMENT]
+UID: LLR-AIR-020
+STATUS: Active
+STATEMENT: >>>
+`terrain_profile(line, dem, spacing_m)` returns points at most `spacing_m` apart along the line with both ends, each with its distance (0.01 m), position (1e-8 degree) and bilinear DEM height (None without a DEM or where it has no data); a non-positive spacing raises `invalid_params` and a geometry without a line `geometry_type_not_supported`. `terrain_summary(geom, dem, step_m)` returns minimum, maximum, mean and relief of the DEM over the geometry (at most 100,000 samples, a non-finite or non-positive step read as 30 m) with the sample count and the DEM name, or None without a DEM, for an empty geometry or without a valid sample.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_terrain.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-002
+- TYPE: Parent
+  VALUE: REQ-HGT-004
+
+[REQUIREMENT]
+UID: LLR-AIR-021
+STATUS: Active
+STATEMENT: >>>
+`obstacle_height(props)` returns `height_m` as a float only when it is a finite, non-negative number that is not a boolean, else None. `obstacle_height_source(props)` returns `height_source` when it is one of `tag`, `levels`, `default` or `published`, else None; an obstacle hit has `height_assumed` true exactly when the source is `default`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-013
+
+[REQUIREMENT]
+UID: LLR-AIR-022
+STATUS: Active
+STATEMENT: >>>
+`obstacle_hits` returns the pack's obstacles within `search_m` of the geometry that have a usable height, conflicts first, then nearest first, then by id, at most `limit` (200 in the airspace check). Each hit has `clearance_m` = planned height − obstacle height and `conflict` = height + `vertical_clearance_m` > planned height (1e-9 m tolerance); with a DEM it also has `base_m` and `top_amsl_m` = base + height. Under a constant flight level (`aircraft_amsl_m`) the planned height at an obstacle with known ground is level − base. Without a pack, for an empty geometry or a limit of 0 it returns no hit.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_terrain.py, tests/core/test_heights.py, tests/core/test_airspace.py
+ALLOCATION: core
+COMMENT: >>>
+An obstacle whose `height_m` is missing or unusable is left out without an issue; the default height per kind is set by the pack builder (`seed/datapack.py`), not here.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-013

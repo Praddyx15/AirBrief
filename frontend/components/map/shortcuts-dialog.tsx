@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
+import { tr } from "@/lib/messages";
 
 interface Shortcut {
   keys: string[][];
@@ -14,42 +16,48 @@ interface ShortcutGroup {
   items: Shortcut[];
 }
 
+const SHIFT = tr("map.shortcuts.keys.shift");
+const CTRL = tr("map.shortcuts.keys.ctrl");
+const CLICK = tr("map.shortcuts.keys.click");
+const ENTER = tr("map.shortcuts.keys.enter");
+const SPACE = tr("map.shortcuts.keys.space");
+
 const GROUPS: ShortcutGroup[] = [
   {
-    title: "Map (when the map has focus)",
+    title: tr("map.shortcuts.map"),
     items: [
-      { keys: [["←"], ["→"], ["↑"], ["↓"]], description: "Pan the map" },
-      { keys: [["+"], ["-"]], description: "Zoom in / out" },
-      { keys: [["Shift", "←"], ["Shift", "→"]], description: "Rotate (3D)" },
-      { keys: [["Shift", "↑"], ["Shift", "↓"]], description: "Tilt (3D)" },
-      { keys: [["N"]], description: "Focus the next feature" },
-      { keys: [["Shift", "N"]], description: "Focus the previous feature" },
-      { keys: [["Enter"]], description: "Select the focused feature" },
-      { keys: [["Shift", "Click"], ["Ctrl", "Click"]], description: "Add a feature to the selection, or take it out (⌘+click on macOS)" },
-      { keys: [["Esc"]], description: "Clear the keyboard focus, then the selection" },
-      { keys: [["F"]], description: "Fit the map to the data" },
-      { keys: [["?"]], description: "Show this help" },
+      { keys: [["←"], ["→"], ["↑"], ["↓"]], description: tr("map.shortcuts.pan") },
+      { keys: [["+"], ["-"]], description: tr("map.shortcuts.zoom") },
+      { keys: [[SHIFT, "←"], [SHIFT, "→"]], description: tr("map.shortcuts.rotate") },
+      { keys: [[SHIFT, "↑"], [SHIFT, "↓"]], description: tr("map.shortcuts.tilt") },
+      { keys: [["N"]], description: tr("map.shortcuts.next") },
+      { keys: [[SHIFT, "N"]], description: tr("map.shortcuts.previous") },
+      { keys: [[ENTER]], description: tr("map.shortcuts.select") },
+      { keys: [[SHIFT, CLICK], [CTRL, CLICK]], description: tr("map.shortcuts.toggle") },
+      { keys: [[tr("map.shortcuts.keys.esc")]], description: tr("map.shortcuts.clear") },
+      { keys: [["F"]], description: tr("map.shortcuts.fit") },
+      { keys: [["?"]], description: tr("map.shortcuts.help") },
     ],
   },
   {
-    title: "Tables and lists",
+    title: tr("map.shortcuts.tables"),
     items: [
-      { keys: [["↑"], ["↓"]], description: "Move between rows" },
-      { keys: [["Home"], ["End"]], description: "First / last row" },
-      { keys: [["Enter"], ["Space"]], description: "Select the row (and the feature on the map)" },
+      { keys: [["↑"], ["↓"]], description: tr("map.shortcuts.rows") },
+      { keys: [[tr("map.shortcuts.keys.home")], [tr("map.shortcuts.keys.end")]], description: tr("map.shortcuts.firstLast") },
+      { keys: [[ENTER], [SPACE]], description: tr("map.shortcuts.selectRow") },
     ],
   },
   {
-    title: "Playback (when the transport bar has focus)",
+    title: tr("map.shortcuts.playback"),
     items: [
-      { keys: [["Space"]], description: "Play / pause" },
-      { keys: [["←"], ["→"]], description: "Step one frame" },
-      { keys: [["Shift", "←"], ["Shift", "→"]], description: "Jump 5 seconds" },
+      { keys: [[SPACE]], description: tr("map.shortcuts.playPause") },
+      { keys: [["←"], ["→"]], description: tr("map.shortcuts.step") },
+      { keys: [[SHIFT, "←"], [SHIFT, "→"]], description: tr("map.shortcuts.jump") },
     ],
   },
   {
-    title: "Everywhere",
-    items: [{ keys: [["Ctrl", "K"]], description: "Command palette (⌘K on macOS)" }],
+    title: tr("map.shortcuts.everywhere"),
+    items: [{ keys: [[CTRL, "K"]], description: tr("map.shortcuts.palette") }],
   },
 ];
 
@@ -60,12 +68,13 @@ export interface ShortcutsDialogProps {
 
 /** Keyboard shortcut help, opened with `?` on the map or from the map controls. */
 export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
+  const t = useTranslations("map.shortcuts");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>Everything on the map and in the workspace works without a mouse.</DialogDescription>
+          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           {GROUPS.map((group) => (
@@ -80,7 +89,7 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
                     <dd className="flex shrink-0 flex-wrap items-center justify-end gap-1">
                       {item.keys.map((combo, i) => (
                         <React.Fragment key={combo.join("+")}>
-                          {i > 0 ? <span className="text-2xs text-fg-muted">or</span> : null}
+                          {i > 0 ? <span className="text-2xs text-fg-muted">{t("or")}</span> : null}
                           <span className="inline-flex items-center gap-0.5">
                             {combo.map((k) => (
                               <Kbd key={k}>{k}</Kbd>

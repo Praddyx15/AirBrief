@@ -9,6 +9,7 @@
 
 import * as React from "react";
 import { RotateCcw } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { formatLength } from "@/lib/format";
 import { AIRCRAFT_TYPE_LABEL } from "@/lib/labels";
 import type { Units } from "@/lib/store";
@@ -56,6 +57,7 @@ export function VolumeFields({
   units,
   fieldsKey,
 }: VolumeFieldsProps) {
+  const t = useTranslations("groundRisk");
   const typeId = React.useId();
   const preview = previewVolume(v, { speed, heightAgl, dimension, rule: bufferRule });
   const fgHeight = v.fgHeight ?? heightAgl;
@@ -67,152 +69,159 @@ export function VolumeFields({
     <div className="space-y-3">
       <NumField
         key={`fg-${fieldsKey}`}
-        label="Flight geography height"
+        label={t("volumeFields.fgHeight")}
         unit="m"
         value={v.fgHeight}
         onChange={set("fgHeight")}
         min={1}
         max={1500}
         optional
-        hint={`H_FG, the highest planned height of normal flight (SORA 2.5 §2.2.2). Empty: the height above ground${heightAgl !== null ? ` (${formatLength(heightAgl, units)})` : ""}.`}
+        hint={
+          heightAgl !== null
+            ? t("volumeFields.fgHeightHintWithHeight", { height: formatLength(heightAgl, units) })
+            : t("volumeFields.fgHeightHint")
+        }
         form={form}
       />
 
       <div className="rounded border border-border bg-elevated/40 p-2.5 text-xs">
         {preview ? (
           <p>
-            <span className="font-medium text-fg">Preview: </span>
-            contingency volume {formatLength(preview.sCv, units)} around the flight geography, up to{" "}
-            {formatLength(preview.hCv, units)} above ground; ground risk buffer {formatLength(preview.grb, units)}; adjacent
-            area out to {formatLength(preview.adjacent, units)}.
+            {t.rich("volumeFields.preview", {
+              label: (chunks) => <span className="font-medium text-fg">{chunks}</span>,
+              cv: formatLength(preview.sCv, units),
+              height: formatLength(preview.hCv, units),
+              grb: formatLength(preview.grb, units),
+              adjacent: formatLength(preview.adjacent, units),
+            })}
           </p>
         ) : (
-          <p className="text-fg-muted">Fill in the aircraft and the terms below to preview the sizes.</p>
+          <p className="text-fg-muted">{t("volumeFields.previewMissing")}</p>
         )}
       </div>
 
-      <Advanced label="Contingency volume terms" form={form}>
+      <Advanced label={t("volumeFields.terms")} form={form}>
         <p className="text-xs text-fg-muted">
-          {presetName ? `Pre-filled from “${presetName}”: illustrative values, replace them with your aircraft's data. ` : ""}Term
-          structure of the German LBA operational-volume method; conventions differ between authorities, so every term can be
-          changed.
+          {presetName ? t("volumeFields.termsNotePreset", { name: presetName }) : t("volumeFields.termsNote")}
         </p>
         <div className="space-y-1.5">
           <p className="text-sm font-medium" id={typeId}>
-            Contingency manoeuvre
+            {t("volumeFields.manoeuvre")}
           </p>
           <ToggleGroup type="single" value={v.aircraft} onValueChange={(x) => x && onChange({ aircraft: x as AircraftType })} aria-labelledby={typeId}>
-            <ToggleGroupItem value="multirotor">{AIRCRAFT_TYPE_LABEL.multirotor} (stop)</ToggleGroupItem>
-            <ToggleGroupItem value="fixed_wing">{AIRCRAFT_TYPE_LABEL.fixed_wing} (turn)</ToggleGroupItem>
+            <ToggleGroupItem value="multirotor">{t("volumeFields.stop", { type: AIRCRAFT_TYPE_LABEL.multirotor })}</ToggleGroupItem>
+            <ToggleGroupItem value="fixed_wing">{t("volumeFields.turn", { type: AIRCRAFT_TYPE_LABEL.fixed_wing })}</ToggleGroupItem>
           </ToggleGroup>
         </div>
         <React.Fragment key={`terms-${fieldsKey}`}>
           <NumField
-            label="GNSS position error"
+            label={t("volumeFields.gnss")}
             unit="m"
             value={v.gnss}
             onChange={set("gnss")}
             min={0}
             max={500}
-            hint="S_GNSS: accuracy of the navigation solution (SORA 2.5 §4.2.4 (b)). About 3 m for GNSS, under 0.1 m with RTK."
+            hint={t("volumeFields.gnssHint")}
             form={form}
           />
           <NumField
-            label="Position-keeping error"
+            label={t("volumeFields.position")}
             unit="m"
             value={v.position}
             onChange={set("position")}
             min={0}
             max={500}
-            hint="S_pos: flight technical error, how far the aircraft strays from its path (SORA 2.5 §4.2.4 (b))."
+            hint={t("volumeFields.positionHint")}
             form={form}
           />
           <NumField
-            label="Map error"
+            label={t("volumeFields.map")}
             unit="m"
             value={v.map}
             onChange={set("map")}
             min={0}
             max={500}
-            hint="S_map: error of the map and of the path definition (SORA 2.5 §4.2.4 (b))."
+            hint={t("volumeFields.mapHint")}
             form={form}
           />
           <NumField
-            label="Reaction time"
+            label={t("volumeFields.reaction")}
             unit="s"
             value={v.reaction}
             onChange={set("reaction")}
             min={0}
             max={60}
-            hint="t_R: latency until the contingency manoeuvre starts; reaction distance S_R = v·t_R (LBA method: 1 s)."
+            hint={t("volumeFields.reactionHint")}
             form={form}
           />
           {fixedWing ? (
             <NumField
-              label="Bank angle"
+              label={t("volumeFields.bank")}
               unit="°"
               value={v.bank}
               onChange={set("bank")}
               min={5}
               max={75}
-              hint="φ: turn radius S_CM = v²/(g·tan φ) (LBA method: 30°)."
+              hint={t("volumeFields.bankHint")}
               form={form}
             />
           ) : (
             <NumField
-              label="Pitch angle"
+              label={t("volumeFields.pitch")}
               unit="°"
               value={v.pitch}
               onChange={set("pitch")}
               min={5}
               max={75}
-              hint="θ: stopping distance S_CM = v²/(2·g·tan θ) (LBA method: up to 45°)."
+              hint={t("volumeFields.pitchHint")}
               form={form}
             />
           )}
           <NumField
-            label="Altimetry error"
+            label={t("volumeFields.altimetry")}
             unit="m"
             value={v.altimetry}
             onChange={set("altimetry")}
             min={0}
             max={500}
-            hint="H_alt: height error of the altimeter (barometric: about 4 m)."
+            hint={t("volumeFields.altimetryHint")}
             form={form}
           />
           <NumField
-            label="Climb angle during the reaction time"
+            label={t("volumeFields.climb")}
             unit="°"
             value={v.climb}
             onChange={set("climb")}
             min={0}
             max={90}
-            hint="γ: height gained H_R = v·t_R·sin γ (45° = 0.707 of the reaction distance). The manoeuvre adds H_CM = ½·v²/g."
+            hint={t("volumeFields.climbHint")}
             form={form}
           />
         </React.Fragment>
         <Button type="button" variant="ghost" size="sm" className="w-full" onClick={onResetTerms}>
           <RotateCcw aria-hidden />
-          Use the aircraft class values
+          {t("volumeFields.resetTerms")}
         </Button>
       </Advanced>
 
       <SwitchField
-        label="Adjacent area (Step 8)"
+        label={t("volumeFields.adjacent")}
         checked={adjacentArea}
         onChange={onAdjacentArea}
-        hint="Average population density between the ground risk buffer and v × 3 min (at least 5 km, at most 35 km) from the operational volume (SORA 2.5 §4.8.3)."
+        hint={t("volumeFields.adjacentHint")}
       />
       <NumField
         key={`grid-${fieldsKey}`}
-        label="Density grid cell"
+        label={t("volumeFields.gridCell")}
         unit="m"
         value={gridM}
         onChange={onGridM}
         min={25}
         max={10000}
         optional
-        hint={`Side of the square cells averaged for the highest density. Empty: SORA 2.5 Table 4 by height${autoGrid !== null ? ` (${formatLength(autoGrid, units)} here)` : ""}.`}
+        hint={
+          autoGrid !== null ? t("volumeFields.gridCellHintWithSize", { size: formatLength(autoGrid, units) }) : t("volumeFields.gridCellHint")
+        }
         form={form}
       />
     </div>

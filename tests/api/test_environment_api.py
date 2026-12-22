@@ -130,3 +130,14 @@ def test_meta_lists_the_environment_module(api_client: TestClient) -> None:
     schema = module["params_schema"]
     assert "date" in schema["required"]
     assert schema["properties"]["daylight_profile"]["default"] == "india_daylight"
+
+
+def test_meta_serves_the_wind_presets(api_client: TestClient) -> None:
+    meta = api_client.get("/api/meta/").json()
+    shear = meta["shear_presets"]
+    assert list(shear) == ["open_water", "open_land", "suburbs", "city"]
+    assert shear["open_land"]["exponent"] == pytest.approx(1 / 7)
+    assert all(p["source"] for p in shear.values())
+    limits = meta["wind_limit_presets"]
+    assert limits["sub250"]["wind_limit_ms"] == 10.7
+    assert {p["wind_limit_ms"] for p in limits.values()} == {10.7, 12.0, 15.0}

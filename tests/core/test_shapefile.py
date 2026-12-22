@@ -1,4 +1,7 @@
-"""Tests for the pyshp-based shapefile reader (Z support, ring grouping, .prj and .cpg)."""
+"""Tests for the pyshp-based shapefile reader (Z support, ring grouping, .prj and .cpg).
+
+covers: LLR-IO-005
+"""
 
 from __future__ import annotations
 

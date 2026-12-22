@@ -1,4 +1,7 @@
-"""Survey effort estimator: camera maths, line layout, batteries and blocks."""
+"""Survey effort estimator: camera maths, line layout, batteries and blocks.
+
+covers: REQ-PLN-001
+"""
 
 from __future__ import annotations
 
@@ -29,6 +32,7 @@ def _rect(width_m: float, height_m: float) -> dict:
     return geometry_to_geojson(frame.to_wgs84(local))
 
 
+# covers: LLR-SRV-002
 def test_p4rtk_worked_example() -> None:
     cam = camera_math(P4RTK, 100.0)
     assert cam["gsd_cm"] == pytest.approx(2.74, abs=0.005)
@@ -39,6 +43,7 @@ def test_p4rtk_worked_example() -> None:
     assert cam["square_pixels"] is True
 
 
+# covers: LLR-SRV-002
 def test_portrait_swaps_axes() -> None:
     cam = camera_math(P4RTK, 100.0, orientation="portrait")
     assert cam["footprint_across_m"] == pytest.approx(100.0)
@@ -48,6 +53,7 @@ def test_portrait_swaps_axes() -> None:
     assert cam["gsd_cm"] == pytest.approx(2.74, abs=0.01)
 
 
+# covers: LLR-SRV-003
 def test_target_gsd_inverse() -> None:
     altitude = altitude_for_gsd(P4RTK, 2.0)
     assert altitude == pytest.approx(2.0 / 100.0 * 8.8 * 5472 / 13.2)
@@ -69,6 +75,7 @@ def test_default_altitude_is_100m() -> None:
     assert params.altitude_agl_m == 100.0
 
 
+# covers: LLR-SRV-008, LLR-SRV-009
 def test_rectangle_layout_known_answer() -> None:
     result = run(SurveyParams(geometry=_rect(900, 450), camera="p4rtk", altitude_agl_m=100.0), AnalysisContext())
     assert result.direction_deg == pytest.approx(90.0, abs=0.5)
@@ -89,6 +96,7 @@ def test_rectangle_layout_known_answer() -> None:
     assert set(result.layers) == {"input", "blocks", "lines"}
 
 
+# covers: LLR-SRV-008
 def test_user_direction() -> None:
     result = run(SurveyParams(geometry=_rect(900, 450), direction_deg=0.0), AnalysisContext())
     assert result.direction_deg == pytest.approx(0.0)
@@ -97,6 +105,7 @@ def test_user_direction() -> None:
     assert result.line_km == pytest.approx(9.0, rel=2e-3)
 
 
+# covers: LLR-SRV-009
 def test_batteries_and_blocks_cover_area() -> None:
     params = SurveyParams(geometry=_rect(2000, 1500), battery_minutes=10.0, battery_swap_minutes=4.0)
     result = run(params, AnalysisContext())
@@ -118,6 +127,7 @@ def test_batteries_and_blocks_cover_area() -> None:
     assert len(result.layers["blocks"]["features"]) == len(result.blocks)
 
 
+# covers: LLR-SRV-009
 def test_whole_line_packing_sets_the_battery_count() -> None:
     # Three 3 km east-west lines of about 0.6 battery each: ceil(flight/battery) would say 2, but
     # two whole lines never fit in one battery, so three blocks (and batteries) are flown.
@@ -137,6 +147,7 @@ def test_whole_line_packing_sets_the_battery_count() -> None:
     assert line_blocks == {1, 2, 3}
 
 
+# covers: LLR-SRV-009
 def test_line_longer_than_a_battery_counts_every_battery() -> None:
     # Each 3 km line takes about 5 min at 10 m/s: with 4-minute batteries every block needs two.
     params = SurveyParams(geometry=_rect(3000, 135), direction_deg=90.0, battery_minutes=4.0, battery_swap_minutes=5.0)
@@ -147,12 +158,14 @@ def test_line_longer_than_a_battery_counts_every_battery() -> None:
     assert "line_exceeds_battery" in {i.code for i in result.issues}
 
 
+# covers: LLR-SRV-012
 def test_height_limit_is_reported_with_the_result() -> None:
     result = run(SurveyParams(geometry=_rect(600, 300), altitude_agl_m=150.0, max_altitude_agl_m=140.0), AnalysisContext())
     assert result.max_altitude_agl_m == pytest.approx(140.0)
     assert "altitude_above_limit" in {i.code for i in result.issues}
 
 
+# covers: LLR-SRV-016
 def test_lines_are_visual_only_and_no_waypoints() -> None:
     result = run(SurveyParams(geometry=_rect(600, 300)), AnalysisContext())
     features = result.layers["lines"]["features"]
@@ -164,6 +177,7 @@ def test_lines_are_visual_only_and_no_waypoints() -> None:
     assert "waypoint" not in dumped
 
 
+# covers: LLR-SRV-008
 def test_concave_area_gives_multiple_segments() -> None:
     frame = LocalFrame(*ORIGIN)
     u_shape = box(-300, -300, 300, 300).difference(box(-100, -50, 100, 400))
@@ -172,6 +186,7 @@ def test_concave_area_gives_multiple_segments() -> None:
     assert result.segment_count > result.line_count
 
 
+# covers: LLR-SRV-002, LLR-SRV-012
 def test_issues_altitude_trigger_non_square() -> None:
     result = run(SurveyParams(geometry=_rect(600, 300), altitude_agl_m=150.0, speed_ms=15.0), AnalysisContext())
     codes = {i.code for i in result.issues}
@@ -196,6 +211,7 @@ def test_issues_altitude_trigger_non_square() -> None:
     assert result.gsd_along_cm > result.gsd_cm
 
 
+# covers: LLR-SRV-007
 def test_non_polygon_rejected() -> None:
     params = SurveyParams(geometry={"type": "LineString", "coordinates": [[77.49, 12.90], [77.50, 12.91]]})
     with pytest.raises(AnalysisError) as exc:
@@ -206,3 +222,27 @@ def test_non_polygon_rejected() -> None:
 def test_unknown_camera_rejected() -> None:
     with pytest.raises(ValidationError):
         SurveyParams(geometry=_rect(100, 100), camera="no-such-camera")
+
+
+def test_camera_inputs_are_refused_with_invalid_params() -> None:
+    """covers: LLR-SRV-001, LLR-SRV-002, LLR-SRV-003"""
+    from airbrief_core.analyses.survey import resolve_camera
+
+    assert resolve_camera("p4rtk") is P4RTK
+    assert resolve_camera(P4RTK) is P4RTK
+    with pytest.raises(AnalysisError) as exc:
+        resolve_camera("no-such-camera")
+    assert exc.value.code == "invalid_params"
+    assert "p4rtk" in exc.value.details["known"]
+    for altitude in (0.0, -5.0, math.inf, math.nan):
+        with pytest.raises(AnalysisError) as exc:
+            camera_math(P4RTK, altitude)
+        assert exc.value.code == "invalid_params"
+    for overlaps in ({"side_overlap_pct": 100.0}, {"front_overlap_pct": -1.0}):
+        with pytest.raises(AnalysisError) as exc:
+            camera_math(P4RTK, 100.0, **overlaps)
+        assert exc.value.code == "invalid_params"
+    for gsd in (0.0, -1.0, math.nan):
+        with pytest.raises(AnalysisError) as exc:
+            altitude_for_gsd(P4RTK, gsd)
+        assert exc.value.code == "invalid_params"

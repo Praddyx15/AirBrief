@@ -10,6 +10,7 @@
 
 import * as React from "react";
 import { Table2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   Area,
   CartesianGrid,
@@ -22,6 +23,7 @@ import {
   YAxis,
 } from "recharts";
 import { EMPTY, formatHeight, formatLength, formatNumber, heightParts, localizeUnits, type FormattedValue } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import { useUnits, type Units } from "@/lib/store";
 import type { HeightSegment, ProfilePoint } from "@/lib/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -54,13 +56,6 @@ export interface HeightProfileProps {
 }
 
 type Status = "above" | "below" | "within" | "unknown";
-
-const STATUS_LABEL: Record<Status, string> = {
-  above: "Above ceiling",
-  below: "Below minimum",
-  within: "Within limits",
-  unknown: "—",
-};
 
 function sampleStatus(p: ProfilePoint, minAgl: number | null, ceilingAgl: number | null): Status {
   const agl = p.agl_m;
@@ -100,6 +95,7 @@ export function HeightProfileChart({
   above = [],
   height = 240,
 }: HeightProfileProps) {
+  const t = useTranslations("modules");
   const [asTable, setAsTable] = React.useState(false);
   const captionId = React.useId();
   const patternBase = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -152,7 +148,7 @@ export function HeightProfileChart({
 
   if (points.length < 2) return null;
 
-  const heightLabel = amsl ? `Height (${yUnit} AMSL)` : `Height above ground (${yUnit})`;
+  const heightLabel = amsl ? t("heightProfile.heightAmsl", { unit: yUnit }) : t("heightProfile.heightAgl", { unit: yUnit });
   const fmt = (v: number) => `${formatNumber(v, { maximumFractionDigits: 0 })} ${yUnit}`;
 
   return (
@@ -160,7 +156,7 @@ export function HeightProfileChart({
       <div className="flex items-center justify-between gap-2">
         <figcaption className="text-xs font-medium uppercase tracking-wide text-fg-muted">{title}</figcaption>
         <Button type="button" variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)} aria-pressed={asTable}>
-          <Table2 aria-hidden /> {asTable ? "Show chart" : "Show table"}
+          <Table2 aria-hidden /> {asTable ? t("chart.showChart") : t("chart.showTable")}
         </Button>
       </div>
       {asTable ? (
@@ -171,12 +167,12 @@ export function HeightProfileChart({
             </caption>
             <thead className="sticky top-0 bg-surface">
               <tr>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Distance</th>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Terrain (AMSL)</th>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Flight (AMSL)</th>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Above ground</th>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Ceiling (AGL)</th>
-                <th scope="col" className="px-2 py-1 text-left font-medium">Status</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("chart.distance")}</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("heightProfile.terrainAmsl")}</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("heightProfile.flightAmsl")}</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("heightProfile.aboveGround")}</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("heightProfile.ceilingAgl")}</th>
+                <th scope="col" className="px-2 py-1 text-left font-medium">{t("heightProfile.statusColumn")}</th>
               </tr>
             </thead>
             <tbody>
@@ -189,9 +185,9 @@ export function HeightProfileChart({
                     <td className="num px-2 py-0.5 text-right">{formatHeight(p.terrain_m ?? null, units)}</td>
                     <td className="num px-2 py-0.5 text-right">{formatHeight(p.altitude_amsl_m ?? null, units)}</td>
                     <td className="num px-2 py-0.5 text-right">{formatHeight(p.agl_m ?? null, units)}</td>
-                    <td className="num px-2 py-0.5 text-right">{limit === null || limit === undefined ? "Permission" : formatHeight(limit, units)}</td>
+                    <td className="num px-2 py-0.5 text-right">{limit === null || limit === undefined ? t("heightProfile.permission") : formatHeight(limit, units)}</td>
                     <td className={status === "above" ? "px-2 py-0.5 text-danger" : status === "below" ? "px-2 py-0.5 text-warn" : "px-2 py-0.5"}>
-                      {STATUS_LABEL[status]}
+                      {status === "unknown" ? "—" : t(`heightProfile.status.${status}`)}
                     </td>
                   </tr>
                 );
@@ -222,7 +218,7 @@ export function HeightProfileChart({
                 tickFormatter={(v: number) => formatNumber(v, { maximumFractionDigits: xAxis.decimals })}
                 stroke="var(--text-muted)"
                 fontSize={11}
-                label={{ value: `Distance (${xUnit})`, position: "insideBottomRight", offset: -2, fontSize: 11, fill: "var(--text-muted)" }}
+                label={{ value: t("chart.distanceAxis", { unit: xUnit }), position: "insideBottomRight", offset: -2, fontSize: 11, fill: "var(--text-muted)" }}
               />
               <YAxis
                 stroke="var(--text-muted)"
@@ -247,7 +243,7 @@ export function HeightProfileChart({
                   stroke="var(--danger)"
                   strokeDasharray="4 3"
                   ifOverflow="hidden"
-                  label={{ value: `Above ceiling (${formatHeight(s.peak_agl_m, units)} AGL)`, position: "insideTop", fontSize: 10, fill: "var(--danger)" }}
+                  label={{ value: t("heightProfile.aboveBand", { height: formatHeight(s.peak_agl_m, units) }), position: "insideTop", fontSize: 10, fill: "var(--danger)" }}
                 />
               ))}
               {below.map((s, i) => (
@@ -259,14 +255,14 @@ export function HeightProfileChart({
                   stroke="var(--warn)"
                   strokeDasharray="2 2"
                   ifOverflow="hidden"
-                  label={{ value: `Below minimum (${formatHeight(s.peak_agl_m, units)} AGL)`, position: "insideBottom", fontSize: 10, fill: "var(--warn)" }}
+                  label={{ value: t("heightProfile.belowBand", { height: formatHeight(s.peak_agl_m, units) }), position: "insideBottom", fontSize: 10, fill: "var(--warn)" }}
                 />
               ))}
               {amsl ? (
                 <Area
                   type="linear"
                   dataKey="terrain"
-                  name="Terrain (AMSL)"
+                  name={t("heightProfile.terrainAmsl")}
                   stroke="var(--text-muted)"
                   fill="var(--text-muted)"
                   fillOpacity={0.25}
@@ -279,7 +275,7 @@ export function HeightProfileChart({
                 <Line
                   type="stepAfter"
                   dataKey="ceiling"
-                  name="Free-flight ceiling"
+                  name={t("heightProfile.ceiling")}
                   stroke="var(--danger)"
                   strokeWidth={1.5}
                   strokeDasharray="6 4"
@@ -291,7 +287,7 @@ export function HeightProfileChart({
                 <Line
                   type="linear"
                   dataKey="minimum"
-                  name="Minimum above ground"
+                  name={t("heightProfile.minimum")}
                   stroke="var(--warn)"
                   strokeWidth={1.5}
                   strokeDasharray="2 3"
@@ -314,11 +310,11 @@ export function HeightProfileChart({
           </ResponsiveContainer>
         </div>
       )}
-      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-muted" aria-label="Chart legend">
+      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-muted" aria-label={t("chart.legend")}>
         {amsl ? (
           <li className="flex items-center gap-1.5">
             <span aria-hidden className="inline-block h-3 w-5 rounded-sm border border-fg-muted bg-fg-muted/25" />
-            Terrain (AMSL)
+            {t("heightProfile.terrainAmsl")}
           </li>
         ) : null}
         <li className="flex items-center gap-1.5">
@@ -328,25 +324,25 @@ export function HeightProfileChart({
         {hasCeiling ? (
           <li className="flex items-center gap-1.5">
             <span aria-hidden className="inline-block h-0 w-5 border-t-2 border-dashed border-danger" />
-            Free-flight ceiling{amsl ? " (terrain + ceiling)" : ""}
+            {amsl ? t("heightProfile.ceilingAmsl") : t("heightProfile.ceiling")}
           </li>
         ) : null}
         {hasMinimum ? (
           <li className="flex items-center gap-1.5">
             <span aria-hidden className="inline-block h-0 w-5 border-t-2 border-dotted border-warn" />
-            Minimum {formatHeight(minAgl, units)} above ground
+            {t("heightProfile.minimumLegend", { height: formatHeight(minAgl, units) })}
           </li>
         ) : null}
         {above.length > 0 ? (
           <li className="flex items-center gap-1.5">
             <PatternSwatch kind="hatch" />
-            Above the ceiling (hatched)
+            {t("heightProfile.aboveHatched")}
           </li>
         ) : null}
         {below.length > 0 ? (
           <li className="flex items-center gap-1.5">
             <PatternSwatch kind="dots" />
-            Below the minimum (dotted)
+            {t("heightProfile.belowDotted")}
           </li>
         ) : null}
       </ul>
@@ -365,8 +361,8 @@ export interface HeightStretch {
 }
 
 export const STRETCH_LABEL: Record<HeightStretch["kind"], string> = {
-  below_min_agl: "Below the minimum",
-  above_ceiling: "Above the ceiling",
+  below_min_agl: tr("modules.heightProfile.stretch.belowMin"),
+  above_ceiling: tr("modules.heightProfile.stretch.aboveCeiling"),
 };
 
 /** The stretches of a result, below the minimum first, each in route order. */
@@ -382,63 +378,66 @@ export function HeightStretchTable({
   stretches,
   units,
   onSelect,
-  caption = "Stretches of the route below the minimum height above ground or above the ceiling",
+  caption,
 }: {
   stretches: readonly HeightStretch[];
   units: Units;
   onSelect?: (stretch: HeightStretch) => void;
   caption?: string;
 }) {
+  const t = useTranslations("modules");
   const columns = React.useMemo<DataTableColumn<HeightStretch>[]>(
     () => [
       {
         id: "kind",
-        header: "Stretch",
+        header: t("heightProfile.stretchColumn"),
         rowHeader: true,
         cell: (s) => (
           <ToneBadge tone={s.kind === "above_ceiling" ? "danger" : "warn"} label={`${STRETCH_LABEL[s.kind]} ${s.index}`} />
         ),
         sortValue: (s) => `${s.kind === "below_min_agl" ? 0 : 1}-${String(s.index).padStart(4, "0")}`,
       },
-      { id: "from", header: "From", numeric: true, cell: (s) => formatLength(s.segment.start_m, units), sortValue: (s) => s.segment.start_m },
-      { id: "to", header: "To", numeric: true, cell: (s) => formatLength(s.segment.end_m, units), sortValue: (s) => s.segment.end_m },
-      { id: "length", header: "Length", numeric: true, cell: (s) => formatLength(s.segment.length_m, units), sortValue: (s) => s.segment.length_m },
+      { id: "from", header: t("heightProfile.from"), numeric: true, cell: (s) => formatLength(s.segment.start_m, units), sortValue: (s) => s.segment.start_m },
+      { id: "to", header: t("heightProfile.to"), numeric: true, cell: (s) => formatLength(s.segment.end_m, units), sortValue: (s) => s.segment.end_m },
+      { id: "length", header: t("heightProfile.length"), numeric: true, cell: (s) => formatLength(s.segment.length_m, units), sortValue: (s) => s.segment.length_m },
       {
         id: "peak",
-        header: "Lowest / highest AGL",
+        header: t("heightProfile.peak"),
         numeric: true,
-        cell: (s) => `${formatHeight(s.segment.peak_agl_m, units)} ${s.kind === "below_min_agl" ? "lowest" : "highest"}`,
+        cell: (s) =>
+          s.kind === "below_min_agl"
+            ? t("heightProfile.lowest", { height: formatHeight(s.segment.peak_agl_m, units) })
+            : t("heightProfile.highest", { height: formatHeight(s.segment.peak_agl_m, units) }),
         sortValue: (s) => s.segment.peak_agl_m,
       },
-      { id: "limit", header: "Limit", numeric: true, cell: (s) => formatHeight(s.segment.limit_m, units), sortValue: (s) => s.segment.limit_m },
+      { id: "limit", header: t("heightProfile.limit"), numeric: true, cell: (s) => formatHeight(s.segment.limit_m, units), sortValue: (s) => s.segment.limit_m },
     ],
-    [units],
+    [units, t],
   );
   return (
     <DataTable
       data={stretches}
       columns={columns}
       getRowId={(s) => s.id}
-      caption={caption}
+      caption={caption ?? t("heightProfile.stretchCaption")}
       onRowClick={onSelect ? (s) => onSelect(s) : undefined}
-      getRowLabel={(s) => `Zoom to ${STRETCH_LABEL[s.kind].toLowerCase()} ${s.index}`}
+      getRowLabel={(s) => t("heightProfile.zoomTo", { stretch: STRETCH_LABEL[s.kind].toLowerCase(), index: s.index })}
       dense
-      emptyState={<EmptyState compact title="No stretches" description="The route stays between the minimum height above ground and the ceiling." />}
+      emptyState={<EmptyState compact title={t("heightProfile.noStretches")} description={t("heightProfile.noStretchesDescription")} />}
     />
   );
 }
 
 /** Shown when an above-take-off or AMSL plan could not be related to the ground (no DEM). */
 export function HeightsNotAssessedBanner({ assessed, message }: { assessed: boolean | undefined; message?: string | null }) {
+  const t = useTranslations("modules");
   const units = useUnits();
   if (assessed !== false) return null;
   return (
     <Alert variant="warn" role="status">
-      <AlertTitle>Heights above ground not assessed</AlertTitle>
+      <AlertTitle>{t("heightProfile.notAssessed")}</AlertTitle>
       <AlertDescription>
-        {message
-          ? localizeUnits(message, units)
-          : "No terrain model covers the flight, so the planned height could not be related to the ground below it."}
+        {message ? localizeUnits(message, units) : t("heightProfile.notAssessedNoDem")}
       </AlertDescription>
     </Alert>
   );

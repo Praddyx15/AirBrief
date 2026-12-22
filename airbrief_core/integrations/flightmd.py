@@ -132,7 +132,10 @@ def _dump_model(obj: Any) -> Any:
 
 
 def _as_mapping(obj: Any) -> Mapping[str, Any]:
-    """Normalise the accepted input shapes to the report mapping (un-nesting ``"report"``)."""
+    """Normalise the accepted input shapes to the report mapping (un-nesting ``"report"``).
+
+    @relation(LLR-AUD-001, scope=function)
+    """
     if obj is None:
         raise _invalid("No FlightMD report was given")
     if isinstance(obj, bytes | bytearray):
@@ -172,6 +175,8 @@ def detect_schema_version(report: Mapping[str, Any]) -> tuple[str | None, str | 
 
     The declared ``schema_version`` is corrected to ``"1.5"`` when 1.5-only fields are present
     (upstream hard-codes ``"1.2"``). ``note`` explains the decision, or is ``None``.
+
+    @relation(LLR-AUD-003, scope=function)
     """
     raw = report.get("schema_version")
     declared = None if raw is None else str(raw).strip() or None
@@ -216,6 +221,7 @@ def _version_key(version: str) -> tuple[int, ...]:
 
 
 def _number(value: Any, what: str, index: int) -> float:
+    """@relation(LLR-AUD-002, scope=function)"""
     # The value itself is never echoed: a fetched report may come from an internal service.
     if isinstance(value, bool) or value is None:
         raise _invalid(f"gps_path point {index}: {what} is not a number", index=index)
@@ -229,7 +235,10 @@ def _number(value: Any, what: str, index: int) -> float:
 
 
 def _point(entry: Any, index: int) -> tuple[float, float, float]:
-    """``(lat, lon, alt)`` from one ``gps_path`` entry (list or object)."""
+    """``(lat, lon, alt)`` from one ``gps_path`` entry (list or object).
+
+    @relation(LLR-AUD-002, scope=function)
+    """
     if isinstance(entry, Mapping):
         lat_raw = entry.get("lat", entry.get("latitude"))
         lon_raw = entry.get("lon", entry.get("lng", entry.get("longitude")))
@@ -274,6 +283,8 @@ def parse_flightmd_report(obj: dict[str, Any] | object, *, flightmd_url: str | N
 
     ``flightmd_url`` is kept on ``info.flightmd_url``. No usable GPS path raises
     ``AnalysisError("report_invalid")``.
+
+    @relation(LLR-AUD-001, LLR-AUD-002, LLR-AUD-004, scope=function)
     """
     report = _as_mapping(obj)
     metadata_raw = report.get("metadata")
@@ -344,6 +355,7 @@ def _short(value: Any, limit: int = 100) -> str | None:
 
 
 def _sha256(value: Any, name: str, notes: list[str]) -> str | None:
+    """@relation(LLR-AUD-004, scope=function)"""
     if value is None:
         return None
     text = str(value).strip().lower()
@@ -354,7 +366,10 @@ def _sha256(value: Any, name: str, notes: list[str]) -> str | None:
 
 
 def _gps_times(value: Any, count: int, kept: list[int], notes: list[str]) -> list[float] | None:
-    """Times of the kept GPS points, or None (with a note) when absent or unusable."""
+    """Times of the kept GPS points, or None (with a note) when absent or unusable.
+
+    @relation(LLR-AUD-004, scope=function)
+    """
     if value is None:
         return None
     if isinstance(value, str | bytes) or not isinstance(value, Sequence) or len(value) != count:
@@ -371,6 +386,7 @@ def _gps_times(value: Any, count: int, kept: list[int], notes: list[str]) -> lis
 
 
 def _armed_windows(value: Any, notes: list[str]) -> list[list[float]] | None:
+    """@relation(LLR-AUD-004, scope=function)"""
     if value is None:
         return None
     if isinstance(value, str | bytes) or not isinstance(value, Sequence):
@@ -392,6 +408,7 @@ def _armed_windows(value: Any, notes: list[str]) -> list[list[float]] | None:
 
 
 def _parse_warnings(value: Any) -> list[str]:
+    """@relation(LLR-AUD-004, scope=function)"""
     if isinstance(value, str | bytes) or not isinstance(value, Sequence):
         return []
     out = []
@@ -405,6 +422,7 @@ def _parse_warnings(value: Any) -> list[str]:
 
 
 def _findings(value: Any, notes: list[str]) -> list[AuditFinding]:
+    """@relation(LLR-AUD-004, scope=function)"""
     if isinstance(value, str | bytes) or not isinstance(value, Sequence):
         return []
     entries = [f for f in value if isinstance(f, Mapping)]

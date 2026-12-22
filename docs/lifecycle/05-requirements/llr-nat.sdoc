@@ -1,0 +1,129 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: native kernel and fallback
+UID: AB-LLR-NAT
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/_native.py` (backend selection and the numpy/scipy fallback) and `native/src/airbrief_native.cpp` (the optional C++ kernel), written from the code as read on 2026-11-22 (RS-13): input checks, minimum separation per frame, close pairs, the close-pair limit, point in polygon, and parity between the two backends. Design: `docs/lifecycle/06-design/lld-nat.md`.
+
+The parity tests in `tests/native/test_parity.py` run only where the C++ kernel is installed (`pytest -m native`); elsewhere they are skipped and the fallback tests in `tests/core/test_native_fallback.py` carry the evidence.
+<<<
+
+[REQUIREMENT]
+UID: LLR-NAT-001
+STATUS: Active
+STATEMENT: >>>
+`BACKEND` is `"cpp"` when the module `airbrief_native` imports and `"python"` otherwise. When the environment variable `AIRBRIEF_FORCE_PYTHON`, trimmed and lower-cased, is one of `1`, `true`, `yes`, `on` at import time, the C++ module is not imported and `BACKEND` is `"python"`. An `ImportError` from the C++ module selects the Python backend without an error.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_native_fallback.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-NAT-001
+
+[REQUIREMENT]
+UID: LLR-NAT-002
+STATUS: Active
+STATEMENT: >>>
+The track functions take `positions` as a `(T, N, 3)` array of float64 metres and `active` as a `(T, N)` array whose non-zero entries mark active drones. Any other shape, an array that cannot be read as numbers, or a non-finite position of an active drone raises `ValueError`; the positions of inactive drones may hold NaN or infinity.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_native_fallback.py
+ALLOCATION: core, native
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-NAT-001
+
+[REQUIREMENT]
+UID: LLR-NAT-003
+STATUS: Active
+STATEMENT: >>>
+`min_separation_frames(positions, active)` returns three arrays of length T: the smallest 3D distance between two active drones in each frame (float64, evaluated as `sqrt(dx*dx + dy*dy + dz*dz)`), and the indices `i < j` of that pair (int64). Of pairs at the same distance the lexicographically smallest `(i, j)` is returned. A frame with fewer than two active drones gives `inf, -1, -1`; T = 0 gives three empty arrays.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_native_fallback.py
+ALLOCATION: core, native
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-NAT-001
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-NAT-004
+STATUS: Active
+STATEMENT: >>>
+`pairs_within` raises `ValueError` when `threshold` is not a number, not finite or not greater than 0, and when the largest absolute coordinate of an active drone divided by the threshold exceeds 1e9 (the spatial-hash cell index limit).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_native_fallback.py
+ALLOCATION: core, native
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-NAT-001
+
+[REQUIREMENT]
+UID: LLR-NAT-005
+STATUS: Active
+STATEMENT: >>>
+`pairs_within(positions, active, threshold)` returns a list of `(frame, i, j, dist)` for every pair of active drones in a frame with `dist` strictly less than `threshold`, with `i < j`, sorted by `(frame, i, j)`; `frame`, `i` and `j` are Python `int` and `dist` a Python `float`. A frame with fewer than two active drones adds nothing.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_native_fallback.py
+ALLOCATION: core, native
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-NAT-001
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-NAT-006
+STATUS: Active
+STATEMENT: >>>
+With `max_pairs` given, `pairs_within` counts the close pairs frame by frame with a KD-tree neighbour count within `threshold * (1 + 1e-9)`, before any pair is built, and raises `TooManyPairs` (a `ValueError` carrying `limit`) as soon as the running total exceeds `max_pairs`. The count is made in Python for both backends, before the C++ kernel is called.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_review_regressions.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Derived: bounds memory for degenerate shows (stacked or mis-scaled drones); the HLR asks only for the separation check.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-002
+
+[REQUIREMENT]
+UID: LLR-NAT-007
+STATUS: Active
+STATEMENT: >>>
+`points_in_polygon(xs, ys, ring_x, ring_y)` returns a boolean array, one value per point, from the even-odd crossing test against one ring; the ring may be open or closed (a repeated first vertex gives the same result). It raises `ValueError` when an input is not one-dimensional, `xs` and `ys` or `ring_x` and `ring_y` differ in length, the ring has fewer than 3 vertices, or any coordinate is not finite.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_native_fallback.py
+ALLOCATION: core, native
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-NAT-001
+
+[REQUIREMENT]
+UID: LLR-NAT-008
+STATUS: Active
+STATEMENT: >>>
+Where the C++ kernel is installed, its `min_separation_frames`, `pairs_within` and `points_in_polygon` give the same result as the Python fallback: indices and booleans equal, distances equal within a relative tolerance of 1e-12, including exact ties, duplicated points, points on spatial-hash cell boundaries and inactive drones holding NaN; invalid input raises `ValueError` from the kernel itself.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/native/test_parity.py (runs only with the kernel installed)
+ALLOCATION: native
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-NAT-001

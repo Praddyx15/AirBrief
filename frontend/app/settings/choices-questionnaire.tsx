@@ -5,7 +5,8 @@
  * a one-line reason (the mapping is in lib/choices.ts). Nothing changes until Apply.
  */
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -41,17 +42,15 @@ function Recommended<T extends string>({
   current: T;
   isAsked?: boolean;
 }) {
+  const t = useTranslations("settings.questionnaire");
+  const b = (chunks: ReactNode) => <span className="font-medium">{chunks}</span>;
   return (
     <div>
       <dt className="text-xs text-fg-muted">{term}</dt>
       {rec ? (
-        <dd>
-          <span className="font-medium">{labels[rec.value]}</span>. {rec.reason}
-        </dd>
+        <dd>{t.rich("pick", { label: labels[rec.value], reason: rec.reason, b })}</dd>
       ) : (
-        <dd>
-          <span className="font-medium">{labels[current]}</span>, unchanged ({isAsked ? "not answered" : "not asked"}).
-        </dd>
+        <dd>{t.rich("unchanged", { label: labels[current], asked: isAsked ? "yes" : "no", b })}</dd>
       )}
     </div>
   );
@@ -59,6 +58,7 @@ function Recommended<T extends string>({
 
 export function ChoicesQuestionnaire({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const id = useId();
+  const t = useTranslations("settings.questionnaire");
   const setChoices = useSettings((s) => s.setChoices);
   const bandCeiling = useSettings((s) => s.bandCeiling);
   const unverifiedBand = useSettings((s) => s.unverifiedBand);
@@ -84,20 +84,20 @@ export function ChoicesQuestionnaire({ open, onOpenChange }: { open: boolean; on
   const apply = () => {
     setChoices(changes);
     onOpenChange(false);
-    toast.success("Assessment choices set", { description: "New flight audits, eVTOL runs and ED-318 exports start from them." });
+    toast.success(t("applied"), { description: t("appliedDescription") });
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Help me choose</DialogTitle>
-          <DialogDescription>A few questions about how you use AirBrief. Nothing changes until you apply.</DialogDescription>
+          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
-        <RadioGroup legend="What do you mostly use AirBrief for?" options={options(USE_LABEL)} value={answers.use} onChange={answer("use")} />
+        <RadioGroup legend={t("use")} options={options(USE_LABEL)} value={answers.use} onChange={answer("use")} />
         {ask.permission ? (
           <RadioGroup
-            legend="Do you get Digital Sky permission for flights in yellow zones?"
+            legend={t("permission")}
             options={options(PERMISSION_LABEL)}
             value={answers.permission}
             onChange={answer("permission")}
@@ -105,44 +105,44 @@ export function ChoicesQuestionnaire({ open, onOpenChange }: { open: boolean; on
         ) : null}
         {ask.airports ? (
           <RadioGroup
-            legend="Near airports, how cautious should eVTOL studies be?"
+            legend={t("airports")}
             options={options(AIRPORT_LABEL)}
             value={answers.airports}
             onChange={answer("airports")}
           />
         ) : null}
         <RadioGroup
-          legend="What will read your ED-318 zone exports?"
+          legend={t("reader")}
           options={options(READER_LABEL)}
           value={answers.reader}
           onChange={answer("reader")}
         />
         <section aria-labelledby={`${id}-rec`} className="rounded border border-border bg-elevated/40 p-3">
           <h3 id={`${id}-rec`} className="text-sm font-semibold">
-            Recommended
+            {t("recommended")}
           </h3>
           <dl aria-live="polite" className="mt-2 space-y-2 text-sm">
-            <Recommended term="Flight audit, above a band's ceiling" labels={BAND_CEILING_LABEL} rec={rec.bandCeiling} current={bandCeiling} isAsked={ask.permission} />
+            <Recommended term={t("bandCeiling")} labels={BAND_CEILING_LABEL} rec={rec.bandCeiling} current={bandCeiling} isAsked={ask.permission} />
             <Recommended
-              term="eVTOL, within 5 km of an airport"
+              term={t("unverifiedBand")}
               labels={UNVERIFIED_BAND_LABEL}
               rec={rec.unverifiedBand}
               current={unverifiedBand}
               isAsked={ask.airports}
             />
-            <Recommended term="ED-318 exports, vertical limits" labels={ED318_LIMITS_LABEL} rec={rec.ed318Limits} current={ed318Limits} />
+            <Recommended term={t("ed318Limits")} labels={ED318_LIMITS_LABEL} rec={rec.ed318Limits} current={ed318Limits} />
           </dl>
         </section>
         <DialogFooter>
           {/* the footer stacks reversed on phones: order-last puts this on top there */}
           {nothing ? (
-            <p className="order-last text-xs text-fg-muted sm:order-first sm:mr-auto sm:self-center">Nothing to apply yet: answer a question above.</p>
+            <p className="order-last text-xs text-fg-muted sm:order-first sm:mr-auto sm:self-center">{t("nothingYet")}</p>
           ) : null}
           <DialogClose asChild>
-            <Button variant="ghost">Cancel</Button>
+            <Button variant="ghost">{t("cancel")}</Button>
           </DialogClose>
           <Button onClick={apply} disabled={nothing}>
-            Apply
+            {t("apply")}
           </Button>
         </DialogFooter>
       </DialogContent>

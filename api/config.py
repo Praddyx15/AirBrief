@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from airbrief_core.data.sources import check_overpass_url
 from airbrief_core.io.ingest import IngestLimits
 from airbrief_core.signing import BriefSigner
 
@@ -55,7 +56,10 @@ def database_tls_ok(url: str) -> bool:
 
 
 class Settings(BaseSettings):
-    """Runtime configuration of the AirBrief API and worker."""
+    """Runtime configuration of the AirBrief API and worker.
+
+    @relation(LLR-API-015, scope=class)
+    """
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -116,12 +120,20 @@ class Settings(BaseSettings):
     # Unscoped listings (every dataset / analysis on the server). Empty = allowed, except when
     # APP_ENV=production. When disabled, clients list only the ids they created (``?ids=``).
     allow_global_listing: bool | None = None
+    # Building a data pack from the web app (python -m seed.datapack in a child process, which
+    # downloads from the pack sources). Empty = on in development, off in production.
+    allow_pack_builds: bool | None = None
+    # An Overpass server those builds ask before the public ones: https, or http on this machine.
+    overpass_url: str | None = None
     # Deleting/cancelling needs the item's owner token (X-Owner-Token). Empty = on in production.
     # Also scopes ?dataset_id= listings to the analyses run with the dataset's token.
     require_owner_token: bool | None = None
     # /docs and /redoc, which load Swagger UI and ReDoc from jsDelivr. Empty = on in development,
     # off in production. /openapi.json is always served.
     api_docs: bool | None = None
+    # Data packs without content hashes (built before hashing, or with the hashes removed from
+    # the manifest). Empty = used with a warning in development, refused in production.
+    allow_unverified_packs: bool | None = None
     # Host header allow-list, comma-separated (TrustedHostMiddleware). Empty = any host.
     allowed_hosts: str = ""
 
@@ -137,6 +149,8 @@ class Settings(BaseSettings):
         "default_datapack",
         "flightmd_api_url",
         "allow_global_listing",
+        "allow_pack_builds",
+        "overpass_url",
         "require_owner_token",
         "context_rate_limit_per_hour",
         "read_rate_limit_per_hour",
@@ -146,6 +160,7 @@ class Settings(BaseSettings):
         "job_timeout_s",
         "worker_memory_limit_mb",
         "api_docs",
+        "allow_unverified_packs",
         "brief_signing_key_file",
         mode="before",
     )
@@ -179,6 +194,16 @@ class Settings(BaseSettings):
                 "(reports are fetched from {FLIGHTMD_API_URL}/report/{id})"
             )
         return value.rstrip("/")
+
+    @field_validator("overpass_url")
+    @classmethod
+    def _check_overpass_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return check_overpass_url(value)
+        except ValueError as exc:
+            raise ValueError(f"OVERPASS_URL: {exc}") from exc
 
     @model_validator(mode="after")
     def _production_rules(self) -> Settings:
@@ -237,6 +262,12 @@ class Settings(BaseSettings):
         return PRODUCTION_READ_RATE_LIMIT_PER_HOUR if self.is_production else 0
 
     @property
+    def pack_builds_enabled(self) -> bool:
+        if self.allow_pack_builds is not None:
+            return self.allow_pack_builds
+        return not self.is_production
+
+    @property
     def global_listing_enabled(self) -> bool:
         """Whether ``GET /api/files/`` and ``GET /api/analyses/`` may list everything."""
         if self.allow_global_listing is not None:
@@ -248,6 +279,13 @@ class Settings(BaseSettings):
         """Whether ``/docs`` and ``/redoc`` are served."""
         if self.api_docs is not None:
             return self.api_docs
+        return not self.is_production
+
+    @property
+    def unverified_packs_allowed(self) -> bool:
+        """Whether a data pack without content hashes may be used (with a warning)."""
+        if self.allow_unverified_packs is not None:
+            return self.allow_unverified_packs
         return not self.is_production
 
     @property

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "airbrief-core"
-version = "0.1.0"
+version = "1.2.0"
 description = "Geospatial intelligence for low-altitude airspace: CRS-correct measurement, airspace, ground risk, eVTOL, drone shows, survey and flight audit."
 readme = "README.md"
 license = { text = "MIT" }
@@ -52,6 +52,9 @@ postgres = [
 signing = [
     "cryptography>=43",
 ]
+mcp = [
+    "mcp>=2.3,<3",
+]
 flightmd = [
     # a commit, not a branch: FlightMD main as of 2026-10-19
     "flightmd-core @ git+https://github.com/Praddyx15/FlightMD.git@306d0cb984e16c70cd178a0e50d2dedbec36126c",
@@ -63,6 +66,10 @@ dev = [
     "httpx>=0.27",
     "ruff>=0.6",
     "mypy>=1.10",
+    # the MCP server's tests
+    "mcp>=2.3,<3",
+    # validates and renders the requirement sources in docs/lifecycle (tools/trace.py --html)
+    "strictdoc>=0.30.4",
 ]
 
 [project.urls]
@@ -89,12 +96,39 @@ target-version = "py311"
 extend-exclude = ["frontend", "native/build", "data", "samples", ".venv", "dist"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B"]
+# E, F, W, B as before, plus the written coding rules of docs/SPEC.md section 1: type hints on
+# every function (ANN), a module docstring per file (D100, D104), `from __future__ import
+# annotations` everywhere (I002), no TODO left in the code (FIX002) and the core's import rule
+# (TID251, below).
+select = ["E", "F", "W", "B", "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
+          "D100", "D104", "I002", "FIX002", "TID251"]
 ignore = ["E501", "B008"]
 
+[tool.ruff.lint.isort]
+required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# The core never imports a web framework, a database layer or the API, and opens no network
+# connection outside airbrief_core/data/fetch.py (REQ-DPK-007).
+"fastapi".msg = "airbrief_core must not import a web framework"
+"starlette".msg = "airbrief_core must not import a web framework"
+"sqlalchemy".msg = "airbrief_core must not import a database layer"
+"alembic".msg = "airbrief_core must not import a database layer"
+"api".msg = "airbrief_core must not import the API"
+"urllib.request".msg = "network access only in airbrief_core/data/fetch.py"
+"http.client".msg = "network access only in airbrief_core/data/fetch.py"
+"socket".msg = "network access only in airbrief_core/data/fetch.py"
+"httpx".msg = "network access only in airbrief_core/data/fetch.py"
+"requests".msg = "network access only in airbrief_core/data/fetch.py"
+
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["B011"]
-"alembic/versions/*" = ["E", "W"]
+"tests/**" = ["B011", "TID251"]
+"alembic/**" = ["E", "W", "D100", "I002", "ANN", "TID251"]
+"api/**" = ["TID251"]
+"seed/**" = ["TID251"]
+"tools/**" = ["TID251"]
+"docs/**" = ["TID251", "D100", "I002"]
+"airbrief_core/data/fetch.py" = ["TID251"]
 
 # --------------------------------------------------------------------------------------
 # mypy
@@ -103,6 +137,9 @@ ignore = ["E501", "B008"]
 python_version = "3.11"
 ignore_missing_imports = true
 check_untyped_defs = true
+# SPEC section 1: type hints on all functions
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
 warn_redundant_casts = true
 plugins = ["pydantic.mypy"]
 exclude = ["^frontend/", "^native/build/", "^alembic/versions/", "^build/"]

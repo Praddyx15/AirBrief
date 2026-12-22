@@ -23,6 +23,7 @@ def _report(name: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(("name", "version"), [("flightmd_report_v15", "1.5"), ("flightmd_report_v12", "1.2")])
+# covers: LLR-AUD-001, LLR-AUD-002, LLR-AUD-003
 def test_parses_sample_reports(name: str, version: str) -> None:
     report = _report(name)
     track = parse_flightmd_report(report, flightmd_url="https://flightmd.example/r/42")
@@ -51,6 +52,7 @@ def test_parses_sample_reports(name: str, version: str) -> None:
     assert max(p[2] for p in track.points) - alt == pytest.approx(FLIGHT_MAX_HEIGHT_M, abs=0.01)
 
 
+# covers: LLR-AUD-001
 def test_nested_report_and_json_text() -> None:
     report = _report("flightmd_report_v15")
     nested = parse_flightmd_report({"status": "ok", "report": report})
@@ -61,6 +63,7 @@ def test_nested_report_and_json_text() -> None:
     assert from_text.points == direct.points
 
 
+# covers: LLR-AUD-001
 def test_pydantic_like_object_with_model_dump() -> None:
     report = _report("flightmd_report_v12")
 
@@ -74,6 +77,7 @@ def test_pydantic_like_object_with_model_dump() -> None:
     assert track.schema_version == "1.2"
 
 
+# covers: LLR-AUD-003
 def test_hard_coded_schema_quirk_is_corrected() -> None:
     report = _report("flightmd_report_v15")
     report["schema_version"] = "1.2"  # upstream builder hard-codes 1.2
@@ -82,6 +86,7 @@ def test_hard_coded_schema_quirk_is_corrected() -> None:
     assert any("treated as schema 1.5" in note for note in track.notes)
 
 
+# covers: LLR-AUD-002, LLR-AUD-003
 def test_schema_10_layout_with_top_level_gps_path() -> None:
     report = {
         "report_id": "old",
@@ -93,6 +98,7 @@ def test_schema_10_layout_with_top_level_gps_path() -> None:
     assert track.info.location_name is None
 
 
+# covers: LLR-AUD-002
 def test_object_points_and_no_fix_points_are_tolerated() -> None:
     report = {
         "schema_version": "1.5",
@@ -126,6 +132,7 @@ def test_object_points_and_no_fix_points_are_tolerated() -> None:
         {"report": [1, 2, 3]},
     ],
 )
+# covers: LLR-AUD-001, LLR-AUD-002
 def test_invalid_reports_raise_report_invalid(report: dict[str, Any]) -> None:
     with pytest.raises(AnalysisError) as info:
         parse_flightmd_report(report)
@@ -133,6 +140,7 @@ def test_invalid_reports_raise_report_invalid(report: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("value", [None, 42, "not json", b"\xff\xfe"])
+# covers: LLR-AUD-001
 def test_non_report_inputs_raise_report_invalid(value: object) -> None:
     with pytest.raises(AnalysisError) as info:
         parse_flightmd_report(value)

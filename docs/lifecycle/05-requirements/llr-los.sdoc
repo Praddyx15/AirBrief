@@ -1,0 +1,87 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: line of sight and radio path
+UID: AB-LLR-LOS
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/line_of_sight.py`, written from the code as built on 2026-11-22. Design: `docs/lifecycle/06-design/lld-los.md`.
+<<<
+
+[REQUIREMENT]
+UID: LLR-LOS-001
+STATUS: Active
+STATEMENT: >>>
+`curvature_drop_m(d, k)` is d² / (2 k R) with R = 6,371,000 m, and 0 when k is infinite (no curvature).
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-LOS-001
+
+[REQUIREMENT]
+UID: LLR-LOS-002
+STATUS: Active
+STATEMENT: >>>
+`fresnel_radius_m(d1, d2, f)` is 17.32 · √(d1 · d2 / (f · D)) with distances in km and f in GHz, and `fspl_db(d, f)` is 20 log10(d_km) + 20 log10(f_MHz) + 32.44.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-LOS-002
+
+[REQUIREMENT]
+UID: LLR-LOS-003
+STATUS: Active
+STATEMENT: >>>
+`fresnel_profile` returns, per sample of the path, the straight line between the antennas lowered by the curvature drop, the first Fresnel radius and the clearance in percent of that radius; a sample whose surface is unknown (NaN) gives no clearance.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-LOS-002
+
+[REQUIREMENT]
+UID: LLR-LOS-004
+STATUS: Active
+STATEMENT: >>>
+`viewshed` marks the cells of the terrain grid (with obstacles) above which a target at the given height can be seen from one eye position, by rays over the grid with the curvature drop and refraction coefficient applied; cells with no terrain value are not visible.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-LOS-001
+
+[REQUIREMENT]
+UID: LLR-LOS-005
+STATUS: Active
+STATEMENT: >>>
+`run` needs the `dem` layer (`datapack_missing` or `layer_missing` otherwise), uses `obstacles` when present, keeps the grid within `MAX_GRID_SIDE` (400) cells a side and `MAX_EXTENT_M` (60 km) by coarsening it with a `grid_coarsened` warning, takes at most 10 observers, and reports per observer the visible share, the hidden stretches and the combined coverage.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-LOS-001
+
+[REQUIREMENT]
+UID: LLR-LOS-006
+STATUS: Active
+STATEMENT: >>>
+`vlos_guidance` gives a non-regulatory visual-line-of-sight distance from the aircraft size with its published references, reported as guidance and never as a limit.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-LOS-002

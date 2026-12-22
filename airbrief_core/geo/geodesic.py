@@ -2,6 +2,8 @@
 
 These are the ground truth used to cross-check projected measurements.
 Inputs are lon/lat degrees; longitudes outside [-180, 180] are accepted.
+
+@relation(LLR-GEO-010, scope=file)
 """
 
 from __future__ import annotations

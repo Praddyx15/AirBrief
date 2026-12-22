@@ -1,5 +1,8 @@
 """Tests for the flight audit (airbrief_core.analyses.flight_audit): FlightMD reports and plain
-position tracks (GPX / KML datasets), training-area exits, distance from take-off, coverage."""
+position tracks (GPX / KML datasets), training-area exits, distance from take-off, coverage.
+
+covers: REQ-AUD-001, REQ-AUD-002
+"""
 
 from __future__ import annotations
 
@@ -44,6 +47,7 @@ def _report(name: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("name", ["flightmd_report_v15", "flightmd_report_v12"])
+# covers: LLR-AUD-008, LLR-AUD-010, LLR-AUD-014, LLR-AUD-016, LLR-AUD-017
 def test_takeoff_relative_without_datapack(name: str) -> None:
     result = flight_audit.run(FlightAuditParams(report=_report(name)), AnalysisContext())
 
@@ -81,12 +85,14 @@ def test_takeoff_relative_without_datapack(name: str) -> None:
     assert layers["home"]["features"][0]["geometry"]["type"] == "Point"
 
 
+# covers: LLR-AUD-003
 def test_schema_12_note_is_reported() -> None:
     result = flight_audit.run(FlightAuditParams(report=_report("flightmd_report_v12")), AnalysisContext())
     assert result.flight.schema_version == "1.2"
     assert any("schema 1.2 detected" in issue.message for issue in result.issues)
 
 
+# covers: LLR-AUD-001
 def test_nested_report_is_accepted() -> None:
     params = FlightAuditParams(report={"report": _report("flightmd_report_v15")}, flightmd_url="https://flightmd.example/r/1")
     result = flight_audit.run(params, AnalysisContext())
@@ -94,6 +100,7 @@ def test_nested_report_is_accepted() -> None:
     assert result.flight.flightmd_url == "https://flightmd.example/r/1"
 
 
+# covers: LLR-AUD-009, LLR-AUD-010
 def test_higher_ceiling_still_respects_the_zone_ceiling() -> None:
     # The limit is min(flight ceiling, zone ceiling): raising only the flight ceiling cannot lift
     # the 120 m free-flight ceiling of the default zone.
@@ -115,6 +122,7 @@ def test_higher_ceiling_still_respects_the_zone_ceiling() -> None:
     assert not any(i.code == "limit_capped_zone" for i in result.issues)
 
 
+# covers: LLR-AUD-009, LLR-AUD-010
 def test_limit_at_or_below_the_default_ceiling_is_not_reported_as_capped() -> None:
     result = flight_audit.run(FlightAuditParams(report=_report("flightmd_report_v15"), ceiling_agl_m=100.0), AnalysisContext())
     assert not any(i.code.startswith("limit_capped") for i in result.issues)
@@ -122,6 +130,7 @@ def test_limit_at_or_below_the_default_ceiling_is_not_reported_as_capped() -> No
     assert result.exceedances[0].reason == "Above the 100 m height limit"
 
 
+# covers: LLR-AUD-009, LLR-AUD-010
 def test_zone_ceiling_below_the_limit_is_named() -> None:
     report = _report("flightmd_report_v15")
     track = parse_flightmd_report(report)
@@ -152,6 +161,7 @@ def test_zone_ceiling_below_the_limit_is_named() -> None:
     }
 
 
+# covers: LLR-AUD-013, LLR-AUD-014
 def test_higher_ceiling_without_a_pack_is_never_an_all_clear() -> None:
     rules = DEFAULT_ZONE_RULES.model_copy(update={"default_ceiling_agl_m": 150.0})
     params = FlightAuditParams(report=_report("flightmd_report_v15"), ceiling_agl_m=150.0, zone_rules=rules)
@@ -167,6 +177,7 @@ def test_higher_ceiling_without_a_pack_is_never_an_all_clear() -> None:
     assert not any(i.code.startswith("limit_capped") for i in result.issues)
 
 
+# covers: LLR-AUD-013, LLR-AUD-014
 def test_higher_ceiling_with_a_covering_pack_passes(synthetic_pack: DataPack) -> None:
     rules = DEFAULT_ZONE_RULES.model_copy(update={"default_ceiling_agl_m": 150.0})
     params = FlightAuditParams(report=_report("flightmd_report_v15"), ceiling_agl_m=150.0, zone_rules=rules)
@@ -178,6 +189,7 @@ def test_higher_ceiling_with_a_covering_pack_passes(synthetic_pack: DataPack) ->
     assert result.verdict == Verdict.PASS
 
 
+# covers: LLR-AUD-008, LLR-AUD-016
 def test_terrain_calibrated_with_synthetic_pack(synthetic_pack: DataPack) -> None:
     report = _report("flightmd_report_v15")
     result = flight_audit.run(FlightAuditParams(report=report), AnalysisContext(datapack=synthetic_pack))
@@ -198,6 +210,7 @@ def test_terrain_calibrated_with_synthetic_pack(synthetic_pack: DataPack) -> Non
     assert result.footprint_area_km2 is not None and result.footprint_area_km2 > 0.0
 
 
+# covers: LLR-AUD-008
 def test_terrain_raw_without_calibration(synthetic_pack: DataPack) -> None:
     params = FlightAuditParams(report=_report("flightmd_report_v15"), calibration="none")
     result = flight_audit.run(params, AnalysisContext(datapack=synthetic_pack))
@@ -205,12 +218,14 @@ def test_terrain_raw_without_calibration(synthetic_pack: DataPack) -> None:
     assert result.calibration_offset_m is None
 
 
+# covers: LLR-AUD-008
 def test_use_terrain_false_falls_back_to_takeoff(synthetic_pack: DataPack) -> None:
     params = FlightAuditParams(report=_report("flightmd_report_v15"), use_terrain=False)
     result = flight_audit.run(params, AnalysisContext(datapack=synthetic_pack))
     assert result.altitude_reference == "takeoff_relative"
 
 
+# covers: LLR-AUD-002
 def test_invalid_report_raises() -> None:
     from airbrief_core.errors import AnalysisError
 
@@ -252,6 +267,7 @@ def _box_polygon(dataset: DatasetResult) -> dict[str, Any]:
     return {"type": "Polygon", "coordinates": [geometry["coordinates"]]}
 
 
+# covers: LLR-AUD-005, LLR-AUD-010, LLR-AUD-012
 def test_gpx_track_audit_known_answers(training_dataset: DatasetResult) -> None:
     track = _track_input(_feature(training_dataset, "Training flight"))
     result = flight_audit.run(FlightAuditParams(track=track), AnalysisContext())
@@ -286,6 +302,7 @@ def test_gpx_track_audit_known_answers(training_dataset: DatasetResult) -> None:
     assert any(i.code == "not_assessed" for i in result.issues)
 
 
+# covers: LLR-AUD-012
 def test_training_box_exit(training_dataset: DatasetResult) -> None:
     params = FlightAuditParams(
         track=_track_input(_feature(training_dataset, "Training flight")),
@@ -314,6 +331,7 @@ def test_training_box_exit(training_dataset: DatasetResult) -> None:
     assert feature["properties"]["duration_s"] == pytest.approx(60.0, abs=1e-3)
 
 
+# covers: LLR-AUD-012
 def test_closed_line_training_box_is_accepted(training_dataset: DatasetResult) -> None:
     box_line = _feature(training_dataset, "Training box").geometry_wgs84
     params = FlightAuditParams(track=_track_input(_feature(training_dataset, "Training flight")), training_box=box_line)
@@ -322,6 +340,7 @@ def test_closed_line_training_box_is_accepted(training_dataset: DatasetResult) -
     assert result.training_box_name == "Training box"  # the default label
 
 
+# covers: LLR-AUD-012
 def test_training_box_must_be_an_area(training_dataset: DatasetResult) -> None:
     from airbrief_core.errors import AnalysisError
 
@@ -334,6 +353,7 @@ def test_training_box_must_be_an_area(training_dataset: DatasetResult) -> None:
     assert info.value.code == "geometry_type_not_supported"
 
 
+# covers: LLR-AUD-010, LLR-AUD-012
 def test_distance_from_home(training_dataset: DatasetResult) -> None:
     params = FlightAuditParams(
         track=_track_input(_feature(training_dataset, "Training flight")), max_distance_from_home_m=500.0
@@ -355,6 +375,7 @@ def test_distance_from_home(training_dataset: DatasetResult) -> None:
     assert result.verdict == Verdict.FAIL
 
 
+# covers: LLR-AUD-008, LLR-AUD-013
 def test_track_with_a_covering_pack(training_dataset: DatasetResult, synthetic_pack: DataPack) -> None:
     params = FlightAuditParams(track=_track_input(_feature(training_dataset, "Training flight")))
     result = flight_audit.run(params, AnalysisContext(datapack=synthetic_pack))
@@ -365,6 +386,7 @@ def test_track_with_a_covering_pack(training_dataset: DatasetResult, synthetic_p
     assert result.max_height_above_takeoff_m == pytest.approx(TRAINING_MAX_HEIGHT_M, abs=0.01)
 
 
+# covers: LLR-AUD-013
 def test_partly_covered_track_is_partly_assessed(synthetic_pack: DataPack) -> None:
     from seed.datapack import SYNTHETIC_BBOX
 
@@ -386,6 +408,7 @@ def _line_track(mode: str | None, alts: list[float] | None) -> AuditTrackInput:
     return AuditTrackInput(coordinates=coords, times=[0.0, 5.0, 10.0], altitude_mode=mode)
 
 
+# covers: LLR-AUD-006, LLR-AUD-008, LLR-AUD-010
 def test_heights_recorded_above_ground(synthetic_pack: DataPack) -> None:
     track = _line_track("relativeToGround", [0.0, 125.0, 0.0])
     result = flight_audit.run(FlightAuditParams(track=track), AnalysisContext(datapack=synthetic_pack))
@@ -398,6 +421,7 @@ def test_heights_recorded_above_ground(synthetic_pack: DataPack) -> None:
     assert over.start_time_s == pytest.approx(4.8, abs=1e-6) and over.end_time_s == pytest.approx(5.2, abs=1e-6)
 
 
+# covers: LLR-AUD-006
 def test_ambiguous_altitude_mode_reads_heights_above_takeoff() -> None:
     result = flight_audit.run(FlightAuditParams(track=_line_track("clampToGround", [5.0, 55.0, 5.0])), AnalysisContext())
     assert result.altitude_reference == "takeoff_relative"
@@ -407,6 +431,7 @@ def test_ambiguous_altitude_mode_reads_heights_above_takeoff() -> None:
     assert all(p.altitude_amsl_m is None for p in result.profile)
 
 
+# covers: LLR-AUD-006
 def test_track_heights_override() -> None:
     track = _line_track("clampToGround", [0.0, 130.0, 0.0])
     result = flight_audit.run(FlightAuditParams(track=track, track_heights="above_ground"), AnalysisContext())
@@ -415,6 +440,7 @@ def test_track_heights_override() -> None:
     assert len(result.exceedances) == 1
 
 
+# covers: LLR-AUD-005, LLR-AUD-008, LLR-AUD-014
 def test_track_without_heights_is_not_assessed(synthetic_pack: DataPack) -> None:
     # A 2D track (GPX without <ele>, CSV without a height column) says nothing about heights.
     result = flight_audit.run(FlightAuditParams(track=_line_track("clampToGround", None)), AnalysisContext())
@@ -436,12 +462,14 @@ def test_track_without_heights_is_not_assessed(synthetic_pack: DataPack) -> None
     assert not any(i.code == "no_dem" for i in covered.issues)
 
 
+# covers: LLR-AUD-005
 def test_track_with_heights_is_assessed() -> None:
     result = flight_audit.run(FlightAuditParams(track=_line_track("absolute", [900.0, 950.0, 900.0])), AnalysisContext())
     assert result.heights_assessed is True
     assert not any(i.code == "heights_not_assessed" for i in result.issues)
 
 
+# covers: LLR-AUD-005, LLR-AUD-020
 def test_csv_track_without_heights_is_2d_and_not_assessed(tmp_path: Path) -> None:
     path = tmp_path / "walk.csv"
     path.write_text(
@@ -457,6 +485,7 @@ def test_csv_track_without_heights_is_2d_and_not_assessed(tmp_path: Path) -> Non
     assert result.duration_s == 20.0
 
 
+# covers: LLR-AUD-010
 def test_kml_gx_track_dataset(tmp_path: Path) -> None:
     kml = b"""<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
 <Placemark><name>Inspection</name><gx:Track><altitudeMode>absolute</altitudeMode>
@@ -485,3 +514,26 @@ def test_report_or_track_is_required() -> None:
         AuditTrackInput(coordinates=[[77.5, 12.9], [77.6, 12.9]], times=[5.0, 1.0])
     with pytest.raises(ValidationError, match="same length"):
         AuditTrackInput(coordinates=[[77.5, 12.9], [77.6, 12.9]], times=[0.0])
+
+
+# covers: LLR-AUD-005
+def test_position_track_needs_two_fixes() -> None:
+    from airbrief_core.errors import AnalysisError
+    from airbrief_core.integrations.position_track import parse_position_track
+
+    with pytest.raises(AnalysisError) as info:
+        parse_position_track(AuditTrackInput.model_construct(coordinates=[[77.5, 12.9, 900.0]]))
+    assert info.value.code == "track_invalid"
+
+
+# covers: LLR-AUD-017
+def test_long_track_profile_is_decimated_keeping_the_peak() -> None:
+    n = 5001
+    peak = 2345
+    coords = [[77.48 + k * 1e-5, 12.902, 960.0 if k == peak else 900.0] for k in range(n)]
+    track = AuditTrackInput(coordinates=coords, altitude_mode="absolute")
+    result = flight_audit.run(FlightAuditParams(track=track), AnalysisContext())
+    assert len(result.profile) <= flight_audit.PROFILE_MAX_POINTS + 1
+    assert max(p.agl_m for p in result.profile) == pytest.approx(60.0, abs=0.01)
+    assert result.profile[0].distance_m == 0.0
+    assert result.profile[-1].distance_m == result.distance_m

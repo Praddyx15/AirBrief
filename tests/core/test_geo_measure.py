@@ -1,4 +1,8 @@
-"""Known-answer and property tests for per-feature measurement (docs/SPEC.md "Measurement rules")."""
+"""Known-answer and property tests for per-feature measurement (docs/SPEC.md "Measurement rules").
+
+covers: REQ-ING-002
+covers: LLR-GEO-007, LLR-GEO-008, LLR-GEO-009, LLR-GEO-010, LLR-GEO-015, LLR-GEO-016
+"""
 
 from __future__ import annotations
 

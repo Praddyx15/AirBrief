@@ -67,6 +67,24 @@ test.describe("zone rules beyond airspace", () => {
     await expect(form.getByRole("textbox", { name: /Custom rules \(JSON\)/ })).toHaveValue(/"dgca_2021"/);
   });
 
+  test("flight audit: zones from one of your layers, kept with the reopened audit", async ({ page }) => {
+    test.setTimeout(240_000);
+    // a file with polygons among this browser's own files
+    await openSample(page, "Farm plots (Shapefile, UTM 43N)");
+    await openSample(page, "Training flight (GPX)");
+    await page.getByRole("navigation", { name: "Workspace modules" }).getByRole("link", { name: /Flight audit/ }).click();
+    const form = page.getByRole("form", { name: "Flight audit" });
+    await form.getByRole("region", { name: /^Zones from layers/ }).getByRole("switch", { name: /plots/i }).first().click();
+    await expect(form.getByRole("region", { name: "Zones from layers (1)" })).toBeVisible();
+    await page.getByRole("button", { name: "Audit flight" }).click();
+    await expect(page.getByRole("group", { name: "Flight audit summary" })).toBeVisible({ timeout: 90_000 });
+    await page.waitForURL(/[?&]a=/);
+
+    await page.reload();
+    await expect(page.getByRole("group", { name: "Flight audit summary" })).toBeVisible({ timeout: 60_000 });
+    await expect(form.getByRole("region", { name: "Zones from layers (1)" })).toBeVisible();
+  });
+
   test("eVTOL: one Rules select for siting and corridor, named in the results", async ({ page }) => {
     test.setTimeout(360_000);
     await openSample(page, "Bengaluru eVTOL");

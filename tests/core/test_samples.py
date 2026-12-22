@@ -1,4 +1,7 @@
-"""Known-answer tests for the built-in samples (``airbrief_core.samples``; RUNBOOK §6)."""
+"""Known-answer tests for the built-in samples (``airbrief_core.samples``; RUNBOOK §6).
+
+covers: LLR-BLD-006
+"""
 
 from __future__ import annotations
 

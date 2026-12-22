@@ -1,4 +1,8 @@
-"""Tests for data packs: synthetic pack contents, registry selection and seed helpers."""
+"""Tests for data packs: synthetic pack contents, registry selection and seed helpers.
+
+covers: REQ-DPK-001, REQ-DPK-004
+covers: LLR-BLD-001, LLR-BLD-005
+"""
 
 from __future__ import annotations
 
@@ -60,6 +64,7 @@ def test_covers(synthetic_pack: DataPack) -> None:
     assert not synthetic_pack.covers([77.0, 12.8, 77.9, 13.2])
 
 
+# covers: LLR-RAS-010, LLR-RAS-011
 def test_aerodromes(synthetic_pack: DataPack) -> None:
     aeros = synthetic_pack.aerodromes()
     assert isinstance(aeros, AerodromeIndex)
@@ -79,6 +84,7 @@ def test_aerodromes(synthetic_pack: DataPack) -> None:
     assert len(fc["features"]) == 4
 
 
+# covers: LLR-RAS-008
 def test_obstacles(synthetic_pack: DataPack) -> None:
     obstacles = synthetic_pack.obstacles()
     assert len(obstacles) == 150
@@ -98,6 +104,7 @@ def test_obstacles(synthetic_pack: DataPack) -> None:
     assert around and around[0][0].id == "obs-0001" and around[0][1] < 1.0
 
 
+# covers: LLR-RAS-009
 def test_pois_and_water(synthetic_pack: DataPack) -> None:
     pois = synthetic_pack.pois()
     assert len(pois) == 25
@@ -118,6 +125,7 @@ def test_pois_and_water(synthetic_pack: DataPack) -> None:
     assert area == pytest.approx(np.pi * 1100.0**2, rel=0.01)
 
 
+# covers: LLR-DPK-012
 def test_zones(synthetic_pack: DataPack) -> None:
     zones = synthetic_pack.zones()
     assert len(zones) == 1
@@ -127,6 +135,7 @@ def test_zones(synthetic_pack: DataPack) -> None:
     assert shape(zone.geometry).contains(Point(77.5906, 12.9794))
 
 
+# covers: LLR-DPK-009
 def test_layers_are_cached(synthetic_pack: DataPack) -> None:
     assert synthetic_pack.dem() is synthetic_pack.dem()
     assert synthetic_pack.obstacles() is synthetic_pack.obstacles()
@@ -155,6 +164,7 @@ def _manifest_only(root: Path, name: str, bbox: list[float]) -> None:
     write_manifest(root / name, DataPackManifest(name=name, bbox=bbox, created_utc="2026-01-01T00:00:00Z"))
 
 
+# covers: LLR-DPK-013, LLR-DPK-014
 def test_registry_with_synthetic_pack(synthetic_pack_dir: Path) -> None:
     reg = DataPackRegistry(synthetic_pack_dir)
     assert reg.names() == ["demo"]
@@ -165,6 +175,7 @@ def test_registry_with_synthetic_pack(synthetic_pack_dir: Path) -> None:
     assert reg.list()[0] is reg.list()[0]  # cached between calls
 
 
+# covers: LLR-DPK-013, LLR-DPK-014, LLR-DPK-015
 def test_registry_selection_rules(tmp_path: Path) -> None:
     _manifest_only(tmp_path, "big", [70.0, 10.0, 80.0, 20.0])
     _manifest_only(tmp_path, "small", [77.0, 12.0, 78.0, 13.0])
@@ -188,6 +199,7 @@ def test_registry_selection_rules(tmp_path: Path) -> None:
     assert DataPackRegistry(tmp_path / "does-not-exist").list() == []
 
 
+# covers: LLR-DPK-014
 def test_registry_prefers_real_over_synthetic(tmp_path: Path) -> None:
     # The synthetic demo pack is smaller, but a real pack covering the area must win.
     write_manifest(
@@ -201,6 +213,7 @@ def test_registry_prefers_real_over_synthetic(tmp_path: Path) -> None:
     assert reg.select(area, preferred="demo").name == "demo"  # type: ignore[union-attr]
 
 
+# covers: LLR-DPK-009
 def test_pack_without_layers(tmp_path: Path) -> None:
     _manifest_only(tmp_path, "bare", [0.0, 0.0, 1.0, 1.0])
     pack = DataPack(tmp_path / "bare")
@@ -211,6 +224,7 @@ def test_pack_without_layers(tmp_path: Path) -> None:
     assert not pack.water().contains_xy([0.5], [0.5]).any()
 
 
+# covers: LLR-DPK-001, LLR-DPK-003
 def test_pack_errors(tmp_path: Path) -> None:
     with pytest.raises(DataPackError) as missing:
         DataPack(tmp_path)
@@ -224,6 +238,45 @@ def test_pack_errors(tmp_path: Path) -> None:
     )
     with pytest.raises(DataPackError):
         DataPack(tmp_path)
+
+
+def test_manifest_field_limits() -> None:
+    """Name length, bbox order and range, hash format and the profile name length are checked;
+    unknown manifest keys are ignored.
+
+    covers: LLR-DPK-002
+    """
+    good: dict[str, Any] = {"name": "x", "bbox": [0, 0, 1, 1]}
+    assert DataPackManifest.model_validate({**good, "unknown": 1}).name == "x"
+    assert DataPackManifest.model_validate({**good, "name": "n" * 64}).name == "n" * 64
+    for bad in ({"name": ""}, {"name": "n" * 65}, {"bbox": [0, 0, 0, 1]}, {"bbox": [0, 0, 1]}, {"bbox": [-181, 0, 1, 1]},
+                {"content_sha256": "A" * 64}, {"rule_profile": "r" * 41},
+                {"layers": {"dem": {"file": "dem.tif", "sha256": "abc"}}}):
+        with pytest.raises(ValueError):
+            DataPackManifest.model_validate({**good, **bad})
+
+
+def test_pack_zones_skip_non_polygons_and_refuse_bad_values(tmp_path: Path) -> None:
+    """A point in zones.geojson is skipped; a zone with a value out of range makes the layer invalid.
+
+    covers: LLR-DPK-012
+    """
+    square = {"type": "Polygon", "coordinates": [[[0.1, 0.1], [0.2, 0.1], [0.2, 0.2], [0.1, 0.2], [0.1, 0.1]]]}
+    features: list[dict[str, Any]] = [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [0.5, 0.5]}, "properties": {"zone": "red"}},
+        {"type": "Feature", "geometry": square, "properties": {"zone": "red"}},
+    ]
+    root = tmp_path / "zp"
+    write_manifest(root, {"name": "zp", "bbox": [0, 0, 1, 1], "layers": {"zones": {"file": "zones.geojson"}}})
+    path = root / "zones.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
+    zones = DataPack(root).zones()
+    assert len(zones) == 1 and zones[0].name == "Zone 2" and zones[0].zone == "red"
+    features[1]["properties"]["ceiling_agl_m"] = 20000
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
+    with pytest.raises(DataPackError) as exc:
+        DataPack(root).zones()
+    assert exc.value.code == "datapack_invalid" and "zone #2" in exc.value.message
 
 
 @pytest.mark.parametrize(

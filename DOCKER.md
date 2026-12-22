@@ -655,7 +655,7 @@ with `@`, `:` or `/` must be percent-encoded in `DOCKER_DATABASE_URL`.
 | `DOCKER_DATABASE_URL` | `sqlite:////data/airbrief.db` | Database inside Docker (four slashes = absolute path) |
 | `DOCKER_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Browser origins allowed to call the API |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | API URL as the **browser** sees it (build-time) |
-| `NEXT_PUBLIC_BASEMAP` | `openfreemap` | `openfreemap` or `none` (offline) (build-time) |
+| `NEXT_PUBLIC_BASEMAP` | `openfreemap` | `openfreemap`, `pmtiles` (the data packs' own basemap) or `none` (offline) (build-time) |
 | `WITH_NATIVE` | `0` | `1` builds the C++ kernel into the API image |
 | `COMPOSE_FILE` | *(unset)* | `docker-compose.yml:docker-compose.postgres.yml` adds PostgreSQL (§5) |
 | `POSTGRES_PASSWORD` | *(none: required with PostgreSQL)* | Password for the optional `db` service |

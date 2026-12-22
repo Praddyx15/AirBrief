@@ -1,10 +1,11 @@
 """Height-reference models shared by the airspace, survey and eVTOL corridor modules.
 
-A planned height is read in one of three references (airbrief_core.analyses.heights):
+A planned height is read in one of four references (airbrief_core.analyses.heights):
 
 * ``agl`` — above the ground directly below the aircraft (terrain following);
 * ``takeoff`` — above the take-off point (DJI "ALT", ArduPilot relative altitude);
-* ``amsl`` — above mean sea level (the DEM's vertical datum, EGM2008 for Copernicus).
+* ``amsl`` — above mean sea level (the DEM's vertical datum, EGM2008 for Copernicus);
+* ``ellipsoid`` — above the WGS84 ellipsoid (a GNSS height), made AMSL with the data pack's geoid.
 
 The default stays ``agl`` everywhere, so analyses stored before the reference existed keep their
 meaning. Distances along a route are metres from its start; heights are metres.
@@ -28,8 +29,9 @@ __all__ = [
     "TakeoffSource",
 ]
 
-HeightReference = Literal["agl", "takeoff", "amsl"]
-"""How a planned height is read: above ground, above the take-off point, or above sea level."""
+HeightReference = Literal["agl", "takeoff", "amsl", "ellipsoid"]
+"""How a planned height is read: above ground, above the take-off point, above sea level or above
+the WGS84 ellipsoid."""
 
 CruiseReference = Literal["agl", "amsl"]
 """eVTOL corridor cruise: a height above the ground or a fixed level above sea level."""
@@ -43,13 +45,19 @@ ElevationSource = Literal["override", "dem"]
 
 
 class TakeoffPoint(OutputModel):
-    """The take-off point and the ground elevation (m AMSL) used for heights above take-off."""
+    """The take-off point, the ground elevation (m AMSL) used for heights above take-off and the
+    geoid height used for heights above the ellipsoid."""
 
     lon: float
     lat: float
     elevation_m: float | None = None
     source: TakeoffSource
     elevation_source: ElevationSource | None = None
+    geoid_height_m: float | None = Field(
+        default=None,
+        description="The geoid height N at the take-off point from the data pack's geoid grid (ellipsoidal "
+        "height = height above the geoid + N); null without a grid there.",
+    )
 
 
 class HeightSegment(OutputModel):

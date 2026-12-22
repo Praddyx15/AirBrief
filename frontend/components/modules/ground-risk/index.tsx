@@ -4,14 +4,17 @@
  * Ground-risk module: SORA 2.5 Step 2 / Step 8 evidence. With the operational volume (the
  * default) the flight geography, contingency volume and ground risk buffer are built from the
  * aircraft class' terms; the highest density on a square grid over that footprint gives the
- * Table 2 cell; the adjacent-area average density and outdoor assemblies within 1 km follow.
+ * Table 2 cell; the adjacent-area average density, outdoor assemblies within 1 km and landing
+ * candidates in the contingency volume follow.
  * Switched off, the earlier footprint method (geometry + 1:1 or ballistic buffer, H3 cells) runs.
  * Never a GRC, ARC or SAIL.
  */
 
 import * as React from "react";
 import { Users } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { areaParts, formatCoord, formatLength, formatNumber, lengthParts } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import { MODULE_META, type ModuleDefinition, type ModulePanelProps, type ModuleResultsProps } from "@/lib/modules";
 import { useMeta } from "@/lib/queries";
 import { useUnits } from "@/lib/store";
@@ -42,7 +45,7 @@ import {
 import { ResetFormButton, paramBoolean, paramChoice, paramNumber, useFormFromAnalysis } from "../analysis-form";
 import { AssembliesEntry } from "./assemblies-entry";
 import { LAYERS, buildGroundRiskLayers, describeGroundRiskPick, groundRiskDerivedLayers, hotspotRows, type DensityRow } from "./layers";
-import { AdjacentArea, Assemblies, EvidenceLabel, IgrcGrid, VolumeTerms } from "./results";
+import { AdjacentArea, Assemblies, EvidenceLabel, IgrcGrid, LandingCandidates, VolumeTerms } from "./results";
 import { VolumeFields } from "./volume-fields";
 import { assembliesFromParams, presetVolume, volumeFormFrom, volumeFormFromParams, volumeParams, type VolumeForm } from "./volume";
 import { BatchToggle, batchDisabledReason, withBatch } from "../batch";
@@ -74,18 +77,19 @@ const API_AIRCRAFT_DEFAULTS: AircraftValues = { dimension: 1, speed: 15, mass: n
 
 /** iGRC severity in words (the tile's colour must never be the only signal). */
 function igrcSeverity(igrc: number | null, smallUasRule: boolean): string {
-  if (igrc === null) return "Outside the table";
-  if (igrc >= 7) return "High (7 or more)";
-  if (igrc >= 5) return "Medium (5–6)";
-  return smallUasRule ? "Low (small-UAS rule)" : "Low (1–4)";
+  if (igrc === null) return tr("groundRisk.results.outsideTable");
+  if (igrc >= 7) return tr("groundRisk.results.high");
+  if (igrc >= 5) return tr("groundRisk.results.medium");
+  return smallUasRule ? tr("groundRisk.results.lowSmallUas") : tr("groundRisk.results.low");
 }
 
 /** The lookup column for the tile: "Column ≤ 1 m, ≤ 25 m/s", or the core's "Beyond table (…)". */
 function lookupColumnText(column: string): string {
-  return column.startsWith("≤") ? `Column ${column}` : column;
+  return column.startsWith("≤") ? tr("groundRisk.results.column", { column }) : column;
 }
 
 function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModulePanelProps) {
+  const t = useTranslations("groundRisk");
   const runner = useAnalysisRunner();
   const form = useFormErrors();
   const units = useUnits();
@@ -209,9 +213,9 @@ function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModuleP
   const ready = file?.status === "COMPLETED";
   const batchCount = batchFeatureCount(features, selectedFeatures);
   const disabledReason = !file
-    ? "Draw, pin or open a dataset first: the footprint is built from its features."
+    ? t("panel.noFile")
     : !ready
-      ? "Wait for the dataset to finish processing."
+      ? t("panel.waitProcessing")
       : batchDisabledReason("ground_risk", batch, batchCount);
 
   const onRun = form.guard(() => {
@@ -237,21 +241,19 @@ function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModuleP
   const presetName = preset === CUSTOM ? null : (presets[preset]?.name ?? null);
 
   return (
-    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label="Ground risk">
+    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label={t("panel.formLabel")}>
       {!file ? (
-        <PlanStartHint purpose="The operational area is the pin's circle, the line or the area." tools={["area", "pin", "line"]} />
+        <PlanStartHint purpose={t("panel.startPurpose")} tools={["area", "pin", "line"]} />
       ) : (
         <InputHint>
-          {selectedFeatures.length > 0
-            ? `Uses the ${selectedFeatures.length} selected feature${selectedFeatures.length === 1 ? "" : "s"} as the flight geography.`
-            : "Uses every feature of the dataset as the flight geography. Select features to narrow it."}
+          {selectedFeatures.length > 0 ? t("panel.selectedHint", { count: selectedFeatures.length }) : t("panel.allHint")}
         </InputHint>
       )}
       <FormErrorSummary form={form} />
 
-      <ModuleSection title="Aircraft">
+      <ModuleSection title={t("panel.aircraft")}>
         <div className="space-y-1.5">
-          <Label htmlFor="gr-preset">Aircraft class</Label>
+          <Label htmlFor="gr-preset">{t("panel.aircraftClass")}</Label>
           <Select value={preset} onValueChange={applyPreset}>
             <SelectTrigger id="gr-preset">
               <SelectValue />
@@ -262,38 +264,31 @@ function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModuleP
                   {p.name}
                 </SelectItem>
               ))}
-              <SelectItem value={CUSTOM}>Custom</SelectItem>
+              <SelectItem value={CUSTOM}>{t("panel.custom")}</SelectItem>
             </SelectContent>
           </Select>
-          <p className="text-xs text-fg-muted">
-            Fills dimension, speed, mass and the contingency terms. Editing dimension, speed or mass switches to Custom.
-          </p>
+          <p className="text-xs text-fg-muted">{t("panel.aircraftClassHint")}</p>
         </div>
         <React.Fragment key={fieldsKey}>
-          <NumField label="Max characteristic dimension" unit="m" value={dimension} onChange={editCustom(setDimension, dimension)} min={0.05} max={60} form={form} />
-          <NumField label="Max speed" unit="m/s" value={speed} onChange={editCustom(setSpeed, speed)} min={0.5} max={250} form={form} />
+          <NumField label={t("panel.dimension")} unit="m" value={dimension} onChange={editCustom(setDimension, dimension)} min={0.05} max={60} form={form} />
+          <NumField label={t("panel.speed")} unit="m/s" value={speed} onChange={editCustom(setSpeed, speed)} min={0.5} max={250} form={form} />
           <NumField
-            label="Take-off mass"
+            label={t("panel.mass")}
             unit="kg"
             value={mass}
             onChange={editCustom(setMass, mass)}
             min={0.01}
             max={600000}
             optional
-            hint="Used for the small-UAS rule (≤ 250 g and ≤ 25 m/s gives iGRC 1)."
+            hint={t("panel.massHint")}
             form={form}
           />
         </React.Fragment>
       </ModuleSection>
 
-      <ModuleSection title="Operation">
-        <NumField key={fieldsKey} label="Height above ground" unit="m" value={altitude} onChange={setAltitude} min={1} max={1500} form={form} />
-        <SwitchField
-          label="Controlled ground area"
-          checked={controlled}
-          onChange={setControlled}
-          hint="Only people involved in the operation are in the footprint."
-        />
+      <ModuleSection title={t("panel.operation")}>
+        <NumField key={fieldsKey} label={t("panel.height")} unit="m" value={altitude} onChange={setAltitude} min={1} max={1500} form={form} />
+        <SwitchField label={t("panel.controlled")} checked={controlled} onChange={setControlled} hint={t("panel.controlledHint")} />
         {file ? (
           <BatchToggle
             kind="ground_risk"
@@ -308,16 +303,12 @@ function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModuleP
         ) : null}
       </ModuleSection>
 
-      <ModuleSection title="Operational volume">
+      <ModuleSection title={t("panel.volume")}>
         <SwitchField
-          label="SORA 2.5 operational volume"
+          label={t("panel.useVolume")}
           checked={useVolume}
           onChange={setUseVolume}
-          hint={
-            useVolume
-              ? "Flight geography, contingency volume and ground risk buffer; adjacent area and assemblies (Steps 2 and 8)."
-              : "Off: the earlier footprint method (the area plus a 1:1 or ballistic buffer, sampled on H3 cells)."
-          }
+          hint={useVolume ? t("panel.useVolumeOnHint") : t("panel.useVolumeOffHint")}
         />
         {useVolume ? (
           <VolumeFields
@@ -345,13 +336,13 @@ function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModuleP
         onChange={setAssemblies}
         features={features}
         selectedFeatures={selectedFeatures}
-        disabledReason={useVolume ? null : "Assemblies are checked against the operational volume: switch it on to add them."}
+        disabledReason={useVolume ? null : t("panel.assembliesNeedVolume")}
       />
 
       <Advanced form={form}>
         <div className="space-y-1.5">
           <p className="text-sm font-medium" id="gr-buffer-label">
-            Ground risk buffer
+            {t("panel.buffer")}
           </p>
           <ToggleGroup
             type="single"
@@ -359,18 +350,14 @@ function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModuleP
             onValueChange={(v) => v && setBufferRule(v as typeof bufferRule)}
             aria-labelledby="gr-buffer-label"
           >
-            <ToggleGroupItem value="one_to_one">1:1 (height)</ToggleGroupItem>
-            <ToggleGroupItem value="ballistic">Ballistic</ToggleGroupItem>
+            <ToggleGroupItem value="one_to_one">{t("panel.oneToOne")}</ToggleGroupItem>
+            <ToggleGroupItem value="ballistic">{t("panel.ballistic")}</ToggleGroupItem>
           </ToggleGroup>
-          <p className="text-xs text-fg-muted">
-            {useVolume
-              ? "1:1: S_GRB = H_CV + c/2. Ballistic: S_GRB = v·√(2·H_CV/g) + c/2 (SORA 2.5 §4.2.4)."
-              : "1:1: the height. Ballistic: v·√(2h/g)."}
-          </p>
+          <p className="text-xs text-fg-muted">{useVolume ? t("panel.bufferVolumeHint") : t("panel.bufferFootprintHint")}</p>
         </div>
         <div className="space-y-1.5">
           <p className="text-sm font-medium" id="gr-stat-label">
-            Density statistic
+            {t("panel.statistic")}
           </p>
           <ToggleGroup
             type="single"
@@ -378,19 +365,17 @@ function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModuleP
             onValueChange={(v) => v && setStatistic(v as typeof statistic)}
             aria-labelledby="gr-stat-label"
           >
-            <ToggleGroupItem value="max">Maximum</ToggleGroupItem>
-            <ToggleGroupItem value="p95">95th percentile</ToggleGroupItem>
+            <ToggleGroupItem value="max">{t("panel.max")}</ToggleGroupItem>
+            <ToggleGroupItem value="p95">{t("panel.p95")}</ToggleGroupItem>
           </ToggleGroup>
-          {statistic === "p95" ? (
-            <p className="text-xs text-warn">SORA 2.5 Step 2 uses the highest density in the footprint.</p>
-          ) : null}
+          {statistic === "p95" ? <p className="text-xs text-warn">{t("panel.p95Warning")}</p> : null}
         </div>
         <React.Fragment key={fieldsKey}>
           {useVolume ? null : (
-            <NumField label="Grid resolution (H3)" value={resolution} onChange={setResolution} min={6} max={10} step={1} decimals={0} integer form={form} />
+            <NumField label={t("panel.resolution")} value={resolution} onChange={setResolution} min={6} max={10} step={1} decimals={0} integer form={form} />
           )}
           <NumField
-            label="Cell limit"
+            label={t("panel.cellLimit")}
             value={maxCells}
             onChange={setMaxCells}
             min={100}
@@ -398,17 +383,13 @@ function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModuleP
             step={1000}
             decimals={0}
             integer
-            hint={`${
-              useVolume
-                ? "Most density-grid cells over the footprint: a larger footprint gets coarser cells, which can lower the highest density."
-                : "Most H3 cells sampled over the footprint: a larger footprint at a fine resolution is cut."
-            } The result says so, and the brief flags a limit below 20,000.`}
+            hint={useVolume ? t("panel.cellLimitVolumeHint") : t("panel.cellLimitH3Hint")}
             form={form}
           />
         </React.Fragment>
       </Advanced>
 
-      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label="Assess ground risk" />
+      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label={t("panel.run")} />
       <ResetFormButton onReset={resetForm} />
     </form>
   );
@@ -416,84 +397,94 @@ function GroundRiskPanel({ file, features, selectedFeatures, analysis }: ModuleP
 
 function footprintExplanation(result: GroundRiskResult, units: ReturnType<typeof useUnits>): string {
   const v = result.volume;
-  if (!v) return `Buffer ${formatLength(result.buffer_m, units)}`;
-  return `FG + CV + GRB: ${formatLength(v.s_cv_m + v.grb_m, units)} around the flight geography`;
+  if (!v) return tr("groundRisk.results.buffer", { buffer: formatLength(result.buffer_m, units) });
+  return tr("groundRisk.results.volumeFootprint", { distance: formatLength(v.s_cv_m + v.grb_m, units) });
 }
 
 function GroundRiskResults({ analysis }: ModuleResultsProps) {
+  const t = useTranslations("groundRisk");
   const units = useUnits();
   const focus = useFocusMap();
   const result = analysisResult(analysis, "ground_risk");
 
   const columns = React.useMemo<DataTableColumn<DensityRow>[]>(
     () => [
-      { id: "rank", header: "#", numeric: true, width: 48, cell: (_c, i) => i + 1 },
+      { id: "rank", header: t("results.rank"), numeric: true, width: 48, cell: (_c, i) => i + 1 },
       {
         id: "density",
-        header: "Density",
+        header: t("results.density"),
         numeric: true,
         rowHeader: true,
         cell: (c) => `${formatNumber(c.density_per_km2, { maximumFractionDigits: 0 })} /km²`,
         sortValue: (c) => c.density_per_km2,
       },
-      { id: "band", header: "Band", cell: (c) => c.band, sortValue: (c) => c.density_per_km2 },
-      { id: "where", header: "Location", cell: (c) => <span className="num text-xs">{formatCoord(c.lon, c.lat)}</span> },
+      { id: "band", header: t("results.band"), cell: (c) => c.band, sortValue: (c) => c.density_per_km2 },
+      { id: "where", header: t("results.location"), cell: (c) => <span className="num text-xs">{formatCoord(c.lon, c.lat)}</span> },
     ],
-    [],
+    [t],
   );
 
   if (!analysis) return null;
   if (!result) {
     return analysis.status === "COMPLETED" ? (
-      <EmptyState compact icon={<Users />} title="No result" description="The analysis finished without a result." />
+      <EmptyState compact icon={<Users />} title={t("noResult")} description={t("noResultDescription")} />
     ) : null;
   }
 
-  const igrcText = result.igrc === null ? "Out of scope" : String(result.igrc);
+  const igrcText = result.igrc === null ? t("results.outOfScope") : String(result.igrc);
   const volume = result.volume ?? null;
   const grid = result.density_grid ?? null;
   const hotspots = hotspotRows(result);
   const assemblies = result.assemblies ?? [];
   const largeAssemblies = assemblies.filter((a) => a.band === "40k_400k" || a.band === "gt_400k").length;
-  const densityLabel = `Density (${result.density_statistic === "p95" ? "95th pct." : "max"})`;
+  const densityLabel = t("results.densityLabel", { statistic: result.density_statistic });
+  const mean = formatNumber(result.mean_density_per_km2, { maximumFractionDigits: 0 });
   const densityExplanation = grid
-    ? `Highest of ${formatNumber(grid.cells.length)} cells of ${formatLength(grid.grid_m, units)}; mean ${formatNumber(result.mean_density_per_km2, { maximumFractionDigits: 0 })} /km²`
-    : `Mean ${formatNumber(result.mean_density_per_km2, { maximumFractionDigits: 0 })} /km²`;
+    ? t("results.densityGrid", { cells: formatNumber(grid.cells.length), size: formatLength(grid.grid_m, units), mean })
+    : t("results.densityMean", { mean });
 
   return (
     <div className="space-y-4">
       {volume ? <EvidenceLabel text={result.evidence_label} /> : null}
       <SyntheticNote synthetic={analysis.datapack_synthetic} />
-      <KpiGrid label="Ground risk summary">
+      <KpiGrid label={t("results.summary")}>
         <KpiTile
-          label="Intrinsic ground risk class"
+          label={t("results.igrc")}
           value={igrcText}
           tone={result.igrc === null ? "danger" : result.igrc >= 7 ? "danger" : result.igrc >= 5 ? "warn" : "ok"}
           toneLabel={igrcSeverity(result.igrc, result.small_uas_rule)}
-          explanation={`${lookupColumnText(result.column)} · band ${result.density_band}`}
+          explanation={t("results.igrcExplanation", { column: lookupColumnText(result.column), band: result.density_band })}
         />
         <KpiTile
           label={densityLabel}
           value={`${formatNumber(result.density_statistic === "p95" ? result.p95_density_per_km2 : result.max_density_per_km2, { maximumFractionDigits: 0 })}`}
-          unit="people/km²"
+          unit={t("peoplePerKm2")}
           explanation={densityExplanation}
         />
-        <KpiTile label="People in footprint" value={formatNumber(result.population_in_footprint, { maximumFractionDigits: 0 })} explanation="Modelled population" />
-        <KpiTile label="Footprint" value={areaParts(result.footprint_area_km2 * 1_000_000, units)} explanation={footprintExplanation(result, units)} />
+        <KpiTile
+          label={t("results.peopleInFootprint")}
+          value={formatNumber(result.population_in_footprint, { maximumFractionDigits: 0 })}
+          explanation={t("results.modelledPopulation")}
+        />
+        <KpiTile label={t("results.footprint")} value={areaParts(result.footprint_area_km2 * 1_000_000, units)} explanation={footprintExplanation(result, units)} />
         {volume ? (
           <>
             <KpiTile
-              label="Adjacent area density"
-              value={result.adjacent_mean_density_per_km2 == null ? "Not computed" : formatNumber(result.adjacent_mean_density_per_km2, { maximumFractionDigits: 0 })}
-              unit={result.adjacent_mean_density_per_km2 == null ? undefined : "people/km²"}
-              explanation={`Average out to ${formatLength(volume.adjacent_outer_km * 1000, units)}`}
+              label={t("results.adjacentDensity")}
+              value={
+                result.adjacent_mean_density_per_km2 == null
+                  ? t("results.notComputed")
+                  : formatNumber(result.adjacent_mean_density_per_km2, { maximumFractionDigits: 0 })
+              }
+              unit={result.adjacent_mean_density_per_km2 == null ? undefined : t("peoplePerKm2")}
+              explanation={t("results.averageOutTo", { distance: formatLength(volume.adjacent_outer_km * 1000, units) })}
             />
             <KpiTile
-              label="Assemblies within 1 km"
+              label={t("results.assemblies")}
               value={formatNumber(assemblies.length)}
               tone={largeAssemblies > 0 ? "warn" : undefined}
-              toneLabel={largeAssemblies > 0 ? "40,000 people or more" : undefined}
-              explanation={assemblies.length > 0 ? `Nearest: ${assemblies[0]?.name}` : "Stadiums, markets, parks and your events"}
+              toneLabel={largeAssemblies > 0 ? t("results.largeAssemblies") : undefined}
+              explanation={assemblies.length > 0 ? t("results.nearestAssembly", { name: assemblies[0]?.name ?? "" }) : t("results.assembliesKinds")}
             />
           </>
         ) : null}
@@ -503,28 +494,27 @@ function GroundRiskResults({ analysis }: ModuleResultsProps) {
       {result.igrc_table ? <IgrcGrid table={result.igrc_table} igrc={result.igrc} smallUasRule={result.small_uas_rule} /> : null}
       {volume ? <AdjacentArea result={result} units={units} /> : null}
       {volume ? <Assemblies result={result} units={units} /> : null}
+      {volume ? <LandingCandidates result={result} units={units} /> : null}
 
-      <ModuleSection title="Hotspots">
+      <ModuleSection title={t("results.hotspots")}>
         <DataTable
           data={hotspots}
           columns={columns}
           getRowId={(c) => c.id}
-          caption={grid ? "Highest-density grid cells in the footprint" : "Highest-density cells in the footprint"}
+          caption={grid ? t("results.hotspotsGridCaption") : t("results.hotspotsCaption")}
           onRowClick={(c) => focus(pointBounds(c.lon, c.lat, grid ? Math.max(600, grid.grid_m * 3) : 600))}
-          getRowLabel={(c) => `Zoom to cell with ${formatNumber(c.density_per_km2, { maximumFractionDigits: 0 })} people per km²`}
+          getRowLabel={(c) => t("results.zoomToCell", { density: formatNumber(c.density_per_km2, { maximumFractionDigits: 0 }) })}
           dense
-          emptyState={<EmptyState compact title="No hotspots" description="No populated cells in the footprint." />}
+          emptyState={<EmptyState compact title={t("results.noHotspots")} description={t("results.noHotspotsDescription")} />}
         />
       </ModuleSection>
 
-      <ModuleSection title="Method">
+      <ModuleSection title={t("results.method")}>
         <p className="text-sm">{result.method}</p>
         <p className="text-xs text-fg-muted">{result.table_reference}</p>
         {result.cells_truncated ? (
           <p className="text-xs text-warn">
-            {grid
-              ? `The density grid was coarsened to ${lengthParts(grid.grid_m, units).text} cells to stay within the cell limit.`
-              : "The density grid was truncated to the cell limit."}
+            {grid ? t("results.gridCoarsened", { size: lengthParts(grid.grid_m, units).text }) : t("results.gridTruncated")}
           </p>
         ) : null}
       </ModuleSection>

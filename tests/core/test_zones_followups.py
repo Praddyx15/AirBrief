@@ -1,6 +1,9 @@
 """Zone rule profiles outside the airspace check: the flight audit and eVTOL siting / corridor take
 ``zone_profile`` like airspace (DGCA 2021 by default), results stored before it read as the
-conservative rules, and the brief handles them as it handles airspace."""
+conservative rules, and the brief handles them as it handles airspace.
+
+covers: LLR-ZON-016
+"""
 
 from __future__ import annotations
 
@@ -163,6 +166,7 @@ def test_a_band_is_judged_at_the_height_flown_inside_it(synthetic_pack: DataPack
 
 
 @pytest.mark.parametrize(("under", "reached"), [(50.0, False), (155.0, True)])
+# covers: LLR-AUD-013, LLR-AUD-014
 def test_a_red_zone_counts_only_above_its_lower_limit(synthetic_pack: DataPack, under: float, reached: bool) -> None:
     # open airspace 20 to 16 km east of HAL: `under` across the zone (18.1-18.9 km out), 160 m inside 17 km
     block = UserZone(name="Overhead block", zone="red", geometry=_area(_towards(VOBG, 90.0, 18_500), 400.0),
@@ -201,6 +205,7 @@ def test_a_zone_crossed_in_a_climb_counts_wherever_the_fixes_fall(
     assert result.verdict == Verdict.FAIL
 
 
+# covers: LLR-AUD-009
 def test_the_limits_count_a_zone_where_the_zone_list_does(synthetic_pack: DataPack) -> None:
     # a yellow zone from 100 m up (18.1-18.9 km east of HAL): the fix inside is at 50 m, the next
     # one, outside, at 150 m, so the segment between them reaches the zone
@@ -219,6 +224,7 @@ def test_the_limits_count_a_zone_where_the_zone_list_does(synthetic_pack: DataPa
     assert result.verdict == Verdict.FAIL
 
 
+# covers: LLR-AUD-009
 def test_a_fix_without_a_height_stays_unknown_and_its_neighbours_keep_theirs() -> None:
     # a NaN reach counts as reaching every vertical band: right for the fix whose height is
     # unknown, wrong for its neighbours
@@ -236,6 +242,7 @@ def test_a_fix_without_a_height_stays_unknown_and_its_neighbours_keep_theirs() -
 
 
 @pytest.mark.parametrize(("band_ceiling", "exceedances", "above"), [("exceedance", 1, 0), ("permission", 0, 1)])
+# covers: LLR-AUD-013
 def test_flying_under_a_zone_is_open_airspace(
     synthetic_pack: DataPack, band_ceiling: str, exceedances: int, above: int
 ) -> None:

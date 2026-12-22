@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         mark_interrupted(db)
 
     storage = Storage(settings.upload_dir)
-    registry = DataPackRegistry(settings.datapack_dir)
+    registry = DataPackRegistry(settings.datapack_dir, allow_unverified=settings.unverified_packs_allowed)
     runner = JobRunner(
         db,
         storage,

@@ -19,6 +19,7 @@ FIXED_OBSTACLES = {"obs-0001": 65.0, "obs-0002": 42.0, "obs-0003": 48.0}
 ROUTE = LineString([(77.47, 12.90), (77.51, 12.92)])
 
 
+# covers: LLR-AIR-020
 def test_terrain_profile_length_and_endpoints(synthetic_pack: DataPack) -> None:
     dem = synthetic_pack.dem()
     assert dem is not None
@@ -41,12 +42,14 @@ def test_terrain_profile_length_and_endpoints(synthetic_pack: DataPack) -> None:
     assert np.max(np.abs(terrain - truth)) < 1.0
 
 
+# covers: LLR-AIR-020
 def test_terrain_profile_without_dem() -> None:
     profile = terrain_profile(ROUTE, None, 500.0)
     assert len(profile) >= 2
     assert all(p.terrain_m is None for p in profile)
 
 
+# covers: LLR-AIR-020
 def test_terrain_profile_rejects_polygon_and_bad_spacing() -> None:
     with pytest.raises(AnalysisError) as exc:
         terrain_profile(SURVEY, None, 30.0)
@@ -56,6 +59,7 @@ def test_terrain_profile_rejects_polygon_and_bad_spacing() -> None:
     assert exc.value.code == "invalid_params"
 
 
+# covers: LLR-AIR-020
 def test_terrain_summary_survey_area(synthetic_pack: DataPack) -> None:
     summary = terrain_summary(SURVEY, synthetic_pack.dem())
     assert summary is not None
@@ -66,6 +70,7 @@ def test_terrain_summary_survey_area(synthetic_pack: DataPack) -> None:
     assert summary.source == "synthetic"
 
 
+# covers: LLR-AIR-020
 def test_terrain_summary_none_without_dem_or_outside(synthetic_pack: DataPack) -> None:
     assert terrain_summary(SURVEY, None) is None
     assert terrain_summary(box(10.0, 10.0, 10.01, 10.01), synthetic_pack.dem()) is None
@@ -83,6 +88,7 @@ def _fixed(hits: list) -> dict:
     return {h.id: h for h in hits if h.id in FIXED_OBSTACLES}
 
 
+# covers: LLR-AIR-022
 def test_obstacle_hits_conflict_rule(synthetic_pack: DataPack) -> None:
     dem = synthetic_pack.dem()
     # Clearance 30 m: conflict when height + 30 > altitude.
@@ -108,6 +114,7 @@ def test_obstacle_hits_conflict_rule(synthetic_pack: DataPack) -> None:
         assert hit.top_amsl_m == pytest.approx(hit.base_m + hit.height_m)
 
 
+# covers: LLR-AIR-022
 def test_obstacle_hits_ordering_limit_and_no_dem(synthetic_pack: DataPack) -> None:
     hits = obstacle_hits(SURVEY, synthetic_pack, search_m=300.0, altitude_agl_m=90.0, vertical_clearance_m=30.0)
     flags = [h.conflict for h in hits]

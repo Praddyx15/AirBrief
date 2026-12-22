@@ -7,6 +7,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * for inline style attributes. A static export never runs this (see DEPLOYMENT.md §8).
  */
 
+// The offline basemap ("pmtiles") is read from the API, already in connect-src: it needs nothing here.
 const BASEMAP_ORIGIN = "https://tiles.openfreemap.org";
 
 function apiOrigin() {

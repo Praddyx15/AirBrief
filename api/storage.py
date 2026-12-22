@@ -128,6 +128,8 @@ class Storage:
 
         With ``reserve`` the bytes are counted as used in the same step, so parallel uploads
         cannot both pass the check for the last free megabytes.
+
+        @relation(LLR-API-011, scope=function)
         """
         with self._lock:
             if self.quota_bytes:
@@ -162,7 +164,10 @@ class Storage:
         return ApiError("storage_full", _STORAGE_FULL_MESSAGES[reason], status=507, details={"reason": reason})
 
     async def save_upload(self, dataset_id: str, upload: UploadFile, max_bytes: int) -> StoredFile:
-        """Stream ``upload`` to disk, enforcing ``max_bytes`` (413 ``file_too_large``)."""
+        """Stream ``upload`` to disk, enforcing ``max_bytes`` (413 ``file_too_large``).
+
+        @relation(LLR-API-011, scope=function)
+        """
         filename = safe_filename(upload.filename)
         directory = self.dataset_dir(dataset_id)
         directory.mkdir(parents=True, exist_ok=True)

@@ -2,6 +2,8 @@
 
 Hand-made DEMs are linear in longitude between pixel centres, so bilinear sampling reproduces
 them exactly and every expected number below is worked out by hand from the ramp equations.
+
+covers: REQ-HGT-001, REQ-HGT-002, REQ-HGT-003, REQ-HGT-004, REQ-HGT-005, LLR-HGT-001, LLR-HGT-002, LLR-HGT-003, LLR-HGT-004, LLR-HGT-005, LLR-HGT-006, LLR-HGT-007, LLR-HGT-009, LLR-HGT-010
 """
 
 from __future__ import annotations
@@ -255,6 +257,7 @@ def test_valley_exceeds_the_ceiling(tmp_path: Path) -> None:
     assert "Above the free-flight ceiling for" in result.summary
 
 
+# covers: LLR-AIR-012, LLR-AIR-016
 def test_ground_above_the_flight_level_fails(ramp_pack: DataPack) -> None:
     result = _airspace(ramp_pack, altitude_agl_m=50.0, height_reference="takeoff")
     assert result.agl_min_m == pytest.approx(-40.0, abs=0.05)  # 950 m level over 990 m ground
@@ -278,6 +281,7 @@ def test_area_uses_the_terrain_under_it(ramp_pack: DataPack) -> None:
     assert result.verdict == Verdict.CAUTION
 
 
+# covers: LLR-AIR-021, LLR-AIR-022
 def test_obstacle_clearance_at_a_constant_level(ramp_pack: DataPack) -> None:
     # The mast stands on ground at 960 m (column J0 + 40): level 1020 m → 60 m above its ground,
     # 60 − 25 = 35 m above its top.
@@ -296,6 +300,7 @@ def test_obstacle_clearance_at_a_constant_level(ramp_pack: DataPack) -> None:
     assert next(o for o in agl.obstacles if o.id == "mast-1").clearance_m == pytest.approx(95.0)
 
 
+# covers: LLR-AIR-012, LLR-AIR-016
 def test_no_dem_reports_heights_not_assessed() -> None:
     result = _airspace(None, altitude_agl_m=120.0, height_reference="takeoff")
     assert result.heights_assessed is False
@@ -311,6 +316,7 @@ def test_no_dem_reports_heights_not_assessed() -> None:
     assert flat.agl_min_m == pytest.approx(120.0) and flat.heights_assessed is False
 
 
+# covers: LLR-AIR-016
 def test_agl_plan_is_not_checked_against_a_minimum(ramp_pack: DataPack) -> None:
     """An AGL plan's verdict ignores the minimum, so the result reports no stretch below it."""
     low = _airspace(ramp_pack, altitude_agl_m=20.0, grid=True, h3_resolution=10)  # under the default 30 m
@@ -477,7 +483,9 @@ def test_corridor_at_a_fixed_amsl_level(synthetic_pack: DataPack) -> None:
         assert all(p.agl_m is not None and p.agl_m < 80.0 for p in inside)
         assert stretch.limit_m == 80.0
     codes = {i.code for i in result.issues}
-    assert {"below_min_agl", "vertical_reference_approximated"} <= codes
+    assert "below_min_agl" in codes
+    # the synthetic pack has a geoid grid, so AMSL is not approximated
+    assert "vertical_reference_approximated" not in codes
     # The noise footprint is computed at the lowest height above ground along the route.
     expected = noise_half_width_m(75.0, 100.0, 55.0, max(result.agl_min_m or 0.0, 0.0))
     assert result.noise.footprint_half_width_m == pytest.approx(expected, abs=0.1)
@@ -499,10 +507,10 @@ def test_corridor_amsl_without_a_dem_is_not_assessed(tmp_path: Path, synthetic_p
     from airbrief_core.analyses.evtol import run_corridor
     from airbrief_core.models.analyses import EvtolCorridorParams
 
-    # The synthetic pack without its DEM layer.
+    # The synthetic pack without its DEM and geoid layers.
     root = tmp_path / "no-dem"
     shutil.copytree(synthetic_pack.root, root)
-    layers = {k: v for k, v in synthetic_pack.manifest.layers.items() if k != "dem"}
+    layers = {k: v for k, v in synthetic_pack.manifest.layers.items() if k not in ("dem", "geoid")}
     # A layer dropped from the manifest changes the pack's content hash: record the new one.
     write_manifest(root, seal_manifest(root, synthetic_pack.manifest.model_copy(update={"layers": layers})))
     params = EvtolCorridorParams(**CORRIDOR, cruise_reference="amsl", cruise_altitude_amsl_m=1000.0, origin_elevation_m=900.0)

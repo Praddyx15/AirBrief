@@ -23,7 +23,7 @@ GeoJSON = dict[str, Any]
 ZoneKind = Literal["green", "yellow", "red"]
 VerticalReference = Literal["AGL", "AMSL", "WGS84"]
 ZoneBasis = Literal["rule", "verify_official_map"]
-DistanceFrom = Literal["perimeter", "runway_hull", "reference_point"]
+DistanceFrom = Literal["perimeter", "runway_hull", "reference_point", "runway_end"]
 WeekDay = Literal["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN", "ANY"]
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$|^24:00$")
@@ -156,18 +156,46 @@ class ZoneRing(InputModel):
         return self
 
 
+class ApproachSectors(InputModel):
+    """Bands in the approach and departure sectors of an aerodrome's runways (Brazil's ZAD).
+
+    A sector is the airspace within ``half_angle_deg`` either side of a runway's extended
+    centreline, seen from a point ``vertex_inset_m`` inside the runway end; there is one off each
+    end of each runway. The ``rings`` are measured from the nearest runway end
+    (``distance_from = "runway_end"``). An aerodrome whose runway ends the pack doesn't have gets
+    them in every direction, measured like its other rings: the cautious reading.
+    """
+
+    half_angle_deg: float = Field(gt=0, le=90)
+    vertex_inset_m: float = Field(default=0.0, ge=0, le=5000)
+    rings: list[ZoneRing] = Field(min_length=1, max_length=20)
+
+
 class AerodromeZoneRule(InputModel):
     """Rings applied to aerodromes of the listed OurAirports ``type`` values.
 
     At most 20 types and 20 rings (OurAirports has 7 types; the defaults use 2 or 3 rings).
     ``scheduled_service_only``: only aerodromes with scheduled service count as operational
     (the OurAirports ``scheduled_service`` column), unless the analysis says otherwise.
+    ``idents``: only these aerodromes (ICAO codes, as OurAirports ``ident``), for a rule that
+    names its aerodromes, such as Australia's controlled aerodromes. ``approach``: more bands off
+    the runway ends (:class:`ApproachSectors`).
     """
 
     aerodrome_types: list[str] = Field(min_length=1, max_length=20)
     assumed_radius_km: float = Field(default=0.0, ge=0, le=10)
     rings: list[ZoneRing] = Field(min_length=1, max_length=20)
     scheduled_service_only: bool = False
+    idents: list[str] | None = Field(default=None, max_length=500)
+    approach: ApproachSectors | None = None
+
+    @field_validator("idents")
+    @classmethod
+    def _upper_idents(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else [i.strip().upper() for i in v if i.strip()]
+
+
+Jurisdiction = Literal["IN", "EU", "US", "NZ", "AU", "GB", "BR"]
 
 
 class ZoneRules(InputModel):
@@ -176,7 +204,9 @@ class ZoneRules(InputModel):
     At most 50 rules (the presets have 2 to 4). ``distance_from`` says where the bands are
     measured from (see :class:`ZoneRing`); ``profile`` names a preset (``custom`` otherwise).
     Outside every zone ``default_zone`` applies up to ``default_ceiling_agl_m``, and
-    ``default_ceiling_exceeded_zone`` (if set) above it.
+    ``default_ceiling_exceeded_zone`` (if set) above it. ``jurisdiction`` says whose rules they
+    are, which picks the country-specific text (India: red zones and Digital Sky); None for
+    custom rules that don't say.
     """
 
     rules: list[AerodromeZoneRule] = Field(max_length=50)
@@ -186,6 +216,7 @@ class ZoneRules(InputModel):
     reference: str = ""
     distance_from: Literal["perimeter", "reference_point"] = "perimeter"
     profile: str = Field(default="custom", max_length=40)
+    jurisdiction: Jurisdiction | None = None
 
 
 class ZoneSchedule(InputModel):

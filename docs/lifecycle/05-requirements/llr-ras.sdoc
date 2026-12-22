@@ -1,0 +1,255 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: rasters, vector layers and basemap tiles
+UID: AB-LLR-RAS
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of the pack layer readers, written from the code as built on 2026-11-22: `airbrief_core/data/raster.py` (DEM, population, geoid), `vectors.py` (point and polygon layers), `aerodromes.py`, `power.py`, `landcover.py`, `assemblies.py` and `pmtiles.py` (the offline basemap). Design: `docs/lifecycle/06-design/lld-ras.md`. Ids 017 to 020 are not used.
+<<<
+
+[REQUIREMENT]
+UID: LLR-RAS-001
+STATUS: Active
+STATEMENT: >>>
+`RasterSampler` reads its single-band GeoTIFF once, on first use, under a lock (one load for concurrent callers); a missing or unreadable file raises a coded error whose message does not hold the server path; nodata pixels become NaN.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-001
+
+[REQUIREMENT]
+UID: LLR-RAS-002
+STATUS: Active
+STATEMENT: >>>
+`sample(lons, lats, method)` returns the pixel values at WGS84 points with the shape of the inputs: `nearest` picks the containing pixel, `bilinear` interpolates between pixel centres (exact on a plane and at pixel centres) without using NaN neighbours; a point outside the raster, or a nodata value, gives NaN; another method name raises an error.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-004
+
+[REQUIREMENT]
+UID: LLR-RAS-003
+STATUS: Active
+STATEMENT: >>>
+`geographic_cell_area_km2(lat1, lat2, dlon)` is the exact area of a WGS84 quadrangle, `b² · Δλ / 2 · |q(φ2) − q(φ1)|` with `q` the authalic function.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-001
+
+[REQUIREMENT]
+UID: LLR-RAS-004
+STATUS: Active
+STATEMENT: >>>
+`density_per_km2` divides people per pixel by the pixel's geodesic area; `integrate_density(polygon, step_m)` samples the density on a regular grid inside the polygon and sums density × cell area, counting NaN samples and area outside the raster as zero; a polygon smaller than one cell uses the density at a representative point times its geodesic area.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-001
+
+[REQUIREMENT]
+UID: LLR-RAS-005
+STATUS: Active
+STATEMENT: >>>
+`slope_deg(lons, lats, delta_m)` is the terrain slope in degrees from central differences `delta_m` metres around each point.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-005
+
+[REQUIREMENT]
+UID: LLR-RAS-006
+STATUS: Active
+STATEMENT: >>>
+`stats(geometry)` samples a polygon on a grid, a line every `step_m` and points directly, and returns `count`, `valid`, `min`, `max`, `mean`, `median`, `p95` and `std`, each None when no sample is valid; `info()` returns name, kind, units, bounds, shape and resolution.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-004
+
+[REQUIREMENT]
+UID: LLR-RAS-007
+STATUS: Active
+STATEMENT: >>>
+A vector layer that cannot be read or is not GeoJSON raises a coded error whose message does not hold the server path.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-001
+
+[REQUIREMENT]
+UID: LLR-RAS-008
+STATUS: Active
+STATEMENT: >>>
+`PointIndex.from_geojson` keeps every feature with its properties, a non-point geometry by its representative point; `near(lon, lat, radius_m)` and `near_geometry` return the features within the radius with their distances, nearest first (obstacles).
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-011
+
+[REQUIREMENT]
+UID: LLR-RAS-009
+STATUS: Active
+STATEMENT: >>>
+Points of interest are read as a `PointIndex` and water as a `PolygonIndex`, whose `intersecting(geom)` and `contains_xy(lons, lats)` answer which polygons meet a geometry or hold each point.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-PLN-003
+
+[REQUIREMENT]
+UID: LLR-RAS-010
+STATUS: Active
+STATEMENT: >>>
+`AerodromeIndex.from_csv_text` reads OurAirports CSV, refuses a file without its columns with a coded error, and skips rows without valid coordinates.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-001
+
+[REQUIREMENT]
+UID: LLR-RAS-011
+STATUS: Active
+STATEMENT: >>>
+`nearest(lon, lat, k)` returns the `k` closest aerodromes with their distances in km, nearest first, optionally of given types; `by_ident` finds one by its ident in any case.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-001
+
+[REQUIREMENT]
+UID: LLR-RAS-012
+STATUS: Active
+STATEMENT: >>>
+`read_perimeters` returns the aerodrome boundary polygons keyed by upper-case `ident` (the first wins) and `read_runways` the runways keyed by upper-case `airport_ident`; features without a usable geometry or key are left out.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-003
+
+[REQUIREMENT]
+UID: LLR-RAS-013
+STATUS: Active
+STATEMENT: >>>
+`parse_voltage_kv(value)` returns the largest voltage of an OSM `voltage` tag in kV (volts by default, `;`-separated circuits, a `kV` or `V` suffix honoured, a thousands separator accepted), and None for a value that cannot be read, is below 1 V or above 2000 kV.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ENV-002
+
+[REQUIREMENT]
+UID: LLR-RAS-014
+STATUS: Active
+STATEMENT: >>>
+`PowerIndex.near_geometry(geom, radius_m)` returns the power features within the radius of a geometry, nearest first, with distance 0 for a feature that touches, crosses or lies inside it.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ENV-002
+
+[REQUIREMENT]
+UID: LLR-RAS-015
+STATUS: Active
+STATEMENT: >>>
+`land_cover_of(tags)` gives the land-cover class of an OSM element and the tag it comes from, or None; `LandCoverIndex.classify` gives each point the class of the smallest area holding it, None outside every area.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-005
+
+[REQUIREMENT]
+UID: LLR-RAS-016
+STATUS: Active
+STATEMENT: >>>
+`parse_capacity(value)` takes the first number of an OSM `capacity` tag (thousands separators and words around it allowed; of a `;` list the largest) and gives None for a value at or below 0 or above 10 million; `load_assemblies` keeps point and polygon venues only.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-GRK-004
+
+[REQUIREMENT]
+UID: LLR-RAS-021
+STATUS: Active
+STATEMENT: >>>
+`zxy_to_tileid(z, x, y)` is the number of tiles of the lower zooms plus the Hilbert index of `x, y` at zoom `z`, and `tileid_to_zxy` is its inverse.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-004
+
+[REQUIREMENT]
+UID: LLR-RAS-022
+STATUS: Active
+STATEMENT: >>>
+`serialize_directory` writes the entry count and then each column as varints (tile ids as deltas; an offset that follows the previous entry's data as 0, others as offset + 1), and `deserialize_directory` reads it back unchanged.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-004
+
+[REQUIREMENT]
+UID: LLR-RAS-023
+STATUS: Active
+STATEMENT: >>>
+A file that is not a PMTiles version 3 archive is refused; `tile(z, x, y)` finds the entry through the root and leaf directories and returns the stored bytes, or None for a tile that is not there.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-004
+
+[REQUIREMENT]
+UID: LLR-RAS-024
+STATUS: Active
+STATEMENT: >>>
+`write_archive` stores identical tiles once and joins consecutive ids with the same bytes into one run, writing leaf directories when the root would be too large; what it writes reads back tile for tile.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-004

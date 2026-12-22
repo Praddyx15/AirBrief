@@ -47,6 +47,8 @@ def client_ip(scope: Scope, proxy_hops: int = 0) -> str:
     the ``proxy_hops``-th from the right. Entries further left come from the client and can be
     forged, so they are never used. With 0 (default) the peer address is used as is.
     Only set it when the API cannot be reached except through those proxies.
+
+    @relation(LLR-API-012, scope=function)
     """
     if proxy_hops > 0:
         hops = forwarded_for(scope)
@@ -82,6 +84,8 @@ def rate_key(address: str) -> str:
 
     One subscriber usually gets a whole /64, so keying on the full IPv6 address would give
     them billions of separate allowances. IPv4-mapped addresses count as their IPv4 address.
+
+    @relation(LLR-API-009, scope=function)
     """
     ip = _ip(address)
     if ip is None:
@@ -107,6 +111,8 @@ def from_public_network(scope: Scope, proxy_hops: int = 0) -> bool:
     Without ``TRUSTED_PROXY_HOPS`` the forwarded entry still counts here: on a hosted platform
     the peer is the platform's proxy with a private address, so the peer alone would make every
     request look local. A forged entry can only get its own request refused.
+
+    @relation(LLR-API-006, scope=function)
     """
     if is_public(client_ip(scope, proxy_hops)):
         return True
@@ -122,7 +128,10 @@ def client_key(address: str) -> str:
 
 
 def log_refusal(scope: Scope, proxy_hops: int, status: int, code: str) -> None:
-    """Write the security log line for a refused request."""
+    """Write the security log line for a refused request.
+
+    @relation(LLR-API-012, scope=function)
+    """
     path = str(scope.get("path", ""))[:_MAX_LOGGED_PATH]
     # the path is percent-decoded, so it can hold newlines: keep the line a single line
     path = path.encode("unicode_escape").decode("ascii")

@@ -39,6 +39,7 @@ REDOC_JS = "https://cdn.jsdelivr.net/npm/redoc@2.5.4/bundles/redoc.standalone.js
 _INLINE_SCRIPT = re.compile(rb"<script>(.*?)</script>", re.S)
 
 
+# @relation(LLR-API-024, scope=class)
 class SecurityHeadersMiddleware:
     """Pure ASGI middleware adding the headers above (existing headers are not overwritten)."""
 

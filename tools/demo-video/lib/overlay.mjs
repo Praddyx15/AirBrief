@@ -82,6 +82,7 @@ export function installOverlay(options) {
       font-size: 20px; font-weight: 500; }
     .cta { display: inline-flex; align-items: center; gap: 12px; padding: 14px 22px; border-radius: 10px; background: ${options.colors.accentSolid};
       color: #fff; font-size: 24px; font-weight: 600; margin-bottom: 26px; }
+    .note { font-size: 24px; line-height: 1.4; color: ${options.colors.text}; margin: 22px 0 26px; max-width: 980px; }
     .footnote { font-size: 17px; line-height: 1.5; color: ${options.colors.textMuted}; max-width: 980px; }
     .list { position: absolute; top: 50%; width: 470px; padding: 26px 28px; border-radius: 16px; opacity: 0;
       background: rgba(10, 10, 10, 0.88); border: 1px solid ${options.colors.border}; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
@@ -276,6 +277,7 @@ export function installOverlay(options) {
     if (spec.subtitle) parts.push(`<p class="item subtitle">${escapeHtml(spec.subtitle)}</p>`);
     if (spec.chips?.length) parts.push(`<div class="item chips">${spec.chips.map((c) => `<span class="chip">${escapeHtml(c)}</span>`).join("")}</div>`);
     if (spec.cta) parts.push(`<div class="item cta">${escapeHtml(spec.cta)}</div>`);
+    if (spec.note) parts.push(`<p class="item note">${escapeHtml(spec.note)}</p>`);
     if (spec.footnote) parts.push(`<p class="item footnote">${escapeHtml(spec.footnote)}</p>`);
     parts.push("</div>");
     el.card.innerHTML = parts.join("");

@@ -24,6 +24,9 @@ export class ScreencastRecorder {
     this.frames = [];
     this.writes = [];
     this.session = null;
+    // seconds between kept frames; set during long sped-up waits, where a spinner would
+    // otherwise write a frame per repaint for minutes
+    this.minGap = 0;
     this.onFrame = this.onFrame.bind(this);
   }
 
@@ -51,6 +54,11 @@ export class ScreencastRecorder {
     const usable = typeof stamp === "number" && stamp <= received + 1 && received - stamp < 30;
     if (!usable) this.fallbacks = (this.fallbacks ?? 0) + 1;
     const ts = usable ? stamp : received;
+    const last = this.frames[this.frames.length - 1];
+    if (this.minGap > 0 && last && ts - last.ts < this.minGap) {
+      this.session?.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {});
+      return;
+    }
     const name = `f${String(this.frames.length).padStart(6, "0")}.jpg`;
     this.frames.push({ ts, name });
     this.writes.push(writeFile(path.join(this.dir, name), Buffer.from(event.data, "base64")));
@@ -138,6 +146,7 @@ export async function encodeClip({ frames, dir, mapTime, duration, fps, width, h
     "-color_trc", "bt709",
     "-t", num(duration, 4),
     "-c:v", "libx264",
+    "-threads", "4", // its memory grows with the threads; short of memory, it fails mid-clip
     "-preset", "medium",
     "-crf", "14",
     "-r", String(fps),

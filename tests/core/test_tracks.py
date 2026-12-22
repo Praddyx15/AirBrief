@@ -24,6 +24,7 @@ d2,1,77.5011,12.9010,6
 """
 
 
+# covers: LLR-AUD-018, LLR-AUD-020, LLR-AUD-022
 def test_lonlat_tracks_grouped_and_sorted() -> None:
     layer = read_track_csv(LONLAT, "show", None)
     assert layer.crs is not None and layer.crs.to_epsg() == 4326
@@ -39,6 +40,7 @@ def test_lonlat_tracks_grouped_and_sorted() -> None:
     assert d1.properties["samples"] == 3
 
 
+# covers: LLR-AUD-018
 def test_semicolon_delimiter_and_aliases() -> None:
     data = b"Longitude;Latitude;Altitude\n77.5;12.9;100\n77.6;12.95;120\n"
     layer = read_track_csv(data, "path", None)
@@ -48,6 +50,7 @@ def test_semicolon_delimiter_and_aliases() -> None:
     assert f.geometry is not None and list(f.geometry.coords)[1] == (77.6, 12.95, 120.0)
 
 
+# covers: LLR-AUD-022
 def test_iso_times_relative_to_earliest() -> None:
     data = b"""drone,time,lat,lon,alt
 a,2024-05-01T10:00:05Z,12.9,77.5,10
@@ -62,6 +65,7 @@ b,2024-05-01T10:00:02Z,12.9,77.6001,10
     assert by_id["a"].time_origin_utc == "2024-05-01T10:00:00Z"
 
 
+# covers: LLR-AUD-019, LLR-AUD-020
 def test_local_xyz_with_origin_comment() -> None:
     data = b"""# origin=77.5,12.9,900
 # altitude_mode=absolute
@@ -84,6 +88,7 @@ d1,1,100,0,50
     assert f.properties["source_format"] == "local_xyz"
 
 
+# covers: LLR-AUD-019
 def test_local_xyz_origin_argument_wins() -> None:
     data = b"# origin=0,0,0\nx,y,z\n0,0,1\n10,10,1\n"
     layer = read_track_csv(data, "local", (77.5, 12.9, 0.0))
@@ -92,12 +97,14 @@ def test_local_xyz_origin_argument_wins() -> None:
     assert any(i.code == "origin_override" for i in layer.issues)
 
 
+# covers: LLR-AUD-019
 def test_local_xyz_without_origin_fails() -> None:
     with pytest.raises(IngestError) as exc:
         read_track_csv(b"x,y,z\n0,0,0\n1,1,1\n", "local", None)
     assert exc.value.code == "invalid_crs"
 
 
+# covers: LLR-AUD-021
 def test_bad_rows_skipped_with_issue() -> None:
     data = b"lon,lat,alt\n77.5,12.9,1\nbad,row,x\n200,12.9,1\n77.6,12.9,2\n"
     layer = read_track_csv(data, "p", None)
@@ -105,18 +112,21 @@ def test_bad_rows_skipped_with_issue() -> None:
     assert any(i.code == "rows_skipped" for i in layer.issues)
 
 
+# covers: LLR-AUD-022
 def test_single_sample_is_point() -> None:
     layer = read_track_csv(b"lon,lat\n77.5,12.9\n", "p", None)
     geom = layer.features[0].geometry
     assert geom is not None and geom.geom_type == "Point"
 
 
+# covers: LLR-AUD-018
 def test_no_position_columns() -> None:
     with pytest.raises(IngestError) as exc:
         read_track_csv(b"a,b,c\n1,2,3\n", "p", None)
     assert exc.value.code == "corrupt_file"
 
 
+# covers: LLR-AUD-021
 def test_no_valid_rows() -> None:
     with pytest.raises(IngestError) as exc:
         read_track_csv(b"lon,lat\nfoo,bar\n", "p", None)
@@ -142,6 +152,7 @@ def test_no_valid_rows() -> None:
         ("Tower A", "Tower A"),
     ],
 )
+# covers: LLR-AUD-023
 def test_cell_values_are_numbers_only_when_clean(text: str, expected: object) -> None:
     value = parse_cell_value(text)
     assert value == expected
@@ -155,6 +166,7 @@ T-003,007,77.6000,13.1100,30,lattice,33
 """
 
 
+# covers: LLR-AUD-022, LLR-AUD-023
 def test_tower_list_becomes_points_with_attributes() -> None:
     layer = read_track_csv(TOWERS, "towers", None)
     assert [f.fid for f in layer.features] == ["T-001", "T-002", "T-003"]
@@ -176,12 +188,14 @@ def test_tower_list_becomes_points_with_attributes() -> None:
     assert third.name == "007" and third.properties["name"] == "007"
 
 
+# covers: LLR-AUD-020
 def test_points_without_height_are_2d() -> None:
     layer = read_track_csv(b"site_id,lon,lat\nS1,77.5,12.9\nS2,77.6,12.95\n", "sites", None)
     assert [f.geometry.geom_type for f in layer.features if f.geometry is not None] == ["Point", "Point"]
     assert not any(f.geometry is not None and f.geometry.has_z for f in layer.features)
 
 
+# covers: LLR-AUD-022
 def test_repeated_ids_without_time_stay_tracks() -> None:
     data = b"id,lon,lat\na,77.5,12.9\na,77.6,12.9\nb,77.7,12.9\n"
     layer = read_track_csv(data, "lines", None)
@@ -190,6 +204,7 @@ def test_repeated_ids_without_time_stay_tracks() -> None:
     assert by_id["b"].geometry is not None and by_id["b"].geometry.geom_type == "Point"
 
 
+# covers: LLR-AUD-022
 def test_geometry_directive_forces_points_or_tracks() -> None:
     points = read_track_csv(b"# geometry=points\nlon,lat,t,note\n77.5,12.9,0,start\n77.6,12.9,5,end\n", "drops", None)
     assert [f.geometry.geom_type for f in points.features if f.geometry is not None] == ["Point", "Point"]
@@ -203,6 +218,7 @@ def test_geometry_directive_forces_points_or_tracks() -> None:
     assert all(f.properties.get("samples") == 1 for f in tracks.features)
 
 
+# covers: LLR-AUD-023
 def test_track_keeps_constant_columns_only() -> None:
     data = b"""drone_id,t,lon,lat,alt,model,battery,colour
 d1,0,77.5000,12.9000,0,X500,98,red
@@ -219,12 +235,14 @@ d2,1,77.5011,12.9010,6,X600,99,blue
     assert len(notes) == 1 and "battery, colour" in notes[0].message
 
 
+# covers: LLR-AUD-023
 def test_column_named_like_a_system_property_is_prefixed() -> None:
     layer = read_track_csv(b"samples,lon,lat\n12,77.5,12.9\n12,77.6,12.9\n", "x", None)
     props = layer.features[0].properties
     assert props["csv_samples"] == 12 and props["samples"] == 2
 
 
+# covers: LLR-AUD-018
 def test_skybrush_style_headers_with_units_and_milliseconds() -> None:
     data = b"""Time [msec],x [m],y [m],z [m],Red,Green,Blue
 0,0,0,0,255,0,0
@@ -239,6 +257,7 @@ def test_skybrush_style_headers_with_units_and_milliseconds() -> None:
     assert any(i.code == "csv_columns_not_kept" and "Green, Red" in i.message for i in layer.issues)
 
 
+# covers: LLR-AUD-018
 def test_time_msec_column_name() -> None:
     layer = read_track_csv(b"Time_msec,x_m,y_m,z_m\n0,0,0,0\n250,1,0,1\n", "d", (77.5, 12.9, 0.0))
     assert layer.features[0].times == [0.0, 0.25]
@@ -282,6 +301,7 @@ def test_unreadable_csv_next_to_kml_is_skipped(tmp_path: Path) -> None:
     assert any(i.code == "corrupt_file" and "'readme.csv' skipped" in i.message for i in result.issues)
 
 
+# covers: LLR-AUD-020
 def test_track_without_a_height_column_is_2d() -> None:
     # No height column: nothing says how high it flew, so the track is 2D (never read as 0 m).
     layer = read_track_csv(b"t,lon,lat\n0,77.5,12.9\n10,77.501,12.9\n20,77.502,12.9\n", "walk", None)
@@ -292,6 +312,7 @@ def test_track_without_a_height_column_is_2d() -> None:
     assert track.times == [0.0, 10.0, 20.0]
 
 
+# covers: LLR-AUD-020
 def test_blank_heights_inside_a_track_are_interpolated() -> None:
     data = b"id,t,lon,lat,alt\na,0,77.5,12.9,100\na,1,77.501,12.9,\na,2,77.502,12.9,\na,3,77.503,12.9,130\n"
     layer = read_track_csv(data, "gaps", None)
@@ -302,6 +323,7 @@ def test_blank_heights_inside_a_track_are_interpolated() -> None:
     assert any(i.code == "heights_interpolated" and "2 row(s)" in i.message for i in layer.issues)
 
 
+# covers: LLR-AUD-020
 def test_altitude_mode_directive_still_wins_without_heights() -> None:
     layer = read_track_csv(b"# altitude_mode=absolute\nt,lon,lat\n0,77.5,12.9\n1,77.501,12.9\n", "x", None)
     assert layer.features[0].altitude_mode == "absolute"
@@ -328,6 +350,7 @@ def test_zip_of_csvs_keeps_the_expansion_limit(tmp_path: Path) -> None:
     assert exc.value.code == "archive_too_large"
 
 
+# covers: LLR-AUD-018
 def test_oversized_cell_is_a_corrupt_file_and_skipped_inside_an_archive(tmp_path: Path) -> None:
     huge = b'lon,lat,note\n77.5,12.9,"' + b"a" * 200_000 + b'"\n'
     with pytest.raises(IngestError) as exc:
@@ -371,7 +394,21 @@ def test_hostile_header_cells_and_comments_are_read_in_linear_time(data: bytes) 
         ("x [m) ", "x"),
     ],
 )
+# covers: LLR-AUD-018
 def test_unit_suffixes_are_still_read(header: str, key: str) -> None:
     from airbrief_core.io.tracks import _column_key
 
     assert _column_key(header)[0] == key
+
+
+# covers: LLR-AUD-020
+def test_elevation_column_is_above_sea_level() -> None:
+    layer = read_track_csv(b"t,lon,lat,elevation\n0,77.5,12.9,900\n1,77.501,12.9,910\n", "e", None)
+    assert layer.features[0].altitude_mode == "absolute"
+
+
+# covers: LLR-AUD-022
+def test_time_column_mixing_seconds_and_iso_is_refused() -> None:
+    with pytest.raises(IngestError) as exc:
+        read_track_csv(b"t,lon,lat\n0,77.5,12.9\n2024-05-01T10:00:00Z,77.501,12.9\n", "m", None)
+    assert exc.value.code == "corrupt_file"

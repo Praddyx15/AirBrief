@@ -11,9 +11,14 @@
 import * as React from "react";
 import type { PickingInfo } from "@deck.gl/core";
 import { Plane } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { ZONE_LABEL, toneForFlyability, toneForZone, toneRgba } from "@/lib/colors";
-import { areaParts, formatCoord, formatHeight, formatLength, formatNumber, heightParts, lengthParts, plural } from "@/lib/format";
+import { areaParts, formatCoord, formatHeight, formatLength, formatNumber, heightParts, lengthParts } from "@/lib/format";
+import { profileJurisdiction } from "@/lib/jurisdiction";
 import { HEIGHT_REFERENCE_SUFFIX, OBSTACLE_HEIGHT_SOURCE_LABEL, TAKEOFF_SOURCE_LABEL } from "@/lib/labels";
+import { tr } from "@/lib/messages";
+import { usePlan } from "@/lib/plan-store";
+import { useMeta } from "@/lib/queries";
 import {
   MODULE_META,
   type LegendSpec,
@@ -36,6 +41,7 @@ import {
   type ObstacleHit,
   type TakeoffPoint,
   type ZoneHit,
+  type ZoneRules,
 } from "@/lib/types";
 import { derived, geoJsonLayer, h3Layer, hatchZoneLayer, mapPalette, pointLayer, textLabelLayer, zoneLegend } from "@/components/map/layers/common";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
@@ -75,7 +81,15 @@ import { BatchToggle, batchDisabledReason, withBatch } from "../batch";
 import { batchFeatureCount, batchFromParams, batchParams } from "@/lib/batch";
 import { HeightProfileChart, HeightStretchTable, HeightsNotAssessedBanner, heightRangeParts, heightStretches } from "../height-profile";
 import { DigitalSkyLink, NotAssessedBanner, RedZonesBanner } from "./assessment-notice";
-import { ZoneInputsFields, defaultZoneInputs, useRingsProfile, zoneInputsFromParams, zoneInputsParams, type ZoneInputs } from "./zone-inputs";
+import {
+  ZoneInputsFields,
+  defaultZoneInputs,
+  useRingsProfile,
+  useRulesJurisdiction,
+  zoneInputsFromParams,
+  zoneInputsParams,
+  type ZoneInputs,
+} from "./zone-inputs";
 import { BandChips, InactiveZones, zoneActivityColumns } from "./zone-results";
 import { h3Collection } from "../h3-layers";
 
@@ -99,24 +113,9 @@ const DEFAULTS = {
 const MAX_ABOVE_GROUND_M = 1500;
 const MAX_AMSL_M = 9000;
 
-const FLYABILITY_LABEL: Record<FlyabilityCell["status"], string> = {
-  free: "Free flight up to the planned height",
-  limited: "Ceiling or obstacle below the planned height",
-  permission: "Permission required",
-  restricted: "Restricted (red zone)",
-};
-
-const HEIGHT_FIELD_LABEL: Record<HeightReference, string> = {
-  agl: "Height above ground",
-  takeoff: "Height above take-off",
-  amsl: "Flight level (AMSL)",
-};
-
-const HEIGHT_FIELD_HINT: Record<HeightReference, string> = {
-  agl: "Highest point of the planned flight, above ground level.",
-  takeoff: "As the aircraft shows it: above the ground at the take-off point. The flight holds this level.",
-  amsl: "The level held, above mean sea level: the ground elevation plus the height wanted above it.",
-};
+function flyabilityLabel(status: FlyabilityCell["status"]): string {
+  return tr(`airspace.flyability.${status}`);
+}
 
 /** "120 m AGL", "120 m above take-off", "1,050 m AMSL" in the user's units. */
 function plannedHeightText(value: number, reference: HeightReference | undefined, units: ReturnType<typeof useUnits>): string {
@@ -128,9 +127,12 @@ function takeoffText(t: TakeoffPoint, units: ReturnType<typeof useUnits>): strin
   const where = TAKEOFF_SOURCE_LABEL[t.source];
   const elevation =
     t.elevation_m === null
-      ? "ground elevation unknown"
-      : `ground ${formatHeight(t.elevation_m, units)} AMSL, ${t.elevation_source === "override" ? "typed" : "from the terrain model"}`;
-  return `${formatCoord(t.lon, t.lat)} (${where}); ${elevation}`;
+      ? tr("airspace.heights.elevationUnknown")
+      : tr("airspace.heights.ground", {
+          height: formatHeight(t.elevation_m, units),
+          source: tr(t.elevation_source === "override" ? "airspace.heights.typed" : "airspace.heights.fromTerrain"),
+        });
+  return tr("airspace.heights.takeoffText", { coord: formatCoord(t.lon, t.lat), where, elevation });
 }
 
 function totalLength(segments: readonly HeightSegment[] | undefined): number {
@@ -138,6 +140,7 @@ function totalLength(segments: readonly HeightSegment[] | undefined): number {
 }
 
 function AirspacePanel({ file, features, selectedFeatures, analysis }: ModulePanelProps) {
+  const t = useTranslations("airspace");
   const runner = useAnalysisRunner();
   const form = useFormErrors();
   const [altitude, setAltitude] = React.useState<number | null>(DEFAULTS.altitude);
@@ -153,6 +156,7 @@ function AirspacePanel({ file, features, selectedFeatures, analysis }: ModulePan
   const [batch, setBatch] = React.useState(false);
   const [keyProperty, setKeyProperty] = React.useState<string | null>(null);
   const [zones, setZones] = React.useState<ZoneInputs>(defaultZoneInputs);
+  const jurisdiction = useRulesJurisdiction(zones);
   useRingsProfile(zones.profile);
 
   /** Every field from stored parameters; missing ones take the default (as the API does). */
@@ -177,13 +181,14 @@ function AirspacePanel({ file, features, selectedFeatures, analysis }: ModulePan
   const ready = file?.status === "COMPLETED";
   const batchCount = batchFeatureCount(features, selectedFeatures);
   const disabledReason = !file
-    ? "Draw, pin or open a dataset first: the check runs on its features."
+    ? t("panel.noFile")
     : !ready
-      ? "Wait for the dataset to finish processing."
+      ? t("panel.processing")
       : batchDisabledReason("airspace", batch, batchCount);
 
   const reference = heights.reference;
-  const amsl = reference === "amsl";
+  // a fixed level, AMSL or above the ellipsoid: no 120 m cap and no AGL presets
+  const amsl = reference === "amsl" || reference === "ellipsoid";
 
   const onRun = form.guard(() => {
     void runner
@@ -207,65 +212,56 @@ function AirspacePanel({ file, features, selectedFeatures, analysis }: ModulePan
   });
 
   return (
-    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label="Airspace check">
+    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label={t("panel.label")}>
       {!file ? (
-        <PlanStartHint purpose="The check covers the pin and its radius, the line or the area." />
+        <PlanStartHint purpose={t("panel.purpose")} />
       ) : (
-        <InputHint>
-          {selectedFeatures.length > 0
-            ? `Checks the ${selectedFeatures.length} selected feature${selectedFeatures.length === 1 ? "" : "s"}.`
-            : "Checks every feature of the dataset. Select features in the table or on the map to check only those."}
-        </InputHint>
+        <InputHint>{selectedFeatures.length > 0 ? t("panel.selected", { count: selectedFeatures.length }) : t("panel.everyFeature")}</InputHint>
       )}
       <FormErrorSummary form={form} />
-      <RedZonesBanner />
+      <RedZonesBanner jurisdiction={jurisdiction} />
 
-      <ModuleSection title="Planned height">
+      <ModuleSection title={t("panel.plannedHeight")}>
         <HeightReferenceField
           value={heights}
           onChange={setHeights}
           form={form}
           fieldsKey={fieldsKey}
           pickId="airspace-takeoff"
-          defaultTakeoff="the first point of a route, the centre of an area, or the point itself"
+          defaultTakeoff={t("panel.defaultTakeoff")}
         />
         <NumField
           // A new reference is a new field: its bounds, presets and unit text change.
           key={`altitude-${reference}-${fieldsKey}`}
-          label={HEIGHT_FIELD_LABEL[reference]}
+          label={t(`heightField.${reference}.label`)}
           unit="m"
           value={altitude}
           onChange={setAltitude}
           min={1}
           max={amsl ? MAX_AMSL_M : MAX_ABOVE_GROUND_M}
-          hint={HEIGHT_FIELD_HINT[reference]}
-          presets={amsl ? undefined : { metric: ALTITUDE_PRESETS, label: "Height presets" }}
+          hint={t(`heightField.${reference}.hint`)}
+          presets={amsl ? undefined : { metric: ALTITUDE_PRESETS, label: t("panel.heightPresets") }}
           form={form}
         />
         {/* The minimum is checked where the height above ground varies: above take-off and AMSL. */}
         {reference === "agl" ? null : (
           <NumField
             key={`min-agl-${fieldsKey}`}
-            label="Minimum height above ground"
+            label={t("panel.minAgl")}
             unit="m"
             value={minAgl}
             onChange={setMinAgl}
             min={0}
             max={MAX_ABOVE_GROUND_M}
-            hint="Stretches of a route lower than this above the ground are reported, with the stretches above the ceiling."
+            hint={t("panel.minAglHint")}
             form={form}
           />
         )}
       </ModuleSection>
 
-      <ModuleSection title="Options">
-        <SwitchField label="Flyability grid" checked={grid} onChange={setGrid} hint="Hexagon grid showing where free flight is possible." />
-        <SwitchField
-          label="Data-pack zones"
-          checked={datapackZones}
-          onChange={setDatapackZones}
-          hint="Include restricted zones shipped with the data pack."
-        />
+      <ModuleSection title={t("panel.options")}>
+        <SwitchField label={t("panel.grid")} checked={grid} onChange={setGrid} hint={t("panel.gridHint")} />
+        <SwitchField label={t("panel.datapackZones")} checked={datapackZones} onChange={setDatapackZones} hint={t("panel.datapackZonesHint")} />
         {file ? (
           <BatchToggle
             kind="airspace"
@@ -284,9 +280,9 @@ function AirspacePanel({ file, features, selectedFeatures, analysis }: ModulePan
 
       <Advanced form={form}>
         <React.Fragment key={fieldsKey}>
-          <NumField label="Grid resolution (H3)" value={resolution} onChange={setResolution} min={6} max={11} step={1} decimals={0} integer hint="9 ≈ 0.1 km² cells; higher is finer." form={form} />
+          <NumField label={t("panel.resolution")} value={resolution} onChange={setResolution} min={6} max={11} step={1} decimals={0} integer hint={t("panel.resolutionHint")} form={form} />
           <NumField
-            label="Grid cell limit"
+            label={t("panel.cellLimit")}
             value={maxGridCells}
             onChange={setMaxGridCells}
             min={100}
@@ -294,16 +290,16 @@ function AirspacePanel({ file, features, selectedFeatures, analysis }: ModulePan
             step={1000}
             decimals={0}
             integer
-            hint="Most hexagons in the flyability grid. A larger area at a fine resolution is cut at this many, and the result says so; the brief flags a limit below 20,000."
+            hint={t("panel.cellLimitHint")}
             form={form}
           />
-          <NumField label="Obstacle search distance" unit="m" value={obstacleSearch} onChange={setObstacleSearch} min={0} max={5000} form={form} />
-          <NumField label="Vertical clearance" unit="m" value={clearance} onChange={setClearance} min={0} max={500} hint="Required gap above an obstacle." form={form} />
-          <NumField label="Profile spacing (routes)" unit="m" value={spacing} onChange={setSpacing} min={5} max={1000} form={form} />
+          <NumField label={t("panel.obstacleSearch")} unit="m" value={obstacleSearch} onChange={setObstacleSearch} min={0} max={5000} form={form} />
+          <NumField label={t("panel.clearance")} unit="m" value={clearance} onChange={setClearance} min={0} max={500} hint={t("panel.clearanceHint")} form={form} />
+          <NumField label={t("panel.spacing")} unit="m" value={spacing} onChange={setSpacing} min={5} max={1000} form={form} />
         </React.Fragment>
       </Advanced>
 
-      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label="Check airspace" />
+      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label={t("panel.run")} />
       <ResetFormButton onReset={() => setFields({})} />
     </form>
   );
@@ -316,6 +312,7 @@ function obstacleHeightText(o: ObstacleHit, units: ReturnType<typeof useUnits>):
 }
 
 function AirspaceHeights({ result, units }: { result: AirspaceResult; units: ReturnType<typeof useUnits> }) {
+  const t = useTranslations("airspace");
   const focus = useFocusMap();
   const reference = result.height_reference ?? "agl";
   const terrainTrue = reference !== "agl";
@@ -324,21 +321,23 @@ function AirspaceHeights({ result, units }: { result: AirspaceResult; units: Ret
   const level = result.flight_level_amsl_m ?? null;
   const flightLabel =
     terrainTrue && level !== null
-      ? `Flight level (${formatHeight(level, units)} AMSL)`
-      : `Flight (${plannedHeightText(result.altitude_agl_m, reference, units)})`;
+      ? t("heights.flightLevel", { height: formatHeight(level, units) })
+      : t("heights.flight", { height: plannedHeightText(result.altitude_agl_m, reference, units) });
   const stretchFeatures = resultLayer(result.layers, "heights");
   if (!terrainTrue && !isRoute && stretches.length === 0) return null;
+  const lead = (chunks: React.ReactNode) => <span className="font-medium text-fg">{chunks}</span>;
   return (
-    <ModuleSection title="Heights above ground">
+    <ModuleSection title={t("heights.title")}>
       {result.takeoff ? (
         <p className="text-xs text-fg-muted">
-          <span className="font-medium text-fg">Take-off:</span> {takeoffText(result.takeoff, units)}.
-          {level !== null ? ` Flight level ${formatHeight(level, units)} AMSL.` : ""}
+          {level !== null
+            ? t.rich("heights.takeoffLevel", { lead, takeoff: takeoffText(result.takeoff, units), level: formatHeight(level, units) })
+            : t.rich("heights.takeoff", { lead, takeoff: takeoffText(result.takeoff, units) })}
         </p>
       ) : null}
       {isRoute ? (
         <HeightProfileChart
-          title="Height profile along the route"
+          title={t("heights.profileTitle")}
           points={result.profile}
           units={units}
           flightLabel={flightLabel}
@@ -357,10 +356,7 @@ function AirspaceHeights({ result, units }: { result: AirspaceResult; units: Ret
           }}
         />
       ) : isRoute && terrainTrue && result.heights_assessed !== false ? (
-        <p className="text-xs text-fg-muted">
-          The route stays between {formatHeight(result.min_agl_m ?? DEFAULTS.minAgl, units)} above the ground and the free-flight
-          ceiling.
-        </p>
+        <p className="text-xs text-fg-muted">{t("heights.withinLimits", { height: formatHeight(result.min_agl_m ?? DEFAULTS.minAgl, units) })}</p>
       ) : null}
       <DemCaveat dem={result.dem} />
     </ModuleSection>
@@ -368,41 +364,44 @@ function AirspaceHeights({ result, units }: { result: AirspaceResult; units: Ret
 }
 
 function AirspaceResults({ analysis }: ModuleResultsProps) {
+  const t = useTranslations("airspace");
   const units = useUnits();
   const focus = useFocusMap();
   const result = analysisResult(analysis, "airspace");
+  const meta = useMeta().data;
+  const jurisdiction = profileJurisdiction(result?.zone_profile, meta, (analysis?.params.zone_rules ?? null) as ZoneRules | null);
 
   const zoneColumns = React.useMemo<DataTableColumn<ZoneHit>[]>(
     () => [
-      { id: "name", header: "Zone", rowHeader: true, cell: (z) => z.name, sortValue: (z) => z.name },
+      { id: "name", header: t("columns.zone"), rowHeader: true, cell: (z) => z.name, sortValue: (z) => z.name },
       {
         id: "zone",
-        header: "Class",
+        header: t("columns.class"),
         cell: (z) =>
           z.basis === "verify_official_map" ? (
-            <ToneBadge tone="warn" label="Verify on Digital Sky" />
+            <ToneBadge tone="warn" label={t("verifyOnDigitalSky")} />
           ) : (
             <ToneBadge tone={toneForZone(z.zone)} label={ZONE_LABEL[z.zone]} />
           ),
         sortValue: (z) => ZONE_ORDER[z.zone],
       },
-      { id: "ring", header: "Ring", cell: (z) => z.ring ?? "—", sortValue: (z) => z.ring ?? "" },
+      { id: "ring", header: t("columns.ring"), cell: (z) => z.ring ?? "—", sortValue: (z) => z.ring ?? "" },
       {
         id: "ceiling",
-        header: "Free-flight ceiling",
+        header: t("columns.ceiling"),
         numeric: true,
         cell: (z) =>
           z.permission_required
             ? z.agl_margin_m != null && z.agl_margin_m < 0
-              ? `Permission (${formatHeight(-z.agl_margin_m, units)} over)`
-              : "Permission"
+              ? t("results.permissionOver", { height: formatHeight(-z.agl_margin_m, units) })
+              : t("results.permission")
             : formatHeight(z.ceiling_agl_m, units),
         sortValue: (z) => (z.permission_required ? -1 : z.ceiling_agl_m),
       },
-      { id: "distance", header: "Distance", numeric: true, cell: (z) => formatDistanceKm(z.distance_km, units), sortValue: (z) => z.distance_km },
+      { id: "distance", header: t("columns.distance"), numeric: true, cell: (z) => formatDistanceKm(z.distance_km, units), sortValue: (z) => z.distance_km },
       {
         id: "overlap",
-        header: "Overlap",
+        header: t("columns.overlap"),
         numeric: true,
         cell: (z) =>
           z.overlap_area_m2 !== null && z.overlap_area_m2 !== undefined
@@ -412,21 +411,21 @@ function AirspaceResults({ analysis }: ModuleResultsProps) {
       },
       ...zoneActivityColumns(),
     ],
-    [units],
+    [units, t],
   );
 
   const obstacleColumns = React.useMemo<DataTableColumn<ObstacleHit>[]>(
     () => [
-      { id: "name", header: "Obstacle", rowHeader: true, cell: (o) => o.name ?? o.kind, sortValue: (o) => o.name ?? o.kind },
+      { id: "name", header: t("columns.obstacle"), rowHeader: true, cell: (o) => o.name ?? o.kind, sortValue: (o) => o.name ?? o.kind },
       {
         id: "conflict",
-        header: "Status",
-        cell: (o) => <ToneBadge tone={o.conflict ? "danger" : "ok"} label={o.conflict ? "Conflict" : "Clear"} />,
+        header: t("columns.status"),
+        cell: (o) => <ToneBadge tone={o.conflict ? "danger" : "ok"} label={t(o.conflict ? "results.conflict" : "results.clear")} />,
         sortValue: (o) => (o.conflict ? 0 : 1),
       },
       {
         id: "height",
-        header: "Height",
+        header: t("columns.height"),
         numeric: true,
         cell: (o) =>
           o.height_assumed ? (
@@ -439,16 +438,16 @@ function AirspaceResults({ analysis }: ModuleResultsProps) {
           ),
         sortValue: (o) => o.height_m,
       },
-      { id: "clearance", header: "Clearance", numeric: true, cell: (o) => formatHeight(o.clearance_m, units), sortValue: (o) => o.clearance_m },
-      { id: "distance", header: "Distance", numeric: true, cell: (o) => formatLength(o.distance_m, units), sortValue: (o) => o.distance_m },
+      { id: "clearance", header: t("columns.clearance"), numeric: true, cell: (o) => formatHeight(o.clearance_m, units), sortValue: (o) => o.clearance_m },
+      { id: "distance", header: t("columns.distance"), numeric: true, cell: (o) => formatLength(o.distance_m, units), sortValue: (o) => o.distance_m },
     ],
-    [units],
+    [units, t],
   );
 
   if (!analysis) return null;
   if (!result) {
     return analysis.status === "COMPLETED" ? (
-      <EmptyState compact icon={<Plane />} title="No result" description="The analysis finished without a result." />
+      <EmptyState compact icon={<Plane />} title={t("results.noResult")} description={t("results.noResultText")} />
     ) : null;
   }
 
@@ -458,9 +457,9 @@ function AirspaceResults({ analysis }: ModuleResultsProps) {
   const isRoute = result.profile.length > 1;
   const nearest = result.nearest_aerodromes[0] ?? null;
   const ceiling = result.permission_required
-    ? "Permission required"
+    ? t("kpi.permissionRequired")
     : result.effective_ceiling_agl_m === null
-      ? "Restricted"
+      ? t("kpi.restricted")
       : heightParts(result.effective_ceiling_agl_m, units);
   const belowM = totalLength(result.below_min_agl);
   const aboveM = totalLength(result.above_ceiling);
@@ -475,107 +474,114 @@ function AirspaceResults({ analysis }: ModuleResultsProps) {
 
   return (
     <div className="space-y-4">
-      <VerdictBanner verdict={result.verdict} title="Airspace" summary={result.summary} />
-      <RedZonesBanner />
-      <NotAssessedBanner result={result} />
+      <VerdictBanner verdict={result.verdict} title={t("results.verdictTitle")} summary={result.summary} />
+      <RedZonesBanner jurisdiction={jurisdiction} />
+      <NotAssessedBanner result={result} jurisdiction={jurisdiction} />
       <HeightsNotAssessedBanner assessed={result.heights_assessed} message={notAssessedMessage} />
       <SyntheticNote synthetic={analysis.datapack_synthetic} />
 
-      <KpiGrid label="Airspace summary">
+      <KpiGrid label={t("kpi.label")}>
         <KpiTile
-          label="Free-flight ceiling"
+          label={t("kpi.ceiling")}
           value={ceiling}
           tone={result.permission_required ? "warn" : "neutral"}
-          toneLabel={result.permission_required ? "Needs permission" : undefined}
-          explanation={`Planned ${planned}`}
+          toneLabel={result.permission_required ? t("kpi.needsPermission") : undefined}
+          explanation={t("kpi.planned", { height: planned })}
         />
-        <KpiTile label="Highest terrain" value={heightParts(result.max_terrain_m, units)} explanation="Above mean sea level" />
+        <KpiTile label={t("kpi.terrain")} value={heightParts(result.max_terrain_m, units)} explanation={t("kpi.terrainNote")} />
         <KpiTile
-          label="Planned top (AMSL)"
+          label={t("kpi.top")}
           value={heightParts(result.max_altitude_amsl_m, units)}
-          explanation={terrainTrue && result.flight_level_amsl_m != null ? "The flight level held" : "Highest terrain + planned height"}
+          explanation={t(terrainTrue && result.flight_level_amsl_m != null ? "kpi.topLevel" : "kpi.topSum")}
         />
         {showHeightTiles ? (
           <>
             <KpiTile
-              label="Height above ground"
-              value={assessed ? heightRangeParts(result.agl_min_m, result.agl_max_m, units) : "Not assessed"}
+              label={t("kpi.agl")}
+              value={assessed ? heightRangeParts(result.agl_min_m, result.agl_max_m, units) : t("kpi.notAssessed")}
               tone={!assessed ? "warn" : belowAny ? "warn" : aboveAny ? "danger" : "ok"}
-              toneLabel={!assessed ? "No terrain model" : belowAny ? `Below ${formatHeight(minAgl, units)} in places` : aboveAny ? "Above the ceiling in places" : "Within limits"}
-              explanation={terrainTrue ? "Lowest to highest along the flight" : "Terrain following: constant"}
+              toneLabel={
+                !assessed
+                  ? t("kpi.noTerrainModel")
+                  : belowAny
+                    ? t("kpi.belowInPlaces", { height: formatHeight(minAgl, units) })
+                    : t(aboveAny ? "kpi.aboveInPlaces" : "kpi.withinLimits")
+              }
+              explanation={t(terrainTrue ? "kpi.aglRange" : "kpi.aglConstant")}
             />
             {/* AGL plans are not checked against a minimum (their height is the planned one). */}
             {terrainTrue ? (
               <KpiTile
-                label="Below the minimum"
-                value={isRoute ? lengthParts(belowM, units) : plural(cellsBelow, "cell")}
+                label={t("kpi.belowMin")}
+                value={isRoute ? lengthParts(belowM, units) : t("kpi.cells", { count: cellsBelow })}
                 tone={belowAny ? "warn" : "ok"}
-                toneLabel={belowAny ? `Under ${formatHeight(minAgl, units)} AGL` : "None"}
-                explanation={isRoute ? `${plural((result.below_min_agl ?? []).length, "stretch", "stretches")} of the route` : "Grid cells"}
+                toneLabel={belowAny ? t("kpi.under", { height: formatHeight(minAgl, units) }) : t("kpi.none")}
+                explanation={isRoute ? t("kpi.stretches", { count: (result.below_min_agl ?? []).length }) : t("kpi.gridCells")}
               />
             ) : null}
             <KpiTile
-              label="Above the ceiling"
-              value={isRoute ? lengthParts(aboveM, units) : plural(cellsAbove, "cell")}
+              label={t("kpi.aboveCeiling")}
+              value={isRoute ? lengthParts(aboveM, units) : t("kpi.cells", { count: cellsAbove })}
               tone={aboveAny ? "danger" : "ok"}
-              toneLabel={aboveAny ? "Higher than the free-flight ceiling" : "None"}
-              explanation={isRoute ? `${plural((result.above_ceiling ?? []).length, "stretch", "stretches")} of the route` : "Grid cells"}
+              toneLabel={t(aboveAny ? "kpi.higherThanCeiling" : "kpi.none")}
+              explanation={isRoute ? t("kpi.stretches", { count: (result.above_ceiling ?? []).length }) : t("kpi.gridCells")}
             />
           </>
         ) : null}
         <KpiTile
-          label="Nearest aerodrome"
-          value={nearest ? lengthParts(nearest.distance_km * 1000, units) : "None in data"}
-          explanation={nearest ? `${nearest.name} (${nearest.ident})` : "No aerodromes in the data pack"}
+          label={t("kpi.nearest")}
+          value={nearest ? lengthParts(nearest.distance_km * 1000, units) : t("kpi.noneInData")}
+          explanation={nearest ? `${nearest.name} (${nearest.ident})` : t("kpi.noAerodromes")}
         />
-        <KpiTile label="Zones touched" value={formatNumber(result.zones.length)} />
+        <KpiTile label={t("kpi.zones")} value={formatNumber(result.zones.length)} />
         <KpiTile
-          label="Obstacle conflicts"
+          label={t("kpi.conflicts")}
           value={formatNumber(result.obstacles.filter((o) => o.conflict).length)}
           tone={result.obstacles.some((o) => o.conflict) ? "danger" : "ok"}
-          toneLabel={result.obstacles.some((o) => o.conflict) ? "Conflicts" : "None"}
+          toneLabel={t(result.obstacles.some((o) => o.conflict) ? "kpi.conflictsTone" : "kpi.none")}
         />
       </KpiGrid>
 
       <AirspaceHeights result={result} units={units} />
       <BandChips result={result} units={units} />
 
-      <ModuleSection title={`Zones (${result.zones.length})`}>
+      <ModuleSection title={t("results.zonesTitle", { count: result.zones.length })}>
         <DataTable
           data={result.zones}
           columns={zoneColumns}
           getRowId={(z, i) => `${z.source}-${z.ident ?? z.name}-${i}`}
-          caption="Zones touched by the planned flight"
+          caption={t("results.zonesCaption")}
           dense
-          emptyState={<EmptyState compact title="No zones" description="The geometry is outside every zone (default rules apply)." />}
+          emptyState={<EmptyState compact title={t("results.noZones")} description={t("results.noZonesText")} />}
         />
       </ModuleSection>
       <InactiveZones result={result} />
 
-      <ModuleSection title={`Obstacles (${result.obstacles.length})`}>
+      <ModuleSection title={t("results.obstaclesTitle", { count: result.obstacles.length })}>
         <DataTable
           data={result.obstacles}
           columns={obstacleColumns}
           getRowId={(o) => o.id}
-          caption="Obstacles near the planned flight, conflicts first"
+          caption={t("results.obstaclesCaption")}
           onRowClick={(o) => focus(pointBounds(o.lon, o.lat, 300))}
-          getRowLabel={(o) => `Zoom to ${o.name ?? o.kind}`}
+          getRowLabel={(o) => t("results.zoomTo", { name: o.name ?? o.kind })}
           initialSort={{ columnId: "conflict", direction: "asc" }}
           dense
-          emptyState={<EmptyState compact title="No obstacles" description="No obstacles in the search distance." />}
+          emptyState={<EmptyState compact title={t("results.noObstacles")} description={t("results.noObstaclesText")} />}
         />
-        {result.obstacles.some((o) => o.height_assumed) ? (
-          <p className="text-xs text-fg-muted">
-            Assumed height: OpenStreetMap maps no height for this obstacle, so a typical height for its kind was used.
-          </p>
-        ) : null}
+        {result.obstacles.some((o) => o.height_assumed) ? <p className="text-xs text-fg-muted">{t("results.assumedHeight")}</p> : null}
       </ModuleSection>
 
       {result.terrain ? (
         <div className="space-y-1">
           <p className="text-xs text-fg-muted">
-            Terrain {formatHeight(result.terrain.min_m, units)}–{formatHeight(result.terrain.max_m, units)} AMSL (relief{" "}
-            {formatHeight(result.terrain.relief_m, units)}, {formatNumber(result.terrain.samples)} samples from {result.dem?.title ?? result.terrain.source}).
+            {t("results.terrain", {
+              min: formatHeight(result.terrain.min_m, units),
+              max: formatHeight(result.terrain.max_m, units),
+              relief: formatHeight(result.terrain.relief_m, units),
+              samples: formatNumber(result.terrain.samples),
+              source: result.dem?.title ?? result.terrain.source,
+            })}
           </p>
           {/* The caveat is already under the height profile when that section is shown. */}
           {terrainTrue || isRoute ? null : <DemCaveat dem={result.dem} />}
@@ -584,25 +590,27 @@ function AirspaceResults({ analysis }: ModuleResultsProps) {
 
       {result.grid.length > 0 ? (
         <p className="text-xs text-fg-muted">
-          Flyability grid: {formatNumber(result.grid.length)} cells at H3 resolution {result.grid_resolution}
-          {result.grid_truncated ? " (truncated to the cell limit)" : ""}.
+          {t(result.grid_truncated ? "results.gridTruncated" : "results.grid", {
+            count: formatNumber(result.grid.length),
+            resolution: result.grid_resolution ?? "",
+          })}
         </p>
       ) : null}
 
       <IssueList issues={result.issues} />
-      <DigitalSkyLink />
+      <DigitalSkyLink jurisdiction={jurisdiction} />
       <Disclaimer text={result.disclaimer} />
     </div>
   );
 }
 
 const LAYERS = [
-  { id: "airspace:input", label: "Checked area", resultLayer: "input" },
-  { id: "airspace:zones", label: "Zones", resultLayer: "zones" },
-  { id: "airspace:grid", label: "Flyability grid", resultLayer: "grid" },
-  { id: "airspace:heights", label: "Height stretches", resultLayer: "heights" },
-  { id: "airspace:takeoff", label: "Take-off", resultLayer: "takeoff" },
-  { id: "airspace:obstacles", label: "Obstacles", resultLayer: "obstacles" },
+  { id: "airspace:input", label: tr("airspace.layers.input"), resultLayer: "input" },
+  { id: "airspace:zones", label: tr("airspace.layers.zones"), resultLayer: "zones" },
+  { id: "airspace:grid", label: tr("airspace.layers.grid"), resultLayer: "grid" },
+  { id: "airspace:heights", label: tr("airspace.layers.heights"), resultLayer: "heights" },
+  { id: "airspace:takeoff", label: tr("airspace.layers.takeoff"), resultLayer: "takeoff" },
+  { id: "airspace:obstacles", label: tr("airspace.layers.obstacles"), resultLayer: "obstacles" },
 ] as const;
 
 /** The flyability grid as hexagon polygons ("grid", as in the GeoJSON export), for its table. */
@@ -676,7 +684,7 @@ function buildAirspaceLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): M
   legends.push(
     zoneLegend("airspace:zones", {
       layerId: "airspace:zones",
-      note: "Indicative only — not an official airspace map. Bands within 5 km of an airport are not defined by the published rule: verify on Digital Sky.",
+      note: tr(profileJurisdiction(result.zone_profile) === "IN" ? "airspace.legend.zonesNoteIn" : "airspace.legend.zonesNote"),
     }),
   );
 
@@ -694,11 +702,11 @@ function buildAirspaceLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): M
     );
     legends.push({
       id: "airspace:grid",
-      title: "Flyability",
+      title: tr("airspace.legend.flyability"),
       kind: "categorical",
       layerId: "airspace:grid",
       items: (["free", "limited", "permission", "restricted"] as const).map((s) => ({
-        label: FLYABILITY_LABEL[s],
+        label: flyabilityLabel(s),
         color: `var(--${toneForFlyability(s) === "ok" ? "ok" : toneForFlyability(s) === "warn" ? "warn" : "danger"})`,
         shape: "hex" as const,
       })),
@@ -732,16 +740,22 @@ function buildAirspaceLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): M
     );
     legends.push({
       id: "airspace:heights",
-      title: "Heights above ground",
+      title: tr("airspace.legend.heights"),
       kind: "categorical",
       layerId: "airspace:heights",
       items: [
-        ...(aboveFeatures.length > 0 ? [{ label: "Above the free-flight ceiling", color: "var(--danger)", shape: "line" as const }] : []),
+        ...(aboveFeatures.length > 0 ? [{ label: tr("airspace.legend.aboveCeiling"), color: "var(--danger)", shape: "line" as const }] : []),
         ...(belowFeatures.length > 0
-          ? [{ label: `Below ${formatHeight(result.min_agl_m ?? DEFAULTS.minAgl, ctx.units)} above ground`, color: "var(--warn)", shape: "dashed-line" as const }]
+          ? [
+              {
+                label: tr("airspace.legend.belowMin", { height: formatHeight(result.min_agl_m ?? DEFAULTS.minAgl, ctx.units) }),
+                color: "var(--warn)",
+                shape: "dashed-line" as const,
+              },
+            ]
           : []),
       ],
-      note: "Terrain-true heights over the data-pack terrain model.",
+      note: tr("airspace.legend.heightsNote"),
     });
   }
 
@@ -762,7 +776,7 @@ function buildAirspaceLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): M
         id: "airspace:takeoff/label",
         data: derived(t, "airspace:takeoff-label", () => [t]),
         getPosition: (d) => [d.lon, d.lat],
-        getText: () => "Take-off",
+        getText: () => tr("airspace.legend.takeoff"),
         pixelOffset: [0, -18],
         size: 11,
         updateTriggers: [ctx.theme],
@@ -770,10 +784,10 @@ function buildAirspaceLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): M
     );
     legends.push({
       id: "airspace:takeoff",
-      title: "Take-off",
+      title: tr("airspace.legend.takeoff"),
       kind: "categorical",
       layerId: "airspace:takeoff",
-      items: [{ label: `Take-off (${TAKEOFF_SOURCE_LABEL[t.source]})`, color: "var(--accent)", shape: "point" }],
+      items: [{ label: tr("airspace.legend.takeoffSource", { source: TAKEOFF_SOURCE_LABEL[t.source] }), color: "var(--accent)", shape: "point" }],
     });
   }
 
@@ -794,7 +808,11 @@ function buildAirspaceLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): M
         id: "airspace:obstacles/labels",
         data: derived(result.obstacles, "airspace:conflicts", () => result.obstacles.filter((o) => o.conflict)),
         getPosition: (o) => [o.lon, o.lat],
-        getText: (o) => `${o.name ?? o.kind} ${formatHeight(o.height_m, ctx.units)}${o.height_assumed ? " (assumed)" : ""}`,
+        getText: (o) =>
+          tr(o.height_assumed ? "airspace.legend.obstacleLabelAssumed" : "airspace.legend.obstacleLabel", {
+            name: o.name ?? o.kind,
+            height: formatHeight(o.height_m, ctx.units),
+          }),
         pixelOffset: [0, -16],
         size: 11,
         updateTriggers: [ctx.units, ctx.theme],
@@ -802,16 +820,14 @@ function buildAirspaceLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): M
     );
     legends.push({
       id: "airspace:obstacles",
-      title: "Obstacles",
+      title: tr("airspace.legend.obstacles"),
       kind: "categorical",
       layerId: "airspace:obstacles",
       items: [
-        { label: "Conflict with planned height", color: "var(--danger)", shape: "point" },
-        { label: "Clear", color: "var(--text-muted)", shape: "point" },
+        { label: tr("airspace.legend.conflict"), color: "var(--danger)", shape: "point" },
+        { label: tr("airspace.legend.clear"), color: "var(--text-muted)", shape: "point" },
       ],
-      note: result.obstacles.some((o) => o.height_assumed)
-        ? "Circle size shows obstacle height; some heights are assumed (none mapped)."
-        : "Circle size shows obstacle height.",
+      note: tr(result.obstacles.some((o) => o.height_assumed) ? "airspace.legend.obstaclesNoteAssumed" : "airspace.legend.obstaclesNote"),
     });
   }
 
@@ -825,30 +841,32 @@ function describeAirspacePick(info: PickingInfo): string | null {
   const units = currentUnits();
   if (id.startsWith("airspace:obstacles")) {
     const o = obj as unknown as ObstacleHit;
-    return `${o.name ?? o.kind}: ${obstacleHeightText(o, units)}${o.conflict ? " — conflict" : ""}`;
+    return tr(o.conflict ? "airspace.pick.obstacleConflict" : "airspace.pick.obstacle", { name: o.name ?? o.kind, height: obstacleHeightText(o, units) });
   }
   if (id.startsWith("airspace:grid")) {
     const c = obj as unknown as FlyabilityCell;
-    const ceiling = c.ceiling_agl_m === null ? "permission required" : `ceiling ${formatHeight(c.ceiling_agl_m, units)}`;
-    const agl = c.agl_m !== null && c.agl_m !== undefined ? `, ${formatHeight(c.agl_m, units)} above ground` : "";
-    return `${FLYABILITY_LABEL[c.status]} (${ceiling}${agl})`;
+    const status = flyabilityLabel(c.status);
+    const ceiling =
+      c.ceiling_agl_m === null ? tr("airspace.pick.permissionRequired") : tr("airspace.pick.ceiling", { height: formatHeight(c.ceiling_agl_m, units) });
+    return c.agl_m !== null && c.agl_m !== undefined
+      ? tr("airspace.pick.cellAgl", { status, ceiling, agl: formatHeight(c.agl_m, units) })
+      : tr("airspace.pick.cell", { status, ceiling });
   }
   if (id.startsWith("airspace:heights")) {
     const p = (obj.properties ?? {}) as Partial<StretchProps>;
     if (p.kind === undefined || p.length_m === undefined || p.peak_agl_m === undefined) return null;
-    return p.kind === "above_ceiling"
-      ? `Above the ceiling for ${formatLength(p.length_m, units)}: up to ${formatHeight(p.peak_agl_m, units)} above ground`
-      : `Below the minimum for ${formatLength(p.length_m, units)}: down to ${formatHeight(p.peak_agl_m, units)} above ground`;
+    const values = { length: formatLength(p.length_m, units), height: formatHeight(p.peak_agl_m, units) };
+    return tr(p.kind === "above_ceiling" ? "airspace.pick.aboveCeiling" : "airspace.pick.belowMin", values);
   }
   if (id.startsWith("airspace:takeoff")) {
     const p = ((obj.properties ?? obj) as Partial<TakeoffPoint>) ?? {};
     return p.elevation_m === null || p.elevation_m === undefined
-      ? "Take-off (ground elevation unknown)"
-      : `Take-off: ground ${formatHeight(p.elevation_m, units)} AMSL`;
+      ? tr("airspace.pick.takeoffUnknown")
+      : tr("airspace.pick.takeoff", { height: formatHeight(p.elevation_m, units) });
   }
   if (id.startsWith("airspace:zones")) {
     const p = (obj.properties ?? {}) as ZoneProps;
-    const kind = p.basis === "verify_official_map" ? "Verify on Digital Sky" : p.zone ? ZONE_LABEL[p.zone] : null;
+    const kind = p.basis === "verify_official_map" ? tr("airspace.verifyOnDigitalSky") : p.zone ? ZONE_LABEL[p.zone] : null;
     return [p.name, p.label ?? p.ring, kind].filter(Boolean).join(" · ");
   }
   return null;
@@ -864,7 +882,14 @@ export const definition: ModuleDefinition = withBatch(
     describePick: describeAirspacePick,
     derivedLayers: airspaceDerivedLayers,
   },
-  <DigitalSkyLink />,
+  <PanelRulesLink />,
 );
+
+/** Under batch results: the open panel's rules say which authority to point to. */
+function PanelRulesLink() {
+  const profile = usePlan((s) => s.zoneProfile);
+  const meta = useMeta().data;
+  return <DigitalSkyLink jurisdiction={profileJurisdiction(profile, meta)} />;
+}
 
 export default definition;

@@ -11,6 +11,8 @@
  *   node record.mjs --story flightmd  FlightMD and AirBrief on one flight (flightmd.mjs) → out/flightmd.mp4
  *   node record.mjs --story rollout   the link between them, click by click (rollout.mjs) → out/rollout.mp4
  *   node record.mjs --story tutorial  getting started: load, check, brief (tutorial.mjs) → out/tutorial.mp4
+ *   node record.mjs --story rules|us|landing|offline|places|packs|nz|au|uk|br|mcp  the feature teasers (teaser-*.mjs)
+ *   node record.mjs --story eyrie-airbrief-demo  the full demo on three real areas (eyrie-airbrief-demo.mjs)
  *   node record.mjs --format 4x5    1080×1350 portrait (config.mjs formats) → out/<name>-4x5.mp4
  *
  * Needs: the API and web app running (RUNBOOK §2) with a data pack, ffmpeg on PATH, and the
@@ -27,6 +29,18 @@ import * as flightmd from "./flightmd.mjs";
 import * as rollout from "./rollout.mjs";
 import * as teaser from "./teaser.mjs";
 import * as tutorial from "./tutorial.mjs";
+import * as rules from "./teaser-rules.mjs";
+import * as us from "./teaser-us.mjs";
+import * as landing from "./teaser-landing.mjs";
+import * as offline from "./teaser-offline.mjs";
+import * as places from "./teaser-places.mjs";
+import * as packs from "./teaser-packs.mjs";
+import * as nz from "./teaser-nz.mjs";
+import * as au from "./teaser-au.mjs";
+import * as uk from "./teaser-uk.mjs";
+import * as br from "./teaser-br.mjs";
+import * as mcp from "./teaser-mcp.mjs";
+import * as realAreas from "./eyrie-airbrief-demo.mjs";
 import { dataNote, loadSample, preflight } from "./lib/app.mjs";
 import { assemble } from "./lib/assemble.mjs";
 import { encodeClip } from "./lib/capture.mjs";
@@ -35,7 +49,7 @@ import { installOverlay } from "./lib/overlay.mjs";
 import { Stage } from "./lib/stage.mjs";
 import { synthesizeAll } from "./lib/tts.mjs";
 
-const STORIES = { demo, teaser, flightmd, rollout, tutorial };
+const STORIES = { demo, teaser, flightmd, rollout, tutorial, rules, us, landing, offline, places, packs, nz, au, uk, br, mcp, "eyrie-airbrief-demo": realAreas };
 
 function parseArgs(argv) {
   const args = { draft: false, only: null, music: undefined, story: "demo" };
@@ -153,20 +167,22 @@ async function main() {
     locale: "en-GB",
   });
   await context.addInitScript(
-    ({ basemap, flightmdUrl }) => {
+    ({ basemap, flightmdUrl, units }) => {
       try {
         // choicesHintDismissed: the first-run note on assessment choices would sit in the audit panel
         localStorage.setItem(
           "airbrief-settings",
-          JSON.stringify({ state: { units: "metric", reduceMotion: "system", basemap, flightmdUrl, choicesHintDismissed: true }, version: 1 }),
+          JSON.stringify({ state: { units, reduceMotion: "system", basemap, flightmdUrl, choicesHintDismissed: true }, version: 1 }),
         );
         localStorage.setItem("theme", "dark");
       } catch {
         // storage blocked: the app falls back to its defaults (metric, dark)
       }
     },
-    { basemap: config.basemap, flightmdUrl: config.flightmdUrl ?? "" },
+    { basemap: config.basemap, flightmdUrl: config.flightmdUrl ?? "", units: config.units ?? "metric" },
   );
+  // the offline teaser: nothing but this machine answers, as in the field with no signal
+  if (config.offline) await context.route((url) => !["localhost", "127.0.0.1"].includes(url.hostname), (route) => route.abort());
   await context.addInitScript(installOverlay, {
     width: config.viewport.width,
     height: config.viewport.height,

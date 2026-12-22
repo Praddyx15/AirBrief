@@ -14,13 +14,16 @@
 
 import * as React from "react";
 import { ArrowLeftRight, ClipboardPaste, Keyboard } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { DEMO_MODE } from "@/lib/api";
 import { formatLatLon, parseCoordinateText, swapCoordinateText, type LonLat } from "@/lib/coords";
-import { formatNumber, plural } from "@/lib/format";
+import { formatNumber } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import type { PlanDraft, PlanTool } from "@/lib/plan";
 import { usePlan } from "@/lib/plan-store";
 import { useParseGeometry } from "@/lib/queries";
 import type { Issue } from "@/lib/types";
+import workspaceMessages from "@/messages/en/workspace.json";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorState } from "@/components/ui/error-state";
@@ -32,7 +35,7 @@ import { IssueList } from "@/components/modules/shared";
 /** Largest text the paste dialog sends (the API reads at most 100 kB). */
 const MAX_PASTE_BYTES = 100_000;
 
-const SHAPE_LABEL: Record<PlanTool, string> = { pin: "Pin", line: "Line", area: "Area" };
+const SHAPE_LABEL: Record<PlanTool, string> = workspaceMessages.dialogs.shape;
 
 /** Where focus goes once a dialog has produced a draft: the draft card's heading. */
 export const DRAFT_HEADING_ID = "plan-draft-heading";
@@ -59,21 +62,22 @@ export function typedDraft(points: readonly LonLat[], shape: PlanTool, notes: re
   const pts = distinct(points);
   const base = { geometry: null, sourceText: null, source: "coordinates" as const, accuracyM: null, notes };
   if (shape === "pin") {
-    if (pts.length !== 1) return { error: `A pin is one point; ${pts.length} were typed. Choose Line or Area for several points.` };
-    return { draft: { ...base, kind: "pin", vertices: pts, name: "Pin" } };
+    if (pts.length !== 1) return { error: tr("workspace.dialogs.pinOnePoint", { count: pts.length }) };
+    return { draft: { ...base, kind: "pin", vertices: pts, name: tr("workspace.dialogs.pinName") } };
   }
   if (shape === "line") {
-    if (pts.length < 2) return { error: "A line needs at least two different points." };
-    return { draft: { ...base, kind: "line", vertices: pts, name: "Typed line" } };
+    if (pts.length < 2) return { error: tr("workspace.dialogs.lineTooFew") };
+    return { draft: { ...base, kind: "line", vertices: pts, name: tr("workspace.dialogs.lineName") } };
   }
   const first = pts[0];
   const last = pts[pts.length - 1];
   const ring = first && last && pts.length > 1 && first[0] === last[0] && first[1] === last[1] ? pts.slice(0, -1) : pts;
-  if (new Set(ring.map((p) => `${p[0]},${p[1]}`)).size < 3) return { error: "An area needs at least three different points." };
-  return { draft: { ...base, kind: "area", vertices: ring, name: "Typed area" } };
+  if (new Set(ring.map((p) => `${p[0]},${p[1]}`)).size < 3) return { error: tr("workspace.dialogs.areaTooFew") };
+  return { draft: { ...base, kind: "area", vertices: ring, name: tr("workspace.dialogs.areaName") } };
 }
 
 export function CoordinatesDialog({ onDraft }: { onDraft: (draft: PlanDraft) => void }) {
+  const t = useTranslations("workspace.dialogs");
   const open = usePlan((s) => s.dialog === "coordinates");
   const initialShape = usePlan((s) => s.dialogTool);
   const closeDialog = usePlan((s) => s.closeDialog);
@@ -95,7 +99,7 @@ export function CoordinatesDialog({ onDraft }: { onDraft: (draft: PlanDraft) => 
   const parsed = React.useMemo(() => (text.trim() ? parseCoordinateText(text) : null), [text]);
   const outcome = parsed?.ok ? typedDraft(parsed.points, shape, notesAsIssues(parsed.notes)) : null;
   const error = !parsed
-    ? "Type at least one point."
+    ? t("typeOne")
     : !parsed.ok
       ? parsed.error
       : outcome && "error" in outcome
@@ -117,8 +121,11 @@ export function CoordinatesDialog({ onDraft }: { onDraft: (draft: PlanDraft) => 
 
   const preview = parsed?.ok
     ? parsed.points.length === 1
-      ? `Reads as ${formatLatLon(parsed.points[0]?.[0] ?? 0, parsed.points[0]?.[1] ?? 0)}.`
-      : `Reads as ${formatNumber(parsed.points.length)} points, the first at ${formatLatLon(parsed.points[0]?.[0] ?? 0, parsed.points[0]?.[1] ?? 0)}.`
+      ? t("readsAsPoint", { position: formatLatLon(parsed.points[0]?.[0] ?? 0, parsed.points[0]?.[1] ?? 0) })
+      : t("readsAsPoints", {
+          count: formatNumber(parsed.points.length),
+          position: formatLatLon(parsed.points[0]?.[0] ?? 0, parsed.points[0]?.[1] ?? 0),
+        })
     : null;
 
   return (
@@ -134,17 +141,14 @@ export function CoordinatesDialog({ onDraft }: { onDraft: (draft: PlanDraft) => 
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Keyboard aria-hidden className="size-4 text-accent" />
-            Type coordinates
+            {t("typeTitle")}
           </DialogTitle>
-          <DialogDescription>
-            One point per line (or separated by ;), in decimal degrees such as 13.1979, 77.7063, with hemispheres such as
-            13.1979 N 77.7063 E, or in degrees, minutes and seconds such as 13°11′52.4″N 77°42′22.7″E.
-          </DialogDescription>
+          <DialogDescription>{t("typeBody")}</DialogDescription>
         </DialogHeader>
-        <form className="space-y-3" onSubmit={submit} aria-label="Type coordinates" noValidate>
+        <form className="space-y-3" onSubmit={submit} aria-label={t("typeTitle")} noValidate>
           <div className="space-y-1.5">
             <span id={`${id}-shape`} className="text-sm font-medium">
-              Shape
+              {t("shapeLabel")}
             </span>
             <ToggleGroup
               type="single"
@@ -162,7 +166,7 @@ export function CoordinatesDialog({ onDraft }: { onDraft: (draft: PlanDraft) => 
             </ToggleGroup>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={`${id}-text`}>Coordinates</Label>
+            <Label htmlFor={`${id}-text`}>{t("coordinates")}</Label>
             <Textarea
               ref={textRef}
               id={`${id}-text`}
@@ -172,27 +176,27 @@ export function CoordinatesDialog({ onDraft }: { onDraft: (draft: PlanDraft) => 
               spellCheck={false}
               autoComplete="off"
               autoFocus
-              placeholder={"13.1979, 77.7063"}
+              placeholder={t("coordinatesPlaceholder")}
               className="font-mono text-sm"
               aria-invalid={attempted && error ? true : undefined}
               aria-describedby={`${id}-status`}
             />
             <p id={`${id}-status`} className={attempted && error ? "text-xs text-danger" : "text-xs text-fg-muted"}>
-              {attempted && error ? error : (preview ?? "Latitude first, as map apps copy it; a value beyond ±90° is read as the longitude.")}
+              {attempted && error ? error : (preview ?? t("latFirst"))}
             </p>
           </div>
-          {parsed?.ok && parsed.notes.length > 0 ? <IssueList issues={notesAsIssues(parsed.notes)} title="How it was read" /> : null}
+          {parsed?.ok && parsed.notes.length > 0 ? <IssueList issues={notesAsIssues(parsed.notes)} title={t("howRead")} /> : null}
           {parsed?.ok && parsed.notes.some((n) => n.code === "ambiguous_order") ? (
-            <Button type="button" size="sm" variant="secondary" onClick={() => setText((t) => swapCoordinateText(t))}>
+            <Button type="button" size="sm" variant="secondary" onClick={() => setText((value) => swapCoordinateText(value))}>
               <ArrowLeftRight aria-hidden />
-              Swap latitude and longitude
+              {t("swap")}
             </Button>
           ) : null}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={closeDialog}>
-              Cancel
+              {t("cancel")}
             </Button>
-            <Button type="submit">Show on the map</Button>
+            <Button type="submit">{t("show")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -212,6 +216,7 @@ function isFeatureDocument(text: string): boolean {
 }
 
 export function PasteDialog({ onDraft }: { onDraft: (draft: PlanDraft) => void }) {
+  const t = useTranslations("workspace.dialogs");
   const open = usePlan((s) => s.dialog === "paste");
   const closeDialog = usePlan((s) => s.closeDialog);
   const parse = useParseGeometry();
@@ -234,12 +239,12 @@ export function PasteDialog({ onDraft }: { onDraft: (draft: PlanDraft) => void }
     e.preventDefault();
     const bytes = new TextEncoder().encode(text).length;
     if (!text.trim()) {
-      setSizeError("Paste GeoJSON, WKT or coordinates.");
+      setSizeError(t("pasteEmpty"));
       textRef.current?.focus();
       return;
     }
     if (bytes > MAX_PASTE_BYTES) {
-      setSizeError(`The text is ${formatNumber(bytes / 1000, { maximumFractionDigits: 0 })} kB; at most 100 kB can be pasted. Upload it as a file instead.`);
+      setSizeError(t("pasteTooBig", { size: formatNumber(bytes / 1000, { maximumFractionDigits: 0 }) }));
       textRef.current?.focus();
       return;
     }
@@ -253,7 +258,7 @@ export function PasteDialog({ onDraft }: { onDraft: (draft: PlanDraft) => void }
           let draft: PlanDraft;
           if (res.geometry.type === "Point") {
             const [lon, lat] = res.geometry.coordinates as [number, number];
-            draft = { ...base, kind: "pin", vertices: [[lon, lat]], geometry: null, sourceText: null, name: "Pin" };
+            draft = { ...base, kind: "pin", vertices: [[lon, lat]], geometry: null, sourceText: null, name: t("pinName") };
           } else {
             draft = {
               ...base,
@@ -262,7 +267,7 @@ export function PasteDialog({ onDraft }: { onDraft: (draft: PlanDraft) => void }
               geometry: res.geometry,
               // Features keep their names and properties: their text is uploaded as pasted.
               sourceText: res.source === "geojson" && isFeatureDocument(text) ? text : null,
-              name: "Pasted geometry",
+              name: t("pastedName"),
             };
           }
           produced.current = true;
@@ -286,18 +291,15 @@ export function PasteDialog({ onDraft }: { onDraft: (draft: PlanDraft) => void }
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ClipboardPaste aria-hidden className="size-4 text-accent" />
-            Paste a geometry
+            {t("pasteTitle")}
           </DialogTitle>
           <DialogDescription>
-            GeoJSON (a geometry, Feature or FeatureCollection in WGS84 longitude/latitude), WKT such as POLYGON ((77.48
-            12.90, 77.50 12.90, 77.50 12.91, 77.48 12.90)), or coordinates one per line. Up to 100 kB and{" "}
-            {formatNumber(10_000)} vertices; upload larger files.
-            {DEMO_MODE ? " The static demo reads GeoJSON and coordinates only." : null}
+            {t(DEMO_MODE ? "pasteBodyDemo" : "pasteBody", { vertices: formatNumber(10_000) })}
           </DialogDescription>
         </DialogHeader>
-        <form className="space-y-3" onSubmit={submit} aria-label="Paste a geometry" noValidate>
+        <form className="space-y-3" onSubmit={submit} aria-label={t("pasteTitle")} noValidate>
           <div className="space-y-1.5">
-            <Label htmlFor={`${id}-text`}>GeoJSON, WKT or coordinates</Label>
+            <Label htmlFor={`${id}-text`}>{t("pasteLabel")}</Label>
             <Textarea
               ref={textRef}
               id={`${id}-text`}
@@ -316,16 +318,18 @@ export function PasteDialog({ onDraft }: { onDraft: (draft: PlanDraft) => void }
                 {sizeError}
               </p>
             ) : (
-              <p className="text-xs text-fg-muted">{text ? `${plural(new TextEncoder().encode(text).length, "byte")} of 100 kB` : "Nothing is saved until you choose Use this operation."}</p>
+              <p className="text-xs text-fg-muted">
+                {text ? t("pasteSize", { count: new TextEncoder().encode(text).length }) : t("nothingSaved")}
+              </p>
             )}
           </div>
-          {parse.isError ? <ErrorState compact error={parse.error} title="The geometry could not be read" /> : null}
+          {parse.isError ? <ErrorState compact error={parse.error} title={t("unreadable")} /> : null}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={closeDialog}>
-              Cancel
+              {t("cancel")}
             </Button>
             <Button type="submit" disabled={parse.isPending} aria-busy={parse.isPending || undefined}>
-              {parse.isPending ? "Reading…" : "Read geometry"}
+              {parse.isPending ? t("reading") : t("read")}
             </Button>
           </DialogFooter>
         </form>

@@ -28,7 +28,10 @@ def _fmt(value: float) -> str:
 
 
 class LocalFrame:
-    """A local east/north metre frame centred on (lon0, lat0)."""
+    """A local east/north metre frame centred on (lon0, lat0).
+
+    @relation(LLR-GEO-017, scope=class)
+    """
 
     def __init__(self, lon0: float, lat0: float) -> None:
         if not (math.isfinite(lon0) and math.isfinite(lat0)) or not -90.0 <= lat0 <= 90.0:

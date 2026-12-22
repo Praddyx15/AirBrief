@@ -8,6 +8,7 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import math
 import time
 import urllib.error
 import urllib.parse
@@ -20,7 +21,7 @@ from typing import Any
 import numpy as np
 
 from ..errors import DataPackError
-from .sources import OVERPASS_ENDPOINTS, USER_AGENT
+from .sources import LOCAL_HOSTS, USER_AGENT, overpass_endpoints, overpass_label
 
 log = logging.getLogger(__name__)
 
@@ -41,12 +42,15 @@ def _fetch_error(url: str, message: str, status: int | None = None) -> DataPackE
 
 
 def _https_request(url: str, **kwargs: Any) -> urllib.request.Request:
-    # every source is a fixed https URL; never let urllib open file: or ftp: from a typo
-    if urllib.parse.urlsplit(url).scheme != "https":
+    # every source is a fixed https URL; never let urllib open file: or ftp: from a typo. Plain
+    # http only to this machine: an Overpass instance of your own (OVERPASS_URL)
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in LOCAL_HOSTS):
         raise _fetch_error(url, "Only https:// sources are downloaded.")
     return urllib.request.Request(url, **kwargs)
 
 
+# @relation(LLR-BLD-005, scope=function)
 def download(
     url: str,
     dest: Path,
@@ -85,7 +89,7 @@ def download(
             headers["Range"] = f"bytes={offset}-"
         request = _https_request(url, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310 (https only)
+            with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310 (see _https_request)
                 status = getattr(response, "status", 200)
                 if offset and status == 200:
                     offset = 0  # server ignored Range: restart from scratch
@@ -137,6 +141,26 @@ def fetch_bytes(
     return _request(url, None, timeout, retries, user_agent, max_bytes)
 
 
+def fetch_range(
+    url: str,
+    offset: int,
+    length: int,
+    timeout: float = 60.0,
+    retries: int = 4,
+    user_agent: str = USER_AGENT,
+) -> bytes:
+    """Bytes ``offset`` to ``offset + length - 1`` of ``url`` with one HTTP ``Range`` request.
+
+    A server that ignores the range sends the whole file and fails at once (``Response larger
+    than``); a short answer raises ``DataPackError("fetch_failed")`` too.
+    """
+    headers = {"Range": f"bytes={offset}-{offset + length - 1}", "Accept-Encoding": "identity"}
+    data = _request(url, None, timeout, retries, user_agent, length, headers)
+    if len(data) != length:
+        raise _fetch_error(url, f"Expected {length} bytes at offset {offset}, received {len(data)}")
+    return data
+
+
 def post_form(
     url: str,
     data: dict[str, str],
@@ -158,8 +182,9 @@ def _request(
     retries: int,
     user_agent: str,
     max_bytes: int,
+    extra_headers: dict[str, str] | None = None,
 ) -> bytes:
-    headers = {"User-Agent": user_agent}
+    headers = {"User-Agent": user_agent, **(extra_headers or {})}
     if body is not None:
         headers["Content-Type"] = "application/x-www-form-urlencoded; charset=utf-8"
     last_error = "unknown error"
@@ -167,7 +192,7 @@ def _request(
     for attempt in range(max(1, retries)):
         request = _https_request(url, data=body, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310 (https only)
+            with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310 (see _https_request)
                 chunks: list[bytes] = []
                 size = 0
                 while True:
@@ -191,41 +216,46 @@ def _request(
     raise _fetch_error(url, f"Request failed: {last_error}", last_status)
 
 
+# @relation(LLR-BLD-003, scope=function)
 def overpass_query(
     query: str,
-    endpoints: Sequence[str] = OVERPASS_ENDPOINTS,
+    endpoints: Sequence[str] | None = None,
     timeout: float = 240.0,
     user_agent: str = USER_AGENT,
     *,
     rounds: int = 2,
 ) -> tuple[dict[str, Any], str]:
-    """Run an Overpass QL query, trying each mirror in turn. Returns the payload and the endpoint
-    that answered (recorded in the pack, so a fallback to a mirror is visible).
+    """Run an Overpass QL query, trying each mirror in turn (``OVERPASS_URL`` first when it is
+    set). Returns the payload and the endpoint that answered (recorded in the pack, so a fallback
+    to a mirror is visible).
 
     Overloaded servers answer 429/504 or return a JSON body with a ``remark`` describing a
     runtime error; both move on to the next mirror. After a full round without success the
     function waits 30 s (the policy asks for a pause after 429) and tries again.
     """
+    if endpoints is None:
+        endpoints = overpass_endpoints()
     errors: list[str] = []
     for round_index in range(max(1, rounds)):
         for endpoint in endpoints:
+            name = overpass_label(endpoint)
             try:
                 raw = post_form(endpoint, {"data": query}, timeout=timeout, retries=1, user_agent=user_agent)
             except DataPackError as exc:
-                errors.append(f"{endpoint}: {exc.message}")
-                log.warning("Overpass mirror %s failed: %s", endpoint, exc.message)
+                errors.append(f"{name}: {exc.message}")
+                log.warning("Overpass mirror %s failed: %s", name, exc.message)
                 continue
             try:
                 payload = json.loads(raw.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
-                errors.append(f"{endpoint}: response was not JSON")
+                errors.append(f"{name}: response was not JSON")
                 continue
             remark = str(payload.get("remark") or "")
             if "runtime error" in remark.lower():
-                errors.append(f"{endpoint}: {remark}")
+                errors.append(f"{name}: {remark}")
                 continue
             if not isinstance(payload.get("elements"), list):
-                errors.append(f"{endpoint}: response has no elements")
+                errors.append(f"{name}: response has no elements")
                 continue
             return payload, endpoint
         if round_index + 1 < rounds:
@@ -233,7 +263,7 @@ def overpass_query(
     raise DataPackError(
         "fetch_failed",
         "All Overpass mirrors failed",
-        details={"errors": errors[-10:], "endpoints": list(endpoints)},
+        details={"errors": errors[-10:], "endpoints": [overpass_label(e) for e in endpoints]},
     )
 
 
@@ -323,11 +353,54 @@ def read_remote_mosaic(
     return RemoteRaster(array=band, transform=transform, crs=crs, nodata=float(nodata), sources=opened, missing=missing)
 
 
+def read_remote_window(
+    url: str,
+    bounds: tuple[float, float, float, float],
+    *,
+    margin_px: int = 2,
+    user_agent: str = USER_AGENT,
+) -> RemoteRaster:
+    """The pixels of one remote raster that cover ``bounds`` (in its CRS), ``margin_px`` more on
+    every side, on the raster's own grid.
+
+    The values are copied, not resampled: :func:`read_remote_mosaic` puts the result on a grid
+    aligned with ``bounds``, which moves a coarse grid (the 2.5′ geoid) by up to half a pixel. The
+    margin keeps interpolation between nodes possible up to the edges of ``bounds``.
+    """
+    import rasterio
+    from rasterio.errors import RasterioIOError
+    from rasterio.windows import Window, from_bounds
+
+    path = f"/vsicurl/{url}" if url.startswith(("http://", "https://")) else url
+    with rasterio.Env(**_gdal_env_options(user_agent)):
+        try:
+            with rasterio.open(path) as ds:
+                area = from_bounds(*bounds, transform=ds.transform)
+                col0 = max(0, math.floor(area.col_off) - margin_px)
+                row0 = max(0, math.floor(area.row_off) - margin_px)
+                col1 = min(ds.width, math.ceil(area.col_off + area.width) + margin_px)
+                row1 = min(ds.height, math.ceil(area.row_off + area.height) + margin_px)
+                if col1 <= col0 or row1 <= row0:
+                    raise DataPackError("fetch_failed", "The raster does not cover the area", details={"url": url})
+                window = Window(col0, row0, col1 - col0, row1 - row0)
+                band = ds.read(1, window=window).astype(np.float32)
+                transform = ds.window_transform(window)
+                crs = ds.crs
+                nodata = ds.nodata
+        except RasterioIOError as exc:
+            raise _fetch_error(url, f"The raster could not be read: {exc}") from exc
+    fill = float(nodata) if nodata is not None and math.isfinite(nodata) else -32767.0
+    band = np.where(np.isfinite(band), band, np.float32(fill)).astype(np.float32)
+    return RemoteRaster(array=band, transform=transform, crs=crs, nodata=fill, sources=[url], missing=[])
+
+
 __all__ = [
     "RemoteRaster",
     "download",
     "fetch_bytes",
+    "fetch_range",
     "overpass_query",
     "post_form",
     "read_remote_mosaic",
+    "read_remote_window",
 ]

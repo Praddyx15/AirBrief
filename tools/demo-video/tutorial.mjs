@@ -11,7 +11,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { kpi, mapCanvas, modules, openWorkspace, startRun, steady } from "./scenes.mjs";
+import { ending, kpi, mapCanvas, modules, openWorkspace, startRun, steady } from "./scenes.mjs";
 
 export const FIXTURES = {};
 export const PACKS = ["bengaluru"];
@@ -162,23 +162,6 @@ export function buildScenes({ cta, dataNote }) {
         await s.spotlight(page.getByRole("button", { name: "New operation", exact: true }), "Pin, line, area, coordinates or paste");
       },
     },
-    {
-      id: "end",
-      say: "That's the basics. There are nine checks in all; try them on the samples, then on your own data.",
-      tail: 2.0,
-      prepare: async ({ s }) => {
-        await s.goto("/");
-        await s.card({});
-      },
-      run: async ({ s }) => {
-        await s.card({
-          wordmark: "AirBrief",
-          title: "That's the basics.",
-          subtitle: "Also: line of sight, environment, survey and spraying, eVTOL, drone shows and flight audits.",
-          cta,
-          footnote: `${dataNote} Results are indicative and do not replace official authorisation.`,
-        });
-      },
-    },
+    ending({ cta, dataNote }),
   ];
 }

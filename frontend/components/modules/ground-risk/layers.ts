@@ -1,9 +1,9 @@
 /**
  * Ground-risk map layers. SORA 2.5 operational-volume results are drawn as nested polygons:
  * the adjacent area as a light wash, the square density grid, the ground risk buffer hatched,
- * the contingency volume dashed and the flight geography solid, with hotspots and outdoor
- * assemblies on top. Results of the earlier footprint method keep their H3 density cells and
- * dashed footprint. Every layer has a legend entry (never colour alone).
+ * the contingency volume dashed and the flight geography solid, with hotspots, outdoor
+ * assemblies and numbered landing candidates on top. Results of the earlier footprint method keep
+ * their H3 density cells and dashed footprint. Every layer has a legend entry (never colour alone).
  */
 
 import type { Layer, PickingInfo } from "@deck.gl/core";
@@ -11,23 +11,34 @@ import { FillStyleExtension, type FillStyleExtensionProps } from "@deck.gl/exten
 import { GeoJsonLayer, type GeoJsonLayerProps } from "@deck.gl/layers";
 import { VIRIDIS_STOPS, cssVarRef, viridis, type HatchAtlas, type RGBA } from "@/lib/colors";
 import { formatLength, formatNumber } from "@/lib/format";
-import { ASSEMBLY_BAND_LABEL } from "@/lib/labels";
+import { ASSEMBLY_BAND_LABEL, LAND_COVER_LABEL } from "@/lib/labels";
+import { tr } from "@/lib/messages";
 import type { LegendSpec, ModuleLayerContext, ModuleLayerOutput } from "@/lib/modules";
-import type { AnalysisInfo, AssemblyHit, DensityCell, FeatureCollection, Geometry, GridDensityCell, GroundRiskResult } from "@/lib/types";
+import type {
+  AnalysisInfo,
+  AssemblyHit,
+  DensityCell,
+  FeatureCollection,
+  Geometry,
+  GridDensityCell,
+  GroundRiskResult,
+  LandingCandidate,
+} from "@/lib/types";
 import { derived, drawableFeatures, geoJsonLayer, h3Layer, mapPalette, pointLayer, textLabelLayer } from "@/components/map/layers/common";
 import { currentUnits, resultLayer } from "../shared";
 import { h3Collection } from "../h3-layers";
 import { gridSquares, type GridSquareProps } from "./volume";
 
 export const LAYERS = [
-  { id: "ground-risk:adjacent", label: "Adjacent area", resultLayer: "adjacent_area" },
-  { id: "ground-risk:density", label: "Population density", resultLayer: "density" },
-  { id: "ground-risk:buffer", label: "Ground risk buffer", resultLayer: "ground_risk_buffer" },
-  { id: "ground-risk:contingency", label: "Contingency volume", resultLayer: "contingency_volume" },
-  { id: "ground-risk:footprint", label: "Footprint", resultLayer: "footprint" },
-  { id: "ground-risk:input", label: "Flight geography", resultLayer: "input" },
-  { id: "ground-risk:hotspots", label: "Hotspots", resultLayer: "hotspots" },
-  { id: "ground-risk:assemblies", label: "Outdoor assemblies", resultLayer: "assemblies" },
+  { id: "ground-risk:adjacent", label: tr("groundRisk.layers.adjacent"), resultLayer: "adjacent_area" },
+  { id: "ground-risk:density", label: tr("groundRisk.layers.density"), resultLayer: "density" },
+  { id: "ground-risk:buffer", label: tr("groundRisk.layers.buffer"), resultLayer: "ground_risk_buffer" },
+  { id: "ground-risk:contingency", label: tr("groundRisk.layers.contingency"), resultLayer: "contingency_volume" },
+  { id: "ground-risk:footprint", label: tr("groundRisk.layers.footprint"), resultLayer: "footprint" },
+  { id: "ground-risk:input", label: tr("groundRisk.layers.input"), resultLayer: "input" },
+  { id: "ground-risk:hotspots", label: tr("groundRisk.layers.hotspots"), resultLayer: "hotspots" },
+  { id: "ground-risk:assemblies", label: tr("groundRisk.layers.assemblies"), resultLayer: "assemblies" },
+  { id: "ground-risk:landing", label: tr("groundRisk.layers.landing"), resultLayer: "landing_candidates" },
 ] as const;
 
 type AnyCollection = FeatureCollection<Geometry | null, Record<string, unknown>>;
@@ -258,6 +269,34 @@ function assemblyLayers(result: GroundRiskResult, ctx: ModuleLayerContext): Laye
   ];
 }
 
+function landingLayers(result: GroundRiskResult, ctx: ModuleLayerContext): Layer[] {
+  const candidates = result.landing?.candidates ?? [];
+  if (candidates.length === 0) return [];
+  const palette = mapPalette();
+  const triggers = [ctx.theme];
+  return [
+    pointLayer<LandingCandidate>({
+      id: "ground-risk:landing",
+      data: candidates,
+      getPosition: (c) => [c.lon, c.lat],
+      radius: 7,
+      fillColor: palette.ok,
+      lineColor: palette.bg,
+      lineWidth: 2,
+      updateTriggers: triggers,
+    }),
+    textLabelLayer<LandingCandidate>({
+      id: "ground-risk:landing/labels",
+      data: candidates,
+      getPosition: (c) => [c.lon, c.lat],
+      getText: (c) => String(c.rank),
+      pixelOffset: [0, -16],
+      size: 11,
+      updateTriggers: triggers,
+    }),
+  ];
+}
+
 export function buildGroundRiskLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): ModuleLayerOutput {
   const result = analysis.result as GroundRiskResult | null;
   if (!result) return { layers: [], legends: [] };
@@ -284,39 +323,43 @@ export function buildGroundRiskLayers(analysis: AnalysisInfo, ctx: ModuleLayerCo
       updateTriggers: [ctx.theme],
     }),
     ...assemblyLayers(result, ctx),
+    ...landingLayers(result, ctx),
   ];
 
   const legends: LegendSpec[] = [
     {
       id: "ground-risk:density",
-      title: "Population density",
+      title: tr("groundRisk.map.densityTitle"),
       kind: "ramp",
       stops: VIRIDIS_STOPS,
       breaks: logBreaks(result.max_density_per_km2),
-      unit: "people/km²",
+      unit: tr("groundRisk.peoplePerKm2"),
       layerId: "ground-risk:density",
       note: result.volume
-        ? `Log scale. Squares of ${formatLength(result.volume.grid_m, ctx.units)} averaged over the footprint.`
-        : "Log scale. Dashed outline: footprint including the ground-risk buffer.",
+        ? tr("groundRisk.map.densityNoteVolume", { size: formatLength(result.volume.grid_m, ctx.units) })
+        : tr("groundRisk.map.densityNoteFootprint"),
     },
   ];
   if (result.volume) {
     legends.push({
       id: "ground-risk:volume",
-      title: "Operational volume (SORA 2.5)",
+      title: tr("groundRisk.map.volumeTitle"),
       kind: "categorical",
       items: [
-        { label: "Flight geography", color: cssVarRef("accent"), shape: "fill" },
-        { label: "Contingency volume", color: cssVarRef("accent-text"), shape: "dashed-line" },
-        { label: "Ground risk buffer", color: cssVarRef("warn"), shape: "hatch" },
-        { label: "iGRC footprint edge (FG + CV + GRB)", color: cssVarRef("text"), shape: "line" },
-        { label: "Adjacent area", color: "rgb(var(--text-muted-rgb) / 0.45)", shape: "fill" },
-        { label: "Density hotspot", color: cssVarRef("warn"), shape: "point" },
+        { label: tr("groundRisk.map.flightGeography"), color: cssVarRef("accent"), shape: "fill" },
+        { label: tr("groundRisk.map.contingencyVolume"), color: cssVarRef("accent-text"), shape: "dashed-line" },
+        { label: tr("groundRisk.map.groundRiskBuffer"), color: cssVarRef("warn"), shape: "hatch" },
+        { label: tr("groundRisk.map.footprintEdge"), color: cssVarRef("text"), shape: "line" },
+        { label: tr("groundRisk.map.adjacentArea"), color: "rgb(var(--text-muted-rgb) / 0.45)", shape: "fill" },
+        { label: tr("groundRisk.map.hotspot"), color: cssVarRef("warn"), shape: "point" },
         ...((result.assemblies ?? []).length > 0
-          ? [{ label: "Outdoor assembly (within 1 km)", color: cssVarRef("danger"), shape: "point" as const }]
+          ? [{ label: tr("groundRisk.map.assembly"), color: cssVarRef("danger"), shape: "point" as const }]
+          : []),
+        ...((result.landing?.candidates ?? []).length > 0
+          ? [{ label: tr("groundRisk.map.landingCandidate"), color: cssVarRef("ok"), shape: "point" as const }]
           : []),
       ],
-      note: "SORA Step 2 / Step 8 evidence — not a GRC, ARC or SAIL.",
+      note: tr("groundRisk.map.volumeNote"),
     });
   }
   return { layers, legends };
@@ -328,25 +371,48 @@ export function describeGroundRiskPick(info: PickingInfo): string | null {
   if (!object) return null;
   if (id.startsWith("ground-risk:assemblies")) {
     const a = object as unknown as AssemblyHit;
-    const where = a.distance_m > 0 ? `${formatLength(a.distance_m, currentUnits())} from the volume` : "inside the volume";
+    const where =
+      a.distance_m > 0
+        ? tr("groundRisk.map.fromVolume", { distance: formatLength(a.distance_m, currentUnits()) })
+        : tr("groundRisk.map.insideVolume");
     return `${a.name} · ${ASSEMBLY_BAND_LABEL[a.band] ?? a.band_label} · ${where}`;
+  }
+  if (id.startsWith("ground-risk:landing")) {
+    const c = object as unknown as LandingCandidate;
+    const cover =
+      c.land_cover === null
+        ? tr("groundRisk.map.landCoverUnknown")
+        : c.land_cover_tag
+          ? LAND_COVER_LABEL[c.land_cover]
+          : tr("groundRisk.map.landCoverNotMapped");
+    const slope =
+      c.slope_deg === null
+        ? tr("groundRisk.map.slopeUnknown")
+        : tr("groundRisk.map.slope", { slope: formatNumber(c.slope_deg, { maximumFractionDigits: 1 }) });
+    return tr("groundRisk.map.landingPick", { rank: c.rank, score: formatNumber(c.score, { maximumFractionDigits: 1 }), cover, slope });
   }
   if (id.startsWith("ground-risk:hotspots")) {
     const c = object as unknown as DensityRow;
-    return `${formatNumber(c.density_per_km2, { maximumFractionDigits: 0 })} people/km² · ${c.band}`;
+    return tr("groundRisk.map.densityPick", { density: formatNumber(c.density_per_km2, { maximumFractionDigits: 0 }), band: c.band });
   }
   const props = (object.properties ?? object) as Record<string, unknown>;
   if (id.startsWith("ground-risk:density")) {
     const d = Number(props.density_per_km2);
-    return Number.isFinite(d) ? `${formatNumber(d, { maximumFractionDigits: 0 })} people/km² · ${String(props.band ?? "")}` : null;
+    return Number.isFinite(d)
+      ? tr("groundRisk.map.densityPick", { density: formatNumber(d, { maximumFractionDigits: 0 }), band: String(props.band ?? "") })
+      : null;
   }
   if (id.startsWith("ground-risk:buffer")) {
     const m = Number(props.grb_m);
-    return Number.isFinite(m) ? `Ground risk buffer · ${formatLength(m, currentUnits())} wide` : "Ground risk buffer";
+    return Number.isFinite(m)
+      ? tr("groundRisk.map.bufferPick", { width: formatLength(m, currentUnits()) })
+      : tr("groundRisk.map.groundRiskBuffer");
   }
   if (id.startsWith("ground-risk:adjacent")) {
     const d = Number(props.mean_density_per_km2);
-    return `Adjacent area${Number.isFinite(d) && props.mean_density_per_km2 !== null ? ` · average ${formatNumber(d, { maximumFractionDigits: 0 })} people/km²` : ""}`;
+    return Number.isFinite(d) && props.mean_density_per_km2 !== null
+      ? tr("groundRisk.map.adjacentPick", { density: formatNumber(d, { maximumFractionDigits: 0 }) })
+      : tr("groundRisk.map.adjacentArea");
   }
   return null;
 }

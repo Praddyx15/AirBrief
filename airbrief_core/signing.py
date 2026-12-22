@@ -5,6 +5,8 @@ One key per instance. The bundle's ``signature.json`` holds a signature of the e
 public key the operator publishes (``GET /api/meta/`` → ``signing``) with
 ``python -m airbrief_core.verify``. The key id is the first 16 hex characters of the SHA-256 of
 the raw 32-byte public key.
+
+@relation(LLR-BRF-018, scope=file)
 """
 
 from __future__ import annotations

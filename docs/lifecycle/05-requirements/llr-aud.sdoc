@@ -1,0 +1,371 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: flight audit and track input
+UID: AB-LLR-AUD
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/analyses/flight_audit.py`, `airbrief_core/integrations/flightmd.py`, `airbrief_core/integrations/position_track.py` and `airbrief_core/io/tracks.py` (the CSV track and point reader), written from the code as read on 2026-11-22 (RS-13). Design: `docs/lifecycle/06-design/lld-aud.md`.
+
+The zone classification the audit calls (`classify_points`, `zone_hits_by_activity`, `band_evidence`) is specified in `llr-zon.sdoc`; the track model validator (`AuditTrackInput`) in `llr-mod.sdoc`.
+<<<
+
+[REQUIREMENT]
+UID: LLR-AUD-001
+STATUS: Active
+TITLE: FlightMD report input shapes
+STATEMENT: >>>
+`parse_flightmd_report(obj)` accepts a mapping, JSON text (`str`, or `bytes` decoded as UTF-8 with an optional BOM), or an object with `model_dump` (called with `mode="json"`) or `dict`; a report nested under `"report"` is un-nested up to 3 levels until a level has `gps_path` or a `metadata` object. `None`, bytes that are not UTF-8, text that is not JSON, a value that is not an object, and a `"report"` value that is not an object each raise `AnalysisError("report_invalid")`. The given `flightmd_url` is kept on `info.flightmd_url`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flightmd.py, tests/core/test_flight_audit.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+
+[REQUIREMENT]
+UID: LLR-AUD-002
+STATUS: Active
+TITLE: FlightMD GPS path to positions
+STATEMENT: >>>
+The GPS path is `metadata.gps_path`, else a top-level `gps_path`; when absent, or not a list, the report is refused with `report_invalid`. Each entry is `[lat, lon, alt]` (at least 3 items) or an object with `lat`/`latitude`, `lon`/`lng`/`longitude` and `alt`/`altitude`/`alt_m`, and becomes `[lon, lat, alt]` in path order. An entry with a boolean, missing, non-numeric or non-finite value, a latitude outside [-90, 90] or a longitude outside [-180, 180] raises `report_invalid` naming the point index and never the value. Entries at exactly (0, 0) are dropped with the note "N GPS point(s) at 0°, 0° (no fix) were ignored."; fewer than 2 points left raises `report_invalid`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flightmd.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+- TYPE: Parent
+  VALUE: REQ-ING-004
+
+[REQUIREMENT]
+UID: LLR-AUD-003
+STATUS: Active
+TITLE: FlightMD schema detection
+STATEMENT: >>>
+`detect_schema_version(report)` returns `(version, note)`. A marked version is 1.7 when the metadata has `planning_brief_sha256`, `log_sha256`, `source_format` or `gps_path_t_s`, or a finding has `params`; else 1.6 when the metadata has `armed_windows` or `parse_warnings`, or a finding has `t_start_s` or `kind`; else 1.5 when `letter_grade` or `metadata.gps_path_hdop` is not null. A marked version higher than the declared one (or with none declared) wins, with a note naming both. Otherwise: no declared version gives 1.0 when `gps_path` is top-level and there is no metadata, else None; a declared version is kept, with a note for 1.0, 1.1 and 1.2 and for a major version above 1 ("fields it added are not read").
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flightmd.py, tests/core/test_flightmd_schema17.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+
+[REQUIREMENT]
+UID: LLR-AUD-004
+STATUS: Active
+TITLE: FlightMD optional fields never fail a report
+STATEMENT: >>>
+`metadata.gps_path_t_s` becomes the track's times only when it is a list of the same length as `gps_path` whose kept points' values are finite and never decreasing; otherwise times are None with a note. `armed_windows` keeps at most the first 1,000 entries and drops any that is not a pair of finite numbers with end ≥ start, with a note giving the count. At most 50 parse warnings are kept, each cut to 500 characters. `planning_brief_sha256` and `log_sha256` are kept lower-cased only when they are 64 hex digits, else dropped with a note. At most 200 findings are kept (with a note when more); a finding's start and end are `t_*_s`, else `timestamp_*_ms` / 1000; an end before the start is dropped; an unknown severity becomes `info`; parameter names are cut to 64 characters and 32 names.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flightmd_schema17.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Derived: the HLR asks for positions only; these bounds keep a malformed or oversized FlightMD report from failing or swelling the audit.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+
+[REQUIREMENT]
+UID: LLR-AUD-005
+STATUS: Active
+TITLE: Position track input
+STATEMENT: >>>
+`parse_position_track(track)` returns `[lon, lat, alt]` per fix in the given order, with `alt = 0` and `has_heights = False` when no coordinate has a third value; `times` are the given times, `duration_s` is last minus first rounded to 3 decimals, and `info.source = "track"`. Fewer than 2 coordinates raises `AnalysisError("track_invalid")`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+
+[REQUIREMENT]
+UID: LLR-AUD-006
+STATUS: Active
+TITLE: How track heights are read
+STATEMENT: >>>
+The heights mode is `amsl` for a FlightMD report; for a track without heights it is `above_takeoff`; for a track with `track_heights` other than `auto` it is that value; with `auto` it is `amsl` for altitude mode `absolute`, `above_ground` for `relativeToGround` or `relativeToSeaFloor`, and otherwise `above_takeoff` with the warning `track_heights_assumed`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+- TYPE: Parent
+  VALUE: REQ-HGT-001
+
+[REQUIREMENT]
+UID: LLR-AUD-007
+STATUS: Active
+TITLE: Heights above the ellipsoid
+STATEMENT: >>>
+In `ellipsoid` mode each altitude becomes `h - N` with N sampled from the pack's geoid grid at the fix (fixes without a value take N interpolated along the track) and the info issue `geoid_applied` gives the range of N; the heights are then read as `amsl`. Without a grid value at any fix the altitudes are used unchanged with the warning `vertical_reference_approximated`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geoid.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-001
+
+[REQUIREMENT]
+UID: LLR-AUD-008
+STATUS: Active
+TITLE: Altitude reference and height above ground
+STATEMENT: >>>
+The terrain is sampled only when `use_terrain` is set and the pack has a `dem` layer; terrain gaps are filled by linear interpolation along the track (warning `terrain_gaps` with the count), and no terrain value at any fix gives the warning `out_of_coverage` and no terrain. Then: a track without heights gives AGL 0 m at every fix and the warning `heights_not_assessed`; `above_ground` gives AGL = recorded value (`recorded_agl`); with terrain and calibration `takeoff` (always for `above_takeoff`) offset = terrain(home) - alt(home) and AGL = alt + offset - terrain (`terrain_calibrated`); with terrain and calibration `none` AGL = alt - terrain (`terrain_raw`); without terrain AGL = alt - alt(home) (`takeoff_relative`, info `no_dem` when terrain was asked for). The home point is the first fix.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+- TYPE: Parent
+  VALUE: REQ-HGT-004
+
+[REQUIREMENT]
+UID: LLR-AUD-009
+STATUS: Active
+TITLE: Height limit per fix
+STATEMENT: >>>
+The limit at each fix is min(`ceiling_agl_m`, the zone ceiling of `classify_points` at that fix, +infinity when the zone has none), with each fix's reach the highest of its own and its neighbours' heights (NaN kept where its own height is NaN; no reach for a track without heights). Where a default-zone ceiling is below the requested ceiling the info `limit_capped_default` names the lowest such value ("along the whole flight" when every fix is capped, else "outside mapped zones"); where other zone ceilings are below it, the info `limit_capped_zone` names each zone with its lowest ceiling.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py, tests/core/test_zones_followups.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-002
+
+[REQUIREMENT]
+UID: LLR-AUD-010
+STATUS: Active
+TITLE: Runs beyond a limit
+STATEMENT: >>>
+A run is a maximal sequence of fixes with excess > 0. It starts at fraction f = -e0 / (e1 - e0) (held to [0, 1]; 1 when e1 = e0) between the fix before and its first fix, and ends likewise after its last fix; a run touching the first or last fix starts or ends there. Distance, time and position at the ends are interpolated linearly with f; `duration_s` = end time - start time when the track has times. For heights, excess = AGL - limit; each exceedance gives start and end indices and distances, length, `max_agl_m`, the run's lowest limit and a reason naming the zone or default ceiling that set the limit at the peak, else "Above the X m height limit". `time_above_limit_s` is the sum of the durations, None without times.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-002
+
+[REQUIREMENT]
+UID: LLR-AUD-011
+STATUS: Active
+TITLE: Band ceiling counted as permission
+STATEMENT: >>>
+With `band_ceiling = "permission"` the limits come from a second classification under the rules with every ring whose exceeded zone is yellow raised to at least the flight ceiling, and the ceiling of every resulting state whose exceeded zone is yellow is removed; runs above the yellow-above ceilings of the first classification are listed in `above_band_ceiling` (limit = lowest such ceiling in the run, reason "Flown in yellow airspace above ... permission required") with the warning `above_band_ceiling`, and are not exceedances. A red zone above a ceiling stays a limit. Otherwise `above_band_ceiling` is None.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_choices.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Derived: a user choice the HLR does not name; it changes how a band ceiling is reported, never removes a red zone. The brief states it (REQ-BRF-004).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-002
+
+[REQUIREMENT]
+UID: LLR-AUD-012
+STATUS: Active
+TITLE: Training area and distance from take-off
+STATEMENT: >>>
+With `training_box` the area is read as a 2D polygon (a closed line of at least 4 positions becomes its outline); an empty geometry raises `AnalysisError("invalid_geometry")` and one without a polygonal part `geometry_type_not_supported`. The excess per fix is the signed distance to the area in a local azimuthal-equidistant frame (positive outside, minus the distance to the boundary inside); each run is an `area_exit` with `peak_m` the farthest outside and `limit_m` 0; the name defaults to "Training box". With `max_distance_from_home_m` the excess is the geodesic distance from home minus the limit and each run is a `distance` segment with `peak_m` the farthest distance. `max_home_distance_m` is always reported; a check not asked for leaves its list, time and layers out (None).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-002
+
+[REQUIREMENT]
+UID: LLR-AUD-013
+STATUS: Active
+TITLE: Aerodrome coverage along the flight
+STATEMENT: >>>
+When there is no pack, the pack has no `aerodromes` layer, no fix lies in the pack's bounding box, or only some do, the warning `not_assessed` says so ("not assessed" with the reason, or "only partly assessed: K of N track points lie outside"), names the official map of the rules' jurisdiction, and `assessment_complete` is false; otherwise it is true. Zones whose vertical limits the flight never reached are left out of `zones` and named in the info `zones_inactive`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py, tests/core/test_zones_followups.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-009
+
+[REQUIREMENT]
+UID: LLR-AUD-014
+STATUS: Active
+TITLE: Flight audit verdict
+STATEMENT: >>>
+The verdict is `fail` when there is a height exceedance, a red zone among `zones`, an area exit or a distance exceedance; else `caution` when a yellow zone requires permission, there is an `above_band_ceiling` run, aerodrome coverage is not complete, or heights were not assessed; else `pass`. Every result carries the airspace disclaimer of the rules' jurisdiction.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py, tests/core/test_choices.py, tests/core/test_zones_followups.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-002
+- TYPE: Parent
+  VALUE: REQ-ZON-011
+
+[REQUIREMENT]
+UID: LLR-AUD-015
+STATUS: Active
+TITLE: FlightMD findings on the track
+STATEMENT: >>>
+Each finding's `armed` is None without armed windows or a start time, else whether [start, end or start] overlaps an armed window. Its `placement` is `no_time` without a start, `no_track_times` when the track has no times, `outside_track` when the start is before the first or after the last time, else `placed`: position, distance and AGL are interpolated between the fixes either side of the start (f = 0 for equal times) and the limit and zone are those of the nearer fix (the later one when f > 0.5). Placed findings form the `findings` layer; any `no_track_times` finding adds the info `findings_not_placed`. FlightMD parse warnings become `flightmd_parse_warning` warnings.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flightmd_schema17.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Derived: the HLRs do not ask for FlightMD findings; they are placed as evidence only. Parent REQ-AUD-001 is the nearest fit (gap: no HLR for FlightMD findings).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+
+[REQUIREMENT]
+UID: LLR-AUD-016
+STATUS: Active
+TITLE: Population overflown
+STATEMENT: >>>
+With a population layer the path is buffered by max(`footprint_buffer_m`, 1) m in a local frame; `footprint_area_km2` is its geodesic area, `overflown_population` the density integrated over it at a 50 m step (at most 200,000 points), and `max_density_per_km2` the highest finite density on that grid and at the fixes. Without the layer the three are None and the info `no_population` is added.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Derived: population overflown is evidence the audit HLRs do not name. Parent REQ-AUD-001 is the nearest fit (gap: no HLR for the audit's population figure).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+
+[REQUIREMENT]
+UID: LLR-AUD-017
+STATUS: Active
+TITLE: Profile and path layer
+STATEMENT: >>>
+The profile holds every fix when there are at most 2,000; beyond that it holds the first and last fix and, for each of 1,000 equal index buckets, the bucket's first fix and its highest-AGL fix (so at most 2,001 points, every bucket maximum kept). The `path` layer splits the track into LineStrings where the band of a segment changes: `over` when the segment's highest AGL is above its lower end limit, `near` when within 10 m below it, else `ok`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Derived: the profile size bound and the near margin are presentation choices. As built the bound can exceed `PROFILE_MAX_POINTS` (2,000) by one.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUD-002
+
+[REQUIREMENT]
+UID: LLR-AUD-018
+STATUS: Active
+TITLE: CSV track columns
+STATEMENT: >>>
+`read_track_csv(data, layer_name, origin)` decodes UTF-8 (with BOM) else Latin-1, ignores blank lines and `#` lines (reading `# key=value` or `# key: value` directives), sniffs `,`, `;` or tab, and matches header names case-insensitively with a bracketed unit dropped and spaces turned to `_`. Positions are `lon`/`lng`/`long`/`longitude` with `lat`/`latitude` (height `alt`, `altitude`, `alt_m`, `altitude_m`, `height`, `height_m`, `elevation`, `ele`), else `x`/`x_m`/`east` with `y`/`y_m`/`north` (height `z`/`z_m`/`up`). Times are `t`, `time`, `time_s`, `seconds`, `timestamp`, `t_s` (seconds, or milliseconds with a unit `ms`/`msec`/`millisecond(s)`), else `time_msec`, `time_ms`, `t_ms`, `timestamp_ms`, `t_msec` (milliseconds). No rows raises `IngestError("no_supported_content")`; no position columns, or a row the csv module cannot read, raises `corrupt_file`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_tracks.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-AUD-019
+STATUS: Active
+TITLE: CSV local positions and origin
+STATEMENT: >>>
+Local x/y positions need an origin: the `origin` argument, else the `# origin=lon,lat[,alt]` comment; none raises `IngestError("invalid_crs")`. A comment that does not parse (fewer than 2 numbers, non-finite, or outside the WGS84 range) adds the warning `invalid_origin`; an argument that differs from the comment adds the info `origin_override`. Positions are converted with an azimuthal-equidistant frame at the origin, and the height becomes origin altitude + z.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_tracks.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-003
+
+[REQUIREMENT]
+UID: LLR-AUD-020
+STATUS: Active
+TITLE: CSV altitude mode
+STATEMENT: >>>
+A `# altitude_mode=` (or `altitudemode`) directive naming a KML mode sets the altitude mode; otherwise it is `clampToGround` without a height column, `absolute` for a geographic `elevation` or `ele` column, `absolute` for local positions with a non-zero origin altitude, and `relativeToGround` otherwise. A track with no height on any row is 2D; blank heights inside a track are interpolated from the track's other rows with the info `heights_interpolated` giving the count.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_tracks.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-HGT-001
+
+[REQUIREMENT]
+UID: LLR-AUD-021
+STATUS: Active
+TITLE: CSV row validity
+STATEMENT: >>>
+A row is skipped when it is too short for the position columns, a position or height does not parse as a number or is not finite, a geographic position is outside lon [-180, 180] or lat [-90, 90], or (for tracks with a time column) its time does not parse; skipped rows add the warning `rows_skipped` with the count. No feature left raises `IngestError("no_supported_content")`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_tracks.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-004
+
+[REQUIREMENT]
+UID: LLR-AUD-022
+STATUS: Active
+TITLE: CSV tracks or points
+STATEMENT: >>>
+Rows become one Point per row when a `# geometry=` or `# geometry_hint=` directive says `points`/`point`, or, without a directive, when there is no time column and an id column whose values are all present and different; a directive `tracks`, `track`, `lines`, `line` or `linestring` forces tracks. Tracks are one feature per id (the layer name without an id), sorted by time then row, a LineString (a Point for one sample). Numeric times are kept; ISO 8601 times (UTC when no zone) become seconds from the earliest one, given as `time_origin_utc`; a time column mixing both raises `IngestError("corrupt_file")`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_tracks.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-AUD-023
+STATUS: Active
+TITLE: CSV attributes
+STATEMENT: >>>
+`parse_cell_value(text)` returns None for a blank cell, an int for a clean integer of at most 15 digits, a float for a clean finite decimal (`[+-]`, no leading zero, optional fraction and exponent), and the stripped text otherwise. A point keeps every non-position column; a track keeps a column only when its value is the same on every row of the track and names the others in one info `csv_columns_not_kept` (10 names, then "and N more"). A column named `track_id`, `samples` or `source_format` is kept as `csv_<name>`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_tracks.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+Derived: attribute handling is not named by the HLR; the 15-digit rule keeps identifiers exact in the web client.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001

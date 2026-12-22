@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { Home, Settings } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { MODULE_LIST, type ModuleId } from "@/lib/modules";
 import { cn } from "@/lib/utils";
 import { SimpleTooltip } from "@/components/ui/tooltip";
@@ -25,18 +26,19 @@ const itemClass =
  * it scrolls by itself, so every item stays reachable and focusing one never scrolls the page.
  */
 export function ModuleRail({ active, hrefFor, onNavigate, className }: ModuleRailProps) {
+  const t = useTranslations("workspace.rail");
   return (
     <nav
-      aria-label="Workspace modules"
+      aria-label={t("label")}
       className={cn(
         "flex min-h-0 w-rail shrink-0 flex-col items-stretch gap-1 overflow-y-auto border-r border-border bg-surface px-1 py-2 scrollbar-thin",
         className,
       )}
     >
-      <SimpleTooltip content="All datasets" side="right">
+      <SimpleTooltip content={t("homeTip")} side="right">
         <Link href="/w" className={cn(itemClass, "text-fg-muted hover:bg-elevated hover:text-fg")}>
           <Home aria-hidden className="size-5" />
-          Home
+          {t("home")}
         </Link>
       </SimpleTooltip>
       <span aria-hidden className="mx-2 my-1 h-px bg-border" />
@@ -69,10 +71,10 @@ export function ModuleRail({ active, hrefFor, onNavigate, className }: ModuleRai
         })}
       </ul>
       <div className="mt-auto">
-        <SimpleTooltip content="Units, theme, basemap and FlightMD" side="right">
+        <SimpleTooltip content={t("settingsTip")} side="right">
           <Link href="/settings" className={cn(itemClass, "text-fg-muted hover:bg-elevated hover:text-fg")}>
             <Settings aria-hidden className="size-5" />
-            Settings
+            {t("settings")}
           </Link>
         </SimpleTooltip>
       </div>

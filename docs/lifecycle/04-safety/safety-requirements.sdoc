@@ -1,0 +1,144 @@
+[DOCUMENT]
+TITLE: AirBrief safety requirements
+UID: AB-SAF
+VERSION: Issue 1
+DATE: 2026-11-21
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+What must hold to keep each failure condition of the hazard assessment (`docs/lifecycle/04-safety/hazard-assessment.md`, FC-nn) at its proposed class, and what the data-pipeline FMEA (`fmea.md`, FM-nn) asks for. System requirements (`docs/lifecycle/03-system/system-requirements.sdoc`) trace up to these. Nothing here is agreed with an authority. STATUS is Active where the behaviour is described in `docs/SPEC.md` or was read in the code, Proposed where it is not built.
+<<<
+
+[REQUIREMENT]
+UID: SAF-001
+STATUS: Active
+TITLE: The most restrictive zone wins
+STATEMENT: >>>
+Where zones overlap, the system shall report the most restrictive one at every point: prohibited before permission-required, permission-required before a ceiling, a lower ceiling before a higher one.
+<<<
+SOURCE: FC-01
+
+[REQUIREMENT]
+UID: SAF-002
+STATUS: Active
+TITLE: Unknown means restricted
+STATEMENT: >>>
+When the system cannot tell whether a zone applies (no planned time window, an unknown ground elevation under a zone with sea-level limits, an unknown planned height), it shall treat the zone as applying.
+<<<
+SOURCE: FC-01, FC-02
+
+[REQUIREMENT]
+UID: SAF-003
+STATUS: Active
+TITLE: A data gap is never reported as free
+STATEMENT: >>>
+When the aerodrome or zone data needed for an airspace check is absent or does not cover the geometry, the system shall mark the assessment incomplete and shall not report a passing verdict.
+<<<
+SOURCE: FC-03
+
+[REQUIREMENT]
+UID: SAF-004
+STATUS: Active
+TITLE: Zones that must be checked officially never pass
+STATEMENT: >>>
+Where a rule profile marks a band as one to be verified on the official map, the system shall report it as permission-required with that basis, whatever the planned height.
+<<<
+SOURCE: FC-01, FC-14
+
+[REQUIREMENT]
+UID: SAF-005
+STATUS: Active
+TITLE: Missing terrain is reported, not assumed
+STATEMENT: >>>
+When terrain or the take-off elevation needed to convert a planned height is missing, the system shall say which heights were not assessed and which reference was approximated, in the result and on the brief.
+<<<
+SOURCE: FC-05
+
+[REQUIREMENT]
+UID: SAF-006
+STATUS: Active
+TITLE: Ground-risk gaps and out-of-table cases are reported
+STATEMENT: >>>
+The system shall report when the population data covers only part of the footprint or adjacent area, and shall report an aircraft outside the SORA table as outside it instead of giving a class.
+<<<
+SOURCE: FC-06
+
+[REQUIREMENT]
+UID: SAF-007
+STATUS: Active
+TITLE: No decision is output
+STATEMENT: >>>
+No result, export or brief shall state a go or no-go, a permission, or a final GRC, ARC or SAIL; every airspace and ground-risk result shall carry the evidence notice.
+<<<
+SOURCE: FC-14; ADR-0005, ADR-0010
+
+[REQUIREMENT]
+UID: SAF-008
+STATUS: Active
+TITLE: Invented data is marked
+STATEMENT: >>>
+Every result, export and brief computed from a synthetic data pack shall carry a watermark saying it is not evidence.
+<<<
+SOURCE: FC-12
+
+[REQUIREMENT]
+UID: SAF-009
+STATUS: Active
+TITLE: Malformed positions are refused
+STATEMENT: >>>
+The system shall refuse non-finite coordinates and malformed geometries and zone files at its boundaries with a coded error, and shall not compute a result from them.
+<<<
+SOURCE: FC-01, FC-05; FM-06, FM-07
+
+[REQUIREMENT]
+UID: SAF-010
+STATUS: Active
+TITLE: An altered data pack is refused
+STATEMENT: >>>
+The system shall refuse to compute from a data pack whose files do not match the hashes in its manifest, and shall warn when a pack has no hashes.
+<<<
+SOURCE: FC-01, FC-06; FM-09, FM-10
+
+[REQUIREMENT]
+UID: SAF-011
+STATUS: Active
+TITLE: Out-of-date data is warned about
+STATEMENT: >>>
+The system shall record the issue or effective date of every data layer and shall warn, in the result and on the brief, when a layer is older than the currency period set for it or past its stated end of validity.
+<<<
+RATIONALE: >>>
+Stale zone data presented as current is failure condition FC-02. Logged as PR-001 and built on 2026-11-22 (SYS-021, REQ-DPK-006): layers without an issue date of their own are dated by the pack's build date, and the currency periods are still proposals.
+<<<
+SOURCE: FC-02; FM-11
+
+[REQUIREMENT]
+UID: SAF-012
+STATUS: Active
+TITLE: Results trace to their data and inputs
+STATEMENT: >>>
+Every brief shall name, per analysis, the data pack and its content hash, the hash of the parameters, result and input file, and per layer its source, licence and file hash, and shall warn when the installed pack no longer matches the one an analysis used.
+<<<
+SOURCE: FC-11; FM-12
+
+[REQUIREMENT]
+UID: SAF-013
+STATUS: Active
+TITLE: Changed safety settings are visible
+STATEMENT: >>>
+When an analysis was run with pack zones switched off, with custom zone rules or with another non-default safety parameter, the brief shall say so.
+<<<
+SOURCE: FC-01, FC-11
+
+[REQUIREMENT]
+UID: SAF-014
+STATUS: Active
+TITLE: The fast kernel does not change results
+STATEMENT: >>>
+The optional native kernel shall give the same results as the Python implementation within a stated tolerance, and the system shall fall back to Python when the kernel is absent.
+<<<
+SOURCE: FC-01, FC-13; ADR-0007

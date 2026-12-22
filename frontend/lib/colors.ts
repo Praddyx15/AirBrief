@@ -9,6 +9,7 @@
  * deck.gl wants `[r, g, b, a]` arrays with 0–255 channels: everything here can return that.
  */
 
+import app from "@/messages/en/app.json";
 import type { AglBand, AnalysisStatus, FileStatus, FlyabilityStatus, MeasurementStatus, Severity, Verdict, ZoneKind } from "./types";
 
 export type RGB = [number, number, number];
@@ -138,11 +139,7 @@ export const ZONE_RGB: Readonly<Record<ZoneKind, RGB>> = {
   red: [239, 68, 68],
 };
 
-export const ZONE_LABEL: Readonly<Record<ZoneKind, string>> = {
-  green: "Green zone",
-  yellow: "Yellow zone",
-  red: "Red zone",
-};
+export const ZONE_LABEL: Readonly<Record<ZoneKind, string>> = app.zone;
 
 /** Hatch pattern ids in the atlas created by `createHatchAtlas()`. */
 export type HatchPatternId = "solid" | "dots" | "diagonal" | "cross";
@@ -385,11 +382,7 @@ export function toneForVerdict(verdict: Verdict): Tone {
   return verdict === "pass" ? "ok" : verdict === "caution" ? "warn" : "danger";
 }
 
-export const VERDICT_LABEL: Readonly<Record<Verdict, string>> = {
-  pass: "Pass",
-  caution: "Caution",
-  fail: "Fail",
-};
+export const VERDICT_LABEL: Readonly<Record<Verdict, string>> = app.verdict;
 
 export function toneForZone(zone: ZoneKind): Tone {
   return zone === "green" ? "ok" : zone === "yellow" ? "warn" : "danger";
@@ -430,13 +423,7 @@ export function toneForMeasurementStatus(status: MeasurementStatus): Tone {
   }
 }
 
-export const MEASUREMENT_STATUS_LABEL: Readonly<Record<MeasurementStatus, string>> = {
-  measured: "Measured",
-  not_applicable: "Not applicable",
-  unsupported: "Unsupported",
-  skipped: "Skipped",
-  error: "Error",
-};
+export const MEASUREMENT_STATUS_LABEL: Readonly<Record<MeasurementStatus, string>> = app.measurementStatus;
 
 export function toneForFlyability(status: FlyabilityStatus): Tone {
   switch (status) {

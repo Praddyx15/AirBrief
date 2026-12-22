@@ -33,6 +33,7 @@ from .ground_risk_volume import (
     AssemblyInput,
     DensityGrid,
     IgrcTable,
+    LandingSearch,
     OperationalVolumeParams,
     OperationalVolumeResult,
 )
@@ -51,6 +52,7 @@ from .zones import (
     BandEvidence,
     UnverifiedBand,
     ZoneLayerMapping,
+    check_zone_datasets,
     check_zone_inputs,
     check_zone_profile,
 )
@@ -89,6 +91,7 @@ MAX_HEIGHT_ABOVE_GROUND_M = 1500.0
 """Largest planned height above ground or above take-off; AMSL levels may go higher (hills)."""
 
 
+# @relation(LLR-MOD-003, scope=function)
 def _lonlat_or_none(value: tuple[float, float] | None) -> tuple[float, float] | None:
     """A ``[lon, lat]`` take-off point in WGS84 degrees (or None)."""
     if value is None:
@@ -99,12 +102,14 @@ def _lonlat_or_none(value: tuple[float, float] | None) -> tuple[float, float] | 
     return value
 
 
+# @relation(LLR-MOD-003, scope=function)
 def _check_height_for_reference(value: float | None, reference: str, field: str) -> None:
-    """Heights above ground or take-off stay within MAX_HEIGHT_ABOVE_GROUND_M (AMSL may not)."""
-    if value is not None and reference != "amsl" and value > MAX_HEIGHT_ABOVE_GROUND_M:
+    """Heights above ground or take-off stay within MAX_HEIGHT_ABOVE_GROUND_M (AMSL and ellipsoidal
+    heights may not)."""
+    if value is not None and reference not in ("amsl", "ellipsoid") and value > MAX_HEIGHT_ABOVE_GROUND_M:
         raise ValueError(
             f"{field} is a height {'above take-off' if reference == 'takeoff' else 'above ground'} "
-            f"here and must be at most {MAX_HEIGHT_ABOVE_GROUND_M:g} m (an AMSL level may be higher)"
+            f"here and must be at most {MAX_HEIGHT_ABOVE_GROUND_M:g} m (an AMSL or ellipsoidal level may be higher)"
         )
 
 
@@ -122,7 +127,7 @@ class AirspaceParams(InputModel):
     obstacle_search_m: float = Field(default=300.0, ge=0, le=5000)
     vertical_clearance_m: float = Field(default=30.0, ge=0, le=500)
     # Height reference (airbrief_core/analyses/heights.py). "agl" keeps earlier results unchanged;
-    # "takeoff"/"amsl" give terrain-true heights above ground along the flight.
+    # "takeoff", "amsl" and "ellipsoid" give terrain-true heights above ground along the flight.
     height_reference: HeightReference = "agl"
     takeoff: tuple[float, float] | None = None  # default: first vertex of a line, area centroid
     takeoff_elevation_m: float | None = Field(default=None, ge=-500, le=9000)
@@ -283,6 +288,8 @@ class GroundRiskResult(OutputModel):
     adjacent_area_km2: float | None = None
     adjacent_coverage: float | None = None  # covered fraction of the adjacent ring (0..1)
     assemblies: list[AssemblyHit] = Field(default_factory=list)
+    # None: the footprint method, a pack with neither terrain nor land cover, or stored before it
+    landing: LandingSearch | None = None
 
 
 class SitingWeights(InputModel):
@@ -762,7 +769,7 @@ class FlightAuditParams(InputModel):
 
     report: dict[str, Any] | None = None
     track: AuditTrackInput | None = None
-    track_heights: Literal["auto", "amsl", "above_ground", "above_takeoff"] = "auto"
+    track_heights: Literal["auto", "amsl", "above_ground", "above_takeoff", "ellipsoid"] = "auto"
     training_box: GeoJSON | None = None
     training_box_name: str | None = Field(default=None, max_length=200)
     max_distance_from_home_m: float | None = Field(default=None, gt=0, le=100_000)
@@ -778,6 +785,10 @@ class FlightAuditParams(InputModel):
     zone_profile: ZoneProfile = "dgca_2021"
     # above a band's ceiling with yellow above it: an exceedance (default) or permission required
     band_ceiling: BandCeiling = "exceedance"
+    # as for the airspace check: dataset_zones is filled by the API from zone_dataset_ids
+    zone_dataset_ids: list[str] = Field(default_factory=list, max_length=MAX_ZONE_DATASETS)
+    zone_mappings: dict[str, ZoneLayerMapping] = Field(default_factory=dict, max_length=MAX_ZONE_DATASETS)
+    dataset_zones: list[UserZone] = Field(default_factory=list, max_length=MAX_DATASET_ZONES)
 
     @field_validator("flightmd_url")
     @classmethod
@@ -805,6 +816,7 @@ class FlightAuditParams(InputModel):
         if self.report is not None and self.track is not None:
             raise ValueError("give either a FlightMD report or a position track, not both")
         check_zone_profile(self)
+        check_zone_datasets(self)
         return self
 
 

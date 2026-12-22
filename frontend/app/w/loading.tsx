@@ -1,4 +1,5 @@
 import { Skeleton, SkeletonText } from "@/components/ui/skeleton";
+import { tr } from "@/lib/messages";
 
 /** Loading state for /w and its sub-routes: mirrors the upload page layout. */
 export default function WorkspaceLoading() {
@@ -7,7 +8,7 @@ export default function WorkspaceLoading() {
       <div className="h-14 border-b border-border" aria-hidden />
       <main id="main" tabIndex={-1} className="container space-y-10 py-8 outline-none md:py-10" aria-busy="true">
         <span className="sr-only" role="status">
-          Loading the workspace…
+          {tr("pages.workspace.loading")}
         </span>
         <div className="space-y-2">
           <Skeleton className="h-8 w-56" />

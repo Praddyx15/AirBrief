@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { IconButton } from "@/components/ui/icon-button";
 import { toast } from "@/components/ui/toaster";
 
@@ -48,7 +49,7 @@ function selectElementText(id: string): boolean {
  */
 export function CopyButton({
   text,
-  label = "Copy to clipboard",
+  label,
   targetId,
   className,
 }: {
@@ -58,6 +59,7 @@ export function CopyButton({
   targetId?: string;
   className?: string;
 }) {
+  const t = useTranslations("layout.copy");
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
 
@@ -84,17 +86,15 @@ export function CopyButton({
       return;
     }
     const selected = targetId ? selectElementText(targetId) : false;
-    toast.error("Could not copy", {
-      description: selected
-        ? "The text is selected: press Ctrl+C (⌘C on a Mac) to copy it."
-        : "Select the text and press Ctrl+C (⌘C on a Mac).",
+    toast.error(t("failed"), {
+      description: selected ? t("selected") : t("selectIt"),
     });
   };
 
   return (
     <>
       <IconButton
-        label={copied ? "Copied" : label}
+        label={copied ? t("copied") : (label ?? t("label"))}
         icon={copied ? <Check /> : <Copy />}
         size="icon-sm"
         onClick={() => void copy()}
@@ -102,7 +102,7 @@ export function CopyButton({
       />
       {/* A failure is announced by its toast (the toaster is a live region): not twice. */}
       <span className="sr-only" aria-live="polite">
-        {copied ? "Copied to clipboard" : ""}
+        {copied ? t("announce") : ""}
       </span>
     </>
   );

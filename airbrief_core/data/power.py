@@ -48,6 +48,7 @@ _THOUSANDS = re.compile(r"^\s*\d{1,3}(?:,\d{3})+\s*(?:kv|v)?\s*$", re.IGNORECASE
 """``"132,000"``: a thousands separator, not a decimal comma (which ``"0,4 kV"`` is)."""
 
 
+# @relation(LLR-RAS-013, scope=function)
 def parse_voltage_kv(value: Any) -> float | None:
     """Largest voltage in an OSM ``voltage`` tag, in kV.
 
@@ -148,6 +149,7 @@ class PowerIndex:
     def __bool__(self) -> bool:
         return bool(self.features)
 
+    # @relation(LLR-RAS-014, scope=function)
     def near_geometry(self, geom: BaseGeometry, radius_m: float) -> list[PowerHit]:
         """Features within ``radius_m`` of a WGS84 geometry, nearest first.
 
@@ -182,6 +184,13 @@ class PowerIndex:
             ))
         hits.sort(key=lambda h: (h.distance_m, h.feature.id))
         return hits
+
+    def intersecting(self, geom: BaseGeometry) -> list[PowerFeature]:
+        """Features intersecting a WGS84 geometry (a map view), in index order."""
+        if self._tree is None or geom is None or geom.is_empty:
+            return []
+        idx = np.sort(np.asarray(self._tree.query(geom, predicate="intersects"), dtype=np.int64))
+        return [self.features[int(i)] for i in idx]
 
     def to_feature_collection(self) -> dict[str, Any]:
         return {"type": "FeatureCollection", "features": [f.to_feature() for f in self.features]}

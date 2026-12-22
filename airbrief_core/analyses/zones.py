@@ -11,6 +11,13 @@ Rules (docs/SPEC.md §3 "Zones", docs/features/zones.md):
   ``assumed_radius_km`` (then ``distance_from = "reference_point"``: the analysis notes
   ``perimeter_approximated``). With ``"reference_point"`` it is always the last one. The ring
   polygons are ``outline.buffer(outer) − outline.buffer(inner)``: stadium-shaped around a runway.
+* **Approach sectors.** A rule with ``approach`` has more bands off the runway ends: inside the
+  wedges ``half_angle_deg`` either side of each runway's extended centreline, opened from a point
+  ``vertex_inset_m`` inside the end, with rings measured from the nearest runway end
+  (``distance_from = "runway_end"``). A runway the pack only has as an estimate (laid through
+  the reference point along its number's heading) gets :data:`ESTIMATED_RUNWAY_MARGIN_DEG` more
+  either side, and never counts for the outline. Without any runway in the pack the sector
+  bands apply in every direction, from the outline. The label says which.
 * **Ring states.** No ceiling, a red ring or ``verify_official_map`` require permission. A ring
   with ``ceiling_exceeded_zone`` is its zone up to the ceiling and that zone (permission) above,
   judged at the planned height above ground.
@@ -20,10 +27,13 @@ Rules (docs/SPEC.md §3 "Zones", docs/features/zones.md):
   only when active in the planned window (``valid_from``/``valid_to`` and daily ``schedule``,
   half-open intervals) and when their vertical band reaches the flight, which may be anywhere
   from the ground to the planned height. AMSL limits are turned into heights above ground with
-  the DEM at the point; WGS84 (ellipsoid) limits likewise, widened by the range of the geoid
-  (EGM96 −106.2 to +85.4 m) since no geoid model is shipped. Unknown ground or height: the zone
-  applies. Red zones are prohibited; a yellow zone without a ceiling requires permission; a
-  green zone without a ceiling uses ``rules.default_ceiling_agl_m``.
+  the DEM at the point; WGS84 (ellipsoid) limits likewise, against the ground plus the geoid
+  height N of the data pack's geoid grid at the point, or without a grid widened by the range of
+  the geoid (EGM96 −106.2 to +85.4 m). Unknown ground or height: the zone applies. Red zones
+  are prohibited; a yellow zone without a ceiling requires permission, and so does one whose
+  ``restriction`` is ``REQ_AUTHORIZATION``, its ceiling then being the most that may be
+  authorised (an FAA UAS Facility Map cell); a green zone without a ceiling uses
+  ``rules.default_ceiling_agl_m``.
 * **Outside every zone** the point gets ``rules.default_zone`` up to ``default_ceiling_agl_m``,
   and ``default_ceiling_exceeded_zone`` above it.
 * **Overlaps:** the most restrictive state wins — red, then permission, then the lowest
@@ -44,7 +54,7 @@ from typing import Any, Literal
 import numpy as np
 import shapely
 from shapely.errors import GEOSException
-from shapely.geometry import LineString, MultiPoint, Point
+from shapely.geometry import LineString, MultiPoint, Point, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.strtree import STRtree
 
@@ -71,6 +81,7 @@ from ..models.common import (
 from ..models.zones import BandEvidence
 
 __all__ = [
+    "AUTHORISATION_CODES",
     "TimeWindow",
     "ZoneState",
     "band_evidence",
@@ -81,6 +92,7 @@ __all__ = [
     "is_operational",
     "most_restrictive",
     "nearest_aerodromes",
+    "needs_permission",
     "ring_geometry",
     "ring_polygons",
     "state_key",
@@ -101,7 +113,13 @@ DEFAULT_RUNWAY_WIDTH_M = 45.0
 """Width assumed for a runway without one in the data (a typical code 4 runway)."""
 
 _TOL = 1e-6
-_GEOID_N = (-106.2, 85.4)  # EGM96 undulation range, m
+# Geoid undulation range used to widen ellipsoid limits without a geoid grid, m: covers EGM2008
+# (about -106.9 to +85.8, the grid packs carry) and EGM96, rounded outwards.
+_GEOID_N = (-107.0, 86.0)
+
+AUTHORISATION_CODES = frozenset({"REQ_AUTHORISATION", "REQ_AUTHORIZATION"})
+"""ED-318 restrictions that need an authorisation at any height: a yellow zone with one of them and
+a ceiling needs permission from the ground, the ceiling being the most that may be authorised."""
 
 TimeWindow = tuple[datetime, datetime]
 """A planned window in UTC, ``[start, end)``."""
@@ -142,11 +160,13 @@ def _key(zone: str, ceiling: float | None, permission: bool) -> tuple[int, float
     return tier, ceiling_value, 0 if zone == "yellow" else 1
 
 
+# @relation(LLR-ZON-001, scope=function)
 def state_key(state: ZoneState) -> tuple[int, float, int]:
     """Sort key: smaller is more restrictive (red < permission < lower ceiling < green)."""
     return _key(state.zone, state.ceiling_agl_m, state.permission_required)
 
 
+# @relation(LLR-ZON-002, scope=function)
 def most_restrictive(states: Iterable[ZoneState]) -> ZoneState:
     """Ties keep the first state given; an empty ``states`` raises ``invalid_params``."""
     best: ZoneState | None = None
@@ -160,6 +180,7 @@ def most_restrictive(states: Iterable[ZoneState]) -> ZoneState:
     return best
 
 
+# @relation(LLR-ZON-003, scope=function)
 def default_state(rules: ZoneRules, agl: float | None = None) -> ZoneState:
     """The state outside every mapped zone (``rules.default_zone`` / ``default_ceiling_agl_m``),
     or ``default_ceiling_exceeded_zone`` when ``agl`` is above that ceiling."""
@@ -183,6 +204,7 @@ def default_state(rules: ZoneRules, agl: float | None = None) -> ZoneState:
     )
 
 
+# @relation(LLR-ZON-014, scope=function)
 def _exceeded_default(rules: ZoneRules) -> ZoneState:
     above = rules.default_ceiling_exceeded_zone or "yellow"
     return ZoneState(
@@ -196,6 +218,7 @@ def _exceeded_default(rules: ZoneRules) -> ZoneState:
     )
 
 
+# @relation(LLR-ZON-004, scope=function)
 def _ring_state(aero: Aerodrome, ring: ZoneRing, distance_from: DistanceFrom, exceeded: bool = False) -> ZoneState:
     name = aero.name or aero.ident
     ident = aero.ident or None
@@ -230,6 +253,16 @@ def _ring_state(aero: Aerodrome, ring: ZoneRing, distance_from: DistanceFrom, ex
     )
 
 
+# @relation(LLR-ZON-006, scope=function)
+def needs_permission(zone: UserZone) -> bool:
+    """Whether a user or pack zone needs permission from the ground up: red, yellow without a
+    ceiling, or yellow with a ``REQ_AUTHORIZATION`` restriction (see :data:`AUTHORISATION_CODES`)."""
+    if zone.zone == "red":
+        return True
+    return zone.zone == "yellow" and (zone.ceiling_agl_m is None or zone.restriction in AUTHORISATION_CODES)
+
+
+# @relation(LLR-ZON-007, scope=function)
 def _user_state(zone: UserZone, source: Literal["user", "datapack"], rules: ZoneRules) -> ZoneState:
     if zone.zone == "red":
         return ZoneState(zone="red", ceiling_agl_m=None, permission_required=True,
@@ -238,6 +271,10 @@ def _user_state(zone: UserZone, source: Literal["user", "datapack"], rules: Zone
         if zone.ceiling_agl_m is None:
             return ZoneState(zone="yellow", ceiling_agl_m=None, permission_required=True,
                              label=zone.note or "Yellow zone: permission required", source=source, name=zone.name)
+        if needs_permission(zone):
+            return ZoneState(zone="yellow", ceiling_agl_m=None, permission_required=True,
+                             label=zone.note or f"Yellow zone: authorisation required, up to {zone.ceiling_agl_m:g} m AGL",
+                             source=source, name=zone.name, rule_ceiling_agl_m=float(zone.ceiling_agl_m))
         return ZoneState(zone="yellow", ceiling_agl_m=float(zone.ceiling_agl_m), permission_required=False,
                          label=zone.note or f"Yellow zone: up to {zone.ceiling_agl_m:g} m AGL",
                          source=source, name=zone.name, rule_ceiling_agl_m=float(zone.ceiling_agl_m))
@@ -266,6 +303,7 @@ class _ZoneSet:
     upper: np.ndarray
     agl: np.ndarray  # limits above ground (else above sea level or the ellipsoid)
     ceilings: np.ndarray  # zones with a ceiling of their own
+    ellipsoid: np.ndarray  # ellipsoid limits compared with the ground plus N (the pack has a geoid grid)
 
     def near(self, bounds: tuple[float, float, float, float]) -> list[_PolygonZone]:
         """Zones whose bounding box meets ``bounds``, in their original order (ties keep it)."""
@@ -312,6 +350,7 @@ def _same_key(a: _ZoneKey, b: _ZoneKey) -> bool:
     )
 
 
+# @relation(LLR-ZON-013, scope=function)
 def _polygon_zones(
     pack: DataPack | None,
     rules: ZoneRules,
@@ -359,15 +398,18 @@ def _build_polygon_zones(
             poly = fixed
         shapely.prepare(poly)
         out.append(_PolygonZone(zone=zone, geometry=poly, state=_user_state(zone, source, rules), source=source))
-    bands = [_band_of(pz.zone) for pz in out]
+    grid = pack is not None and pack.geoid() is not None
+    bands = [_band_of(pz.zone, grid) for pz in out]
     lower = np.array([b[0] + b[1] if b else np.nan for b in bands], dtype=np.float64)
     upper = np.array([b[2] + b[3] if b else np.nan for b in bands], dtype=np.float64)
     agl = np.array([pz.zone.vertical_reference == "AGL" for pz in out], dtype=bool)
     ceilings = np.array([pz.zone.ceiling_agl_m is not None for pz in out], dtype=bool)
+    ellipsoid = np.array([grid and pz.zone.vertical_reference == "WGS84" for pz in out], dtype=bool)
     tree = STRtree([pz.geometry for pz in out]) if out else None
-    return _ZoneSet(out, tree, lower, upper, agl, ceilings)
+    return _ZoneSet(out, tree, lower, upper, agl, ceilings, ellipsoid)
 
 
+# @relation(LLR-ZON-008, scope=function)
 def zone_active(zone: UserZone, window: TimeWindow | None) -> bool | None:
     """Whether ``zone`` is active at some time in ``window`` (None without a window)."""
     if window is None:
@@ -387,16 +429,22 @@ def _validity_text(zone: UserZone) -> str:
     return ", ".join(parts) or "no validity limits"
 
 
-def _band_of(zone: UserZone) -> tuple[float, float, float, float] | None:
-    """``(lower, lower shift, upper, upper shift)`` of a zone's vertical band, None when it has none."""
+# @relation(LLR-ZON-009, scope=function)
+def _band_of(zone: UserZone, geoid_grid: bool = False) -> tuple[float, float, float, float] | None:
+    """``(lower, lower shift, upper, upper shift)`` of a zone's vertical band, None when it has none.
+
+    Ellipsoid limits are widened by the geoid's range unless ``geoid_grid`` (the pack has one: the
+    limits are compared with the ground plus N instead)."""
     if zone.lower_limit_m is None and zone.upper_limit_m is None:
         return None
-    low_shift, high_shift = (-_GEOID_N[1], -_GEOID_N[0]) if zone.vertical_reference == "WGS84" else (0.0, 0.0)
+    widen = zone.vertical_reference == "WGS84" and not geoid_grid
+    low_shift, high_shift = (-_GEOID_N[1], -_GEOID_N[0]) if widen else (0.0, 0.0)
     lower = zone.lower_limit_m if zone.lower_limit_m is not None else -math.inf
     upper = zone.upper_limit_m if zone.upper_limit_m is not None else math.inf
     return lower, low_shift, upper, high_shift
 
 
+# @relation(LLR-ZON-010, scope=function)
 def _reaches(
     zones: _ZoneSet, z_idx: np.ndarray, agl: np.ndarray | None, ground: Callable[[], np.ndarray] | None
 ) -> np.ndarray:
@@ -418,9 +466,10 @@ def _reaches(
     return np.asarray(hit | ~banded | ~np.isfinite(agl), dtype=bool)
 
 
-def _rule_for(kind: str, rules: ZoneRules) -> AerodromeZoneRule | None:
+# @relation(LLR-ZON-017, scope=function)
+def _rule_for(aero: Aerodrome, rules: ZoneRules) -> AerodromeZoneRule | None:
     for rule in rules.rules:
-        if kind in rule.aerodrome_types:
+        if aero.type in rule.aerodrome_types and (rule.idents is None or aero.ident.upper() in rule.idents):
             return rule
     return None
 
@@ -429,6 +478,7 @@ def _overrides(operational: Mapping[str, bool] | None) -> dict[str, bool]:
     return {str(k).strip().upper(): bool(v) for k, v in (operational or {}).items()}
 
 
+# @relation(LLR-ZON-018, scope=function)
 def is_operational(aero: Aerodrome, rule: AerodromeZoneRule, overrides: Mapping[str, bool]) -> bool:
     """The rule's bands apply: set per ident in ``overrides`` (upper-case keys), else every
     aerodrome, except that ``scheduled_service_only`` rules need scheduled service (unknown: yes)."""
@@ -472,7 +522,8 @@ def _outline(pack: DataPack, aero: Aerodrome, rule: AerodromeZoneRule, rules: Zo
         if perimeter is not None:
             shape = polygonal_part(frame.to_local(perimeter))
         if shape is None or shape.is_empty:
-            runways = pack.runways().get(key[0], [])
+            # an estimated runway says which way it points, not where the airfield's edge is
+            runways = [r for r in pack.runways().get(key[0], []) if not r.estimated]
             ends = [c for r in runways for c in (r.line.coords[0], r.line.coords[-1])]
             if ends:
                 xs, ys = frame.xy([c[0] for c in ends], [c[1] for c in ends])
@@ -487,8 +538,131 @@ def _outline(pack: DataPack, aero: Aerodrome, rule: AerodromeZoneRule, rules: Zo
     return outline
 
 
-def _reach_km(rule: AerodromeZoneRule, outline: _Outline) -> float:
-    return outline.radius_km + max(float(r.outer_km) for r in rule.rings)
+@dataclass(frozen=True)
+class _Sectors:
+    """An aerodrome's approach and departure sectors in its local frame: the wedges off its runway
+    ends, and the ends their bands are measured from. ``wedge`` None: the pack doesn't have the
+    runway ends, so those bands apply in every direction, from the outline."""
+
+    wedge: BaseGeometry | None = None
+    ends: BaseGeometry | None = None
+    reach_km: float = 0.0  # the farthest runway end from the reference point
+    wkb: tuple[bytes, bytes] | None = None
+    estimated: bool = False  # some runway's direction comes from its number, not its mapped ends
+
+
+_SECTORS: weakref.WeakKeyDictionary[DataPack, dict[tuple[str, float, float, float], _Sectors]] = weakref.WeakKeyDictionary()
+_SECTOR_STEP = math.radians(2.0)
+ESTIMATED_RUNWAY_MARGIN_DEG = 10.0
+"""Added either side of a sector whose runway is an estimate: a runway's number is its magnetic
+heading rounded to 10 degrees, as it was when the number was painted."""
+
+
+def _sectors(pack: DataPack, aero: Aerodrome, rule: AerodromeZoneRule, frame: LocalFrame) -> _Sectors | None:
+    approach = rule.approach
+    if approach is None:
+        return None
+    inset = float(approach.vertex_inset_m)
+    # past the last band from the vertex, with room for the arc's chords
+    radius = (max(float(r.outer_km) for r in approach.rings) * 1000.0 + inset) * 1.01
+    key = (aero.ident.upper(), float(approach.half_angle_deg), inset, radius)
+    with _OUTLINES_LOCK:
+        known = _SECTORS.setdefault(pack, {}).get(key)
+    if known is not None:
+        return known
+    wedges: list[BaseGeometry] = []
+    ends: list[tuple[float, float]] = []
+    runways = pack.runways().get(key[0], [])
+    for runway in runways:
+        half = math.radians(min(float(approach.half_angle_deg) + (ESTIMATED_RUNWAY_MARGIN_DEG if runway.estimated else 0.0), 90.0))
+        steps = max(2, math.ceil(2.0 * half / _SECTOR_STEP) + 1)
+        first, last = runway.line.coords[0], runway.line.coords[-1]
+        xs, ys = frame.xy([first[0], last[0]], [first[1], last[1]])
+        a, b = (float(xs[0]), float(ys[0])), (float(xs[1]), float(ys[1]))
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if length < 1.0:
+            continue
+        for end, other in ((a, b), (b, a)):
+            ux, uy = (end[0] - other[0]) / length, (end[1] - other[1]) / length  # outward, along the centreline
+            vx, vy = end[0] - ux * inset, end[1] - uy * inset
+            heading = math.atan2(uy, ux)
+            arc = [(vx + radius * math.cos(t), vy + radius * math.sin(t))
+                   for t in np.linspace(heading - half, heading + half, steps).tolist()]
+            wedges.append(Polygon([(vx, vy), *arc]))
+            ends.append(end)
+    sectors = _Sectors()
+    if wedges:
+        wedge = shapely.unary_union(wedges)
+        points = MultiPoint(ends)
+        shapely.prepare(wedge)
+        sectors = _Sectors(wedge, points, max(math.hypot(x, y) for x, y in ends) / 1000.0,
+                           (shapely.to_wkb(wedge), shapely.to_wkb(points)), any(r.estimated for r in runways))
+    with _OUTLINES_LOCK:
+        _SECTORS.setdefault(pack, {})[key] = sectors
+    return sectors
+
+
+@dataclass(frozen=True)
+class _Band:
+    """One band of an aerodrome: a ring around its outline, or (``sector``) one of its approach
+    sectors' rings, measured from the runway ends."""
+
+    ring: ZoneRing
+    basis: DistanceFrom
+    sector: bool = False
+
+
+def _bands(rule: AerodromeZoneRule, outline: _Outline, sectors: _Sectors | None) -> list[_Band]:
+    """The aerodrome's bands: its rings, then those of its approach sectors."""
+    bands = [_Band(ring, outline.distance_from) for ring in rule.rings]
+    if sectors is None or rule.approach is None:
+        return bands
+    if sectors.wedge is None:
+        # which way the runways point isn't known: around the outline, and the label says so
+        return bands + [
+            _Band(r.model_copy(update={"label": f"{r.label} (no runway in the data pack: every direction)"}),
+                  outline.distance_from)
+            for r in rule.approach.rings
+        ]
+    rings = rule.approach.rings
+    if sectors.estimated:
+        rings = [r.model_copy(update={"label": f"{r.label} (runway direction estimated from its number)"}) for r in rings]
+    return bands + [_Band(ring, "runway_end", sector=True) for ring in rings]
+
+
+def _masks(
+    bands: Sequence[_Band], aero: Aerodrome, outline: _Outline, sectors: _Sectors | None, lons: np.ndarray, lats: np.ndarray
+) -> list[np.ndarray]:
+    """Per band, which of the points are in it."""
+    dist_km = _distances_km(outline, aero, lons, lats)
+    within: np.ndarray | None = None
+    end_km = dist_km
+    out: list[np.ndarray] = []
+    for band in bands:
+        d = dist_km
+        if band.sector and sectors is not None and sectors.wedge is not None:
+            if within is None:
+                xs, ys = outline.frame.xy(lons, lats)
+                points = shapely.points(xs, ys)
+                within = np.asarray(shapely.intersects(sectors.wedge, points), dtype=bool)
+                end_km = np.asarray(shapely.distance(sectors.ends, points), dtype=np.float64) / 1000.0
+            d = end_km
+        inside = (d >= float(band.ring.inner_km)) & (d < float(band.ring.outer_km))
+        out.append(inside & within if band.sector and within is not None else inside)
+    return out
+
+
+def _outer_km(rule: AerodromeZoneRule) -> float:
+    rings = [*rule.rings, *(rule.approach.rings if rule.approach is not None else [])]
+    return max(float(r.outer_km) for r in rings)
+
+
+def _reach_km(rule: AerodromeZoneRule, outline: _Outline, sectors: _Sectors | None) -> float:
+    reach = outline.radius_km + max(float(r.outer_km) for r in rule.rings)
+    if sectors is not None and rule.approach is not None:
+        origin = sectors.reach_km if sectors.wedge is not None else outline.radius_km
+        reach = max(reach, origin + max(float(r.outer_km) for r in rule.approach.rings))
+    return reach
 
 
 def _ruled_aerodromes(
@@ -496,13 +670,14 @@ def _ruled_aerodromes(
     rules: ZoneRules,
     bounds: tuple[float, float, float, float] | None,
     operational: Mapping[str, bool] | None = None,
-) -> Iterator[tuple[Aerodrome, AerodromeZoneRule, _Outline]]:
-    """Operational aerodromes with a rule whose outermost ring may reach ``bounds`` (lon/lat bbox)."""
+) -> Iterator[tuple[Aerodrome, AerodromeZoneRule, _Outline, _Sectors | None]]:
+    """Operational aerodromes with a rule whose outermost band may reach ``bounds`` (lon/lat bbox),
+    with their outline and their approach sectors (None: the rule has none)."""
     if pack is None or not rules.rules:
         return
     overrides = _overrides(operational)
     for aero in pack.aerodromes():
-        rule = _rule_for(aero.type, rules)
+        rule = _rule_for(aero, rules)
         if rule is None or not is_operational(aero, rule, overrides):
             continue
         if bounds is not None:
@@ -511,14 +686,16 @@ def _ruled_aerodromes(
             near_lat = min(max(aero.lat, min_lat), max_lat)
             gap_m = float(distance_m(aero.lon, aero.lat, near_lon, near_lat))
             # cheap first cut befor building the outline: no airport reaches 30 km past its reference point
-            if gap_m > (max(float(r.outer_km) for r in rule.rings) + 30.0) * 1000.0 * _REACH_MARGIN:
+            if gap_m > (_outer_km(rule) + 30.0) * 1000.0 * _REACH_MARGIN:
                 continue
             outline = _outline(pack, aero, rule, rules)
-            if gap_m > _reach_km(rule, outline) * 1000.0 * _REACH_MARGIN + 500.0:
+            sectors = _sectors(pack, aero, rule, outline.frame)
+            if gap_m > _reach_km(rule, outline, sectors) * 1000.0 * _REACH_MARGIN + 500.0:
                 continue
         else:
             outline = _outline(pack, aero, rule, rules)
-        yield aero, rule, outline
+            sectors = _sectors(pack, aero, rule, outline.frame)
+        yield aero, rule, outline, sectors
 
 
 def _distances_km(outline: _Outline, aero: Aerodrome, lons: np.ndarray, lats: np.ndarray) -> np.ndarray:
@@ -569,6 +746,24 @@ def _band_geometry(aero: Aerodrome, rule: AerodromeZoneRule, ring: ZoneRing, out
                                  float(ring.inner_km) * 1000.0, float(ring.outer_km) * 1000.0)
 
 
+@lru_cache(maxsize=512)
+def _sector_geometry_cached(lon: float, lat: float, wedge: bytes, ends: bytes, inner_m: float, outer_m: float) -> BaseGeometry:
+    frame = LocalFrame(lon, lat)
+    origin = shapely.from_wkb(ends)
+    band = origin.buffer(outer_m, quad_segs=RING_QUAD_SEGS)
+    if inner_m > 0.0:
+        band = band.difference(origin.buffer(inner_m, quad_segs=RING_QUAD_SEGS))
+    return _valid(frame.to_wgs84(band.intersection(shapely.from_wkb(wedge))))
+
+
+def _shape(aero: Aerodrome, rule: AerodromeZoneRule, band: _Band, outline: _Outline, sectors: _Sectors | None) -> BaseGeometry:
+    """The band as a WGS84 polygon."""
+    if band.sector and sectors is not None and sectors.wkb is not None:
+        return _sector_geometry_cached(float(aero.lon), float(aero.lat), *sectors.wkb,
+                                       float(band.ring.inner_km) * 1000.0, float(band.ring.outer_km) * 1000.0)
+    return _band_geometry(aero, rule, band.ring, outline)
+
+
 def ring_geometry(
     aero: Aerodrome, rule: AerodromeZoneRule, ring: ZoneRing, *, pack: DataPack | None = None,
     rules: ZoneRules | None = None,
@@ -588,20 +783,28 @@ def _per_point(agl: float | np.ndarray | None, n: int) -> np.ndarray | None:
     return np.full(n, float(arr)) if arr.ndim == 0 else arr.ravel()
 
 
-def _ground(pack: DataPack | None, lons: np.ndarray, lats: np.ndarray) -> Callable[[], np.ndarray]:
-    """Ground elevation (m AMSL) at the points, sampled on first use (NaN where unknown)."""
+def _ground(
+    pack: DataPack | None, lons: np.ndarray, lats: np.ndarray, ellipsoid: np.ndarray | None = None
+) -> Callable[[], np.ndarray]:
+    """Ground elevation at the points, sampled on first use (NaN where unknown): m AMSL, or above the
+    ellipsoid where ``ellipsoid`` is set (the DEM plus the pack's geoid height N)."""
     sampled: list[np.ndarray] = []
 
     def get() -> np.ndarray:
         if not sampled:
             dem = pack.dem() if pack is not None else None
-            sampled.append(np.asarray(dem.sample(lons, lats), dtype=np.float64) if dem is not None
-                           else np.full(lons.shape, np.nan))
+            ground = (np.asarray(dem.sample(lons, lats), dtype=np.float64) if dem is not None
+                      else np.full(lons.shape, np.nan))
+            geoid = pack.geoid() if pack is not None and ellipsoid is not None and ellipsoid.any() else None
+            if geoid is not None and ellipsoid is not None:
+                ground[ellipsoid] += np.asarray(geoid.sample(lons[ellipsoid], lats[ellipsoid]), dtype=np.float64)
+            sampled.append(ground)
         return sampled[0]
 
     return get
 
 
+# @relation(LLR-ZON-005, LLR-ZON-011, LLR-ZON-012, LLR-ZON-013, LLR-ZON-014, LLR-ZON-015, LLR-ZON-016, scope=function)
 def classify_points(
     lons: np.ndarray,
     lats: np.ndarray,
@@ -621,9 +824,10 @@ def classify_points(
     zone above a band's ceiling and which vertical bands the flight reaches; without it heights
     are not judged. ``reach_agl`` (one per point) decides only the vertical bands: bands and open
     airspace keep their state on the ground, ceilings included (the flight audit's limits).
-    Zones inactive in ``window`` are left out. Points with non-finite coordinates get the default
-    state. Raises ``invalid_params`` when ``lons`` and ``lats`` differ in size,
-    ``invalid_geometry`` for a zone without a polygonal area.
+    Zones inactive in ``window`` are left out. Raises ``invalid_params`` when ``lons`` and
+    ``lats`` differ in size, ``invalid_geometry`` for a point with a non-finite coordinate (an
+    unknown position has no zone, and the default state would read as open airspace) or a zone
+    without a polygonal area.
     """
     lo = np.asarray(lons, dtype=np.float64).ravel()
     la = np.asarray(lats, dtype=np.float64).ravel()
@@ -632,6 +836,13 @@ def classify_points(
             "invalid_params",
             "Longitude and latitude arrays must have the same length",
             details={"lons": int(lo.size), "lats": int(la.size)},
+        )
+    bad = ~(np.isfinite(lo) & np.isfinite(la))
+    if bad.any():
+        raise AnalysisError(
+            "invalid_geometry",
+            "A position to classify has a non-finite coordinate (NaN or infinity)",
+            details={"points": int(np.count_nonzero(bad)), "first_index": int(np.argmax(bad))},
         )
     n = int(lo.size)
     if n == 0:
@@ -659,18 +870,18 @@ def classify_points(
                 masks.append(mask)
 
         bounds = (float(flo.min()), float(fla.min()), float(flo.max()), float(fla.max()))
-        for aero, rule, outline in _ruled_aerodromes(pack, rules, bounds, operational):
-            dist_km = _distances_km(outline, aero, flo, fla)
-            for ring in rule.rings:
-                inside = (dist_km >= float(ring.inner_km)) & (dist_km < float(ring.outer_km))
+        for aero, rule, outline, sectors in _ruled_aerodromes(pack, rules, bounds, operational):
+            bands = _bands(rule, outline, sectors)
+            for band, inside in zip(bands, _masks(bands, aero, outline, sectors, flo, fla), strict=True):
+                ring = band.ring
                 if ring.ceiling_agl_m is not None:  # ceiling_exceeded_zone needs one too
                     own_ceiling |= inside
                 if ring.ceiling_exceeded_zone is not None and ring.ceiling_agl_m is not None and h is not None:
                     with np.errstate(invalid="ignore"):
                         high = inside & (h > float(ring.ceiling_agl_m) + _TOL)
-                    add(_ring_state(aero, ring, outline.distance_from, exceeded=True), high)
+                    add(_ring_state(aero, ring, band.basis, exceeded=True), high)
                     inside = inside & ~high
-                add(_ring_state(aero, ring, outline.distance_from), inside)
+                add(_ring_state(aero, ring, band.basis), inside)
         zone_set = _polygon_zones(pack, rules, user_zones, include_datapack_zones)
         if zone_set.tree is not None:
             # (point, zone) pairs from the tree: thousands of zones never mean one pass per zone
@@ -679,7 +890,7 @@ def classify_points(
             off = [int(z) for z in used if zone_active(zone_set.zones[int(z)].zone, window) is False]
             keep = ~np.isin(z_idx, off)
             p_idx, z_idx = p_idx[keep], z_idx[keep]
-            ground = _ground(pack, flo[p_idx], fla[p_idx])
+            ground = _ground(pack, flo[p_idx], fla[p_idx], zone_set.ellipsoid[z_idx])
             keep = _reaches(zone_set, z_idx, reach[sel][p_idx] if reach is not None else None, ground)
             p_idx, z_idx = p_idx[keep], z_idx[keep]
             for z in np.unique(z_idx).tolist():
@@ -754,19 +965,19 @@ def band_evidence(
                             agl_margin_m=margin, samples=int(mask.sum()), sample_kind=sample_kind, **fields)
 
     bounds = (float(flo.min()), float(fla.min()), float(flo.max()), float(fla.max()))
-    for aero, rule, outline in _ruled_aerodromes(pack, rules, bounds, operational):
-        dist_km = _distances_km(outline, aero, flo, fla)
-        for ring in rule.rings:
-            inside = (dist_km >= float(ring.inner_km)) & (dist_km < float(ring.outer_km))
+    for aero, rule, outline, sectors in _ruled_aerodromes(pack, rules, bounds, operational):
+        bands = _bands(rule, outline, sectors)
+        for band, inside in zip(bands, _masks(bands, aero, outline, sectors, flo, fla), strict=True):
             if not inside.any():
                 continue
+            ring = band.ring
             covered |= inside
             permission = ring.zone == "red" or ring.ceiling_agl_m is None or ring.verify_official_map
             out.append(entry(
                 inside, ident=aero.ident or None, name=aero.name or aero.ident, band=ring.label,
                 inner_km=float(ring.inner_km), outer_km=float(ring.outer_km), zone=ring.zone, permission=permission,
                 basis="verify_official_map" if ring.verify_official_map else "rule",
-                distance_from=outline.distance_from, rule_ceiling=ring.ceiling_agl_m,
+                distance_from=band.basis, rule_ceiling=ring.ceiling_agl_m,
                 exceeded_zone=ring.ceiling_exceeded_zone,
             ))
     rest = ~covered
@@ -805,7 +1016,7 @@ def unverified_bands(
         return out
     flo, fla = lo[sel], la[sel]
     bounds = (float(flo.min()), float(fla.min()), float(flo.max()), float(fla.max()))
-    for aero, rule, outline in _ruled_aerodromes(pack, rules, bounds, operational):
+    for aero, rule, outline, _ in _ruled_aerodromes(pack, rules, bounds, operational):
         rings = [r for r in rule.rings if r.verify_official_map]
         if not rings:
             continue
@@ -964,7 +1175,8 @@ def _vertical_gap(zone: UserZone, geom: BaseGeometry, altitude: float | None, pa
 
     Over terrain the band is widened to the lowest and highest ground under the geometry in the
     zone, so a zone is only left out when no part of the flight can reach it."""
-    band = _band_of(zone)
+    geoid = pack.geoid() if pack is not None and zone.vertical_reference == "WGS84" else None
+    band = _band_of(zone, geoid is not None)
     if band is None or altitude is None:
         return None
     lower, low_shift, upper, high_shift = band
@@ -982,6 +1194,8 @@ def _vertical_gap(zone: UserZone, geom: BaseGeometry, altitude: float | None, pa
         if pts.size == 0:
             return None
         ground = np.asarray(dem.sample(pts[:, 0], pts[:, 1]), dtype=np.float64)
+        if geoid is not None:
+            ground = ground + np.asarray(geoid.sample(pts[:, 0], pts[:, 1]), dtype=np.float64)
         ground = ground[np.isfinite(ground)]
         if ground.size == 0:
             return None
@@ -1059,29 +1273,35 @@ def zone_hits_by_activity(
     hits: list[ZoneHit] = []
     inactive: list[ZoneHit] = []
     timed = True if window is not None else None
-    for aero, rule, outline in _ruled_aerodromes(pack, rules, geom.bounds, operational):
+    for aero, rule, outline, sectors in _ruled_aerodromes(pack, rules, geom.bounds, operational):
+        local = outline.frame.to_local(geom)
         if outline.shape is None:
-            perimeter_km = max(_min_distance(Point(0.0, 0.0), outline.frame.to_local(geom)) / 1000.0 - outline.radius_km, 0.0)
+            perimeter_km = max(_min_distance(Point(0.0, 0.0), local) / 1000.0 - outline.radius_km, 0.0)
         else:
-            perimeter_km = _min_distance(outline.shape, outline.frame.to_local(geom)) / 1000.0
+            perimeter_km = _min_distance(outline.shape, local) / 1000.0
         if not math.isfinite(perimeter_km):
             continue
-        fix_km = _distances_km(outline, aero, fixes[0], fixes[1]) if fixes is not None else None
-        for ring in rule.rings:
-            if perimeter_km >= float(ring.outer_km):
+        end_km = perimeter_km
+        if sectors is not None and sectors.ends is not None:
+            end_km = _min_distance(sectors.ends, local) / 1000.0
+        bands = _bands(rule, outline, sectors)
+        in_band = _masks(bands, aero, outline, sectors, fixes[0], fixes[1]) if fixes is not None else None
+        for i, band in enumerate(bands):
+            ring = band.ring
+            near_km = end_km if band.sector else perimeter_km
+            if near_km >= float(ring.outer_km):
                 continue
-            ring_geom = _band_geometry(aero, rule, ring, outline)
-            if not _intersects(ring_geom, geom):
+            ring_geom = _shape(aero, rule, band, outline, sectors)
+            if ring_geom.is_empty or not _intersects(ring_geom, geom):
                 continue
             altitude = altitude_agl_m
-            if fixes is not None and fix_km is not None and flown is not None:
-                inside = (fix_km >= float(ring.inner_km)) & (fix_km < float(ring.outer_km))
-                altitude = _flown_in(inside, ring_geom, fixes[2], flown)
+            if fixes is not None and in_band is not None and flown is not None:
+                altitude = _flown_in(in_band[i], ring_geom, fixes[2], flown)
             exceeded = (ring.ceiling_exceeded_zone is not None and ring.ceiling_agl_m is not None
                         and altitude is not None and altitude > ring.ceiling_agl_m + _TOL)
             hits.append(
-                _hit(_ring_state(aero, ring, outline.distance_from, exceeded), geom, ring_geom, source="aerodrome",
-                     ring=ring.label, distance_km=perimeter_km, note=None, segments=path, active=timed,
+                _hit(_ring_state(aero, ring, band.basis, exceeded), geom, ring_geom, source="aerodrome",
+                     ring=ring.label, distance_km=near_km, note=None, segments=path, active=timed,
                      agl_margin_m=_margin(ring.ceiling_agl_m, altitude))
             )
     for pz in _polygon_zones(pack, rules, user_zones, include_datapack_zones).touching(geom):
@@ -1187,19 +1407,27 @@ def ring_polygons(
     ``source="aerodrome"``, ``name``, ``ident``, ``type``, ``zone``, ``ring`` and ``label`` (the
     ring label), ``ceiling_agl_m``, ``permission_required``, ``inner_km``, ``outer_km``, ``basis``,
     ``distance_from``, ``ceiling_exceeded_zone``. Features are ordered outer rings first so inner
-    rings draw on top.
+    rings draw on top, then a rule's approach sectors (ids ``<ident>-approach-<n>``,
+    ``distance_from = "runway_end"``).
     """
     features: list[dict[str, Any]] = []
     bounds = (bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat) if bbox is not None else None
-    for aero, rule, outline in _ruled_aerodromes(pack, rules, bounds, operational):
-        rings = sorted(enumerate(rule.rings), key=lambda t: -float(t[1].outer_km))
-        for index, ring in rings:
-            state = _ring_state(aero, ring, outline.distance_from)
+    for aero, rule, outline, sectors in _ruled_aerodromes(pack, rules, bounds, operational):
+        # the rings first, then the approach sectors on top of them; each set outer first
+        bands = sorted(enumerate(_bands(rule, outline, sectors)),
+                       key=lambda t: (t[0] >= len(rule.rings), -float(t[1].ring.outer_km)))
+        for index, band in bands:
+            ring = band.ring
+            shape = _shape(aero, rule, band, outline, sectors)
+            if shape.is_empty:
+                continue
+            state = _ring_state(aero, ring, band.basis)
+            approach = index - len(rule.rings)
             features.append(
                 {
                     "type": "Feature",
-                    "id": f"{aero.ident}-ring-{index + 1}",
-                    "geometry": geometry_to_geojson(_band_geometry(aero, rule, ring, outline), 8),
+                    "id": f"{aero.ident}-ring-{index + 1}" if approach < 0 else f"{aero.ident}-approach-{approach + 1}",
+                    "geometry": geometry_to_geojson(shape, 8),
                     "properties": {
                         "source": "aerodrome",
                         "name": state.name,
@@ -1213,7 +1441,7 @@ def ring_polygons(
                         "inner_km": float(ring.inner_km),
                         "outer_km": float(ring.outer_km),
                         "basis": state.basis,
-                        "distance_from": outline.distance_from,
+                        "distance_from": band.basis,
                         "ceiling_exceeded_zone": ring.ceiling_exceeded_zone,
                     },
                 }
@@ -1268,7 +1496,7 @@ def nearest_aerodromes(
     out: list[NearestAerodrome] = []
     for aero, centre_km in candidates:
         dist_km = distance_to_geometry(aero, centre_km)
-        rule = _rule_for(aero.type, rules) if rules is not None else None
+        rule = _rule_for(aero, rules) if rules is not None else None
         out.append(
             NearestAerodrome(
                 ident=aero.ident,

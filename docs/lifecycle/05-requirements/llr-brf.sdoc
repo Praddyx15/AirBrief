@@ -1,0 +1,274 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: evidence brief, page, verification and signing
+UID: AB-LLR-BRF
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/brief.py` (canonical hashing, `build_brief`, sections, non-default parameters, cross-checks, provenance, the brief hash), `airbrief_core/brief_html.py` (the self-contained page and its map), `airbrief_core/verify.py` (bundle check) and `airbrief_core/signing.py` (Ed25519 keys and signatures), written from the code as read on 2026-11-22 (RS-13). Design: `docs/lifecycle/06-design/lld-brf.md`.
+
+Not covered here: the per-kind contributors (`_airspace`, `_ground_risk`, `_environment`, ...) that turn one result into facts and tables, the number formatting helpers, and the bundle zip itself (built by `api/services/briefs.py`, in `llr-api.sdoc`).
+<<<
+
+[REQUIREMENT]
+UID: LLR-BRF-001
+STATUS: Active
+STATEMENT: >>>
+`canonical_json(value)` returns UTF-8 JSON bytes with keys sorted, separators `,` and `:` without spaces, non-ASCII characters written as themselves and floats in Python's shortest round-trip form; NaN or infinity raises `ValueError`. `canonical_sha256(value)` is the lower-case hex SHA-256 of those bytes.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-002
+
+[REQUIREMENT]
+UID: LLR-BRF-002
+STATUS: Active
+STATEMENT: >>>
+`build_brief(sources, ...)` raises `ValueError` for no source or for more than `MAX_BRIEF_ANALYSES` (12) sources, and orders the sources by (position of the kind in `ANALYSIS_KINDS`, unknown kinds last; `finished_utc`; `analysis_id`), so the order given changes neither the brief nor its hash.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-001
+
+[REQUIREMENT]
+UID: LLR-BRF-003
+STATUS: Active
+STATEMENT: >>>
+The brief has one section per key of `SECTION_ORDER`, in that order, the operation first (status `info`). A section no analysis contributes to has status `not_assessed` and its fixed reason; otherwise it is `partial` (reason "Some evidence could not be assessed: see the banners.") when any part is partial, else `assessed`, and its verdict is the worst part verdict (fail, then caution, then pass), None when no part has one. A per-feature batch result is rendered by the batch contributor whatever its kind.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-001
+
+[REQUIREMENT]
+UID: LLR-BRF-004
+STATUS: Active
+STATEMENT: >>>
+`brief_digest(brief)` is `canonical_sha256` of the brief's JSON form without `provenance.generated_utc` and `provenance.brief_sha256`; `build_brief` stores it in `provenance.brief_sha256`. The generation time is the only value outside the hash.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-001
+
+[REQUIREMENT]
+UID: LLR-BRF-005
+STATUS: Active
+STATEMENT: >>>
+Per analysis the provenance holds kind, title, schema and core versions (the envelope's, else the current ones), data pack name, synthetic flag and `datapack_sha256`, backend, start and finish times, duration, `params_sha256` = `canonical_sha256` of the parameters as stored (not with defaults filled in), `result_sha256` = `canonical_sha256` of the result, and the dataset id, file name and `input_sha256`; without a dataset `input_note` says the inputs are covered by `params_sha256`, and a dataset without a hash says so. The brief also records `operation_sha256` of the operation data, the earliest start and latest finish, and each input dataset once.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-002
+
+[REQUIREMENT]
+UID: LLR-BRF-006
+STATUS: Active
+STATEMENT: >>>
+For each data pack named by an analysis (sorted by name) the provenance lists, from the installed manifest given in `packs`: name, version, created time, synthetic flag, attribution, `content_sha256`, and every layer (in `LAYER_KEYS` order, then by key) with file, source, licence, `sha256`, `source_url`, the analysis kinds that may read it, and `published` for the `zones` layer when it is a string. A pack missing from `packs` is listed with `installed = false` and only its name and synthetic flag.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py, tests/core/test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-002
+
+[REQUIREMENT]
+UID: LLR-BRF-007
+STATUS: Active
+STATEMENT: >>>
+An analysis reads synthetic data when its envelope says `datapack_synthetic` and its kind requires or may read a pack layer. When any analysis does, the brief has `synthetic = true`, the watermark `SYNTHETIC_WATERMARK` and the critical cross-check `synthetic_data`; when the pack-reading analyses mix synthetic and real packs, each synthetic part also carries a banner naming the synthetic pack.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py, tests/api/test_briefs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-005
+
+[REQUIREMENT]
+UID: LLR-BRF-008
+STATUS: Active
+STATEMENT: >>>
+Each analysis's parameters, with the kind's defaults filled in, are checked against the defaults, and each departure is named with its parameter: pack zones left out (`include_datapack_zones: false`); `zone_rules` equal to no named profile; user zones; zones from user-chosen datasets; `band_ceiling: permission`; a cell cap below its default (`max_grid_cells` for airspace, `max_cells` for ground risk); for shows a larger `dynamics_window_s` or `airborne_threshold_m`; and for airspace only: aerodromes marked not operational, a planned window with time-limited user or dataset zones, `obstacle_search_m`, `vertical_clearance_m` or `min_agl_m` lower, or `profile_spacing_m` higher, than the default (more than 1e-9 apart), and a hand-entered `takeoff_elevation_m`. A part with departures carries the banner "Run with non-default safety parameters: ..."; equal or stricter values are not named.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-004
+
+[REQUIREMENT]
+UID: LLR-BRF-009
+STATUS: Active
+STATEMENT: >>>
+The brief's cross-checks are: `different_datasets` (warning) when the analyses come from more than one dataset; `areas_differ` (warning) when the analyses' bounding boxes form more than one group linked by overlap; `several_runs` (info) per kind run more than once; `aircraft_exceeds_assumption` (warning) when the operation's aircraft is larger or faster than a ground-risk run assumed (by more than 1e-9); `window_date_differs` (warning) when an environment run's `date` is not the local date of the planned start; `non_default_parameters` (warning) per analysis with departures (LLR-BRF-008). Warnings with the same code and message are given once.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py, tests/api/test_briefs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-003
+
+[REQUIREMENT]
+UID: LLR-BRF-010
+STATUS: Active
+STATEMENT: >>>
+The cross-check `datapack_changed` (warning) is given for an analysis that recorded a `datapack_sha256` when `packs` holds a manifest of the same pack name whose `content_sha256` differs from it (including a manifest without one); the message names the pack and asks for the analysis to be run again. No warning is given when the pack is not in `packs`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-003
+
+[REQUIREMENT]
+UID: LLR-BRF-011
+STATUS: Active
+STATEMENT: >>>
+With a `signing_key_id` the provenance holds that id and `signed_note(id)`; without one it holds no id and `UNSIGNED_NOTE` ("Not signed: these SHA-256 values detect accidental corruption, not deliberate edits; ..."). Both are inside the brief hash.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-006
+
+[REQUIREMENT]
+UID: LLR-BRF-012
+STATUS: Active
+STATEMENT: >>>
+`render_brief_html` returns one HTML page that loads nothing: it carries the Content-Security-Policy `default-src 'none'; style-src 'unsafe-inline'`, inline CSS only, no script, and an inline SVG map. Every text from the brief (title, operator, notes, facts, table cells, notes, provenance values) passes through HTML escaping; table rows are cut to 5 with "Showing n of N rows" when there are more.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+No HLR asks for a self-contained, escaped page; REQ-BRF-006 (the bundle that holds it) is the nearest parent. The escaping keeps text from uploads and operators from becoming markup in the page.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-006
+
+[REQUIREMENT]
+UID: LLR-BRF-013
+STATUS: Active
+STATEMENT: >>>
+The page shows the evidence notice at the top and "Evidence, not authorisation." with "No go/no-go, no flight plan, no waypoints." at the foot; each part's disclaimer; every not-assessed section in one "Not assessed in this brief" list; and, when the brief has a watermark, a watermark element and a banner naming the synthetic data, in which case the `synthetic_data` and `synthetic_datapack` cross-checks and notes are not repeated.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-005
+- TYPE: Parent
+  VALUE: REQ-BRF-008
+
+[REQUIREMENT]
+UID: LLR-BRF-014
+STATUS: Active
+STATEMENT: >>>
+`brief_map_layers` takes, per analysis, only the key layers listed for its kind (a per-feature batch: its `features` layer), at most 2,000 features per layer and only features whose geometry is an object, adds the pilot position when it has two coordinates, and orders layers areas first, then lines, then points. `render_map_svg` with no drawable coordinates returns the text "No geometry with known coordinates to draw." instead of a map.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py
+ALLOCATION: core
+DERIVED: Yes
+COMMENT: >>>
+The map is an overview of the evidence, not navigation; no HLR names it. Nearest parent REQ-BRF-001.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-001
+
+[REQUIREMENT]
+UID: LLR-BRF-015
+STATUS: Active
+STATEMENT: >>>
+`verify_bundle` reads the zip in memory and never extracts it. Before reading content it refuses, as a problem in the report: a symbolic link or an unsafe entry name (`unsafe_archive`), an encrypted entry (`unsupported_format`), a name given twice (`unsafe_archive`), more than 1,000 files (`too_many_files`), more than 256 MB declared; while reading, more than 256 MB read (`archive_too_large`), a JSON file over 16 MB (`archive_too_large`) or not UTF-8 JSON (`corrupt_file`). A file that is not a readable zip gives the problem "not a readable zip file: ..." and `signature = None`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_verify_bundle.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-006
+
+[REQUIREMENT]
+UID: LLR-BRF-016
+STATUS: Active
+STATEMENT: >>>
+`verify_bundle` requires `provenance.json` with a `bundle.entries` list whose entries each have a string `name`, an integer `bytes` and a string `sha256` (else `corrupt_file`). Each listed entry is re-hashed: a problem when it names `provenance.json` or `signature.json` or is listed twice, is missing, or differs in size or SHA-256 (compared in lower case); every entry present but not listed is a problem. `files` counts the matching entries; the report is OK only with no problem.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_verify_bundle.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-006
+
+[REQUIREMENT]
+UID: LLR-BRF-017
+STATUS: Active
+STATEMENT: >>>
+Signature check: without `signature.json` the signature is `absent`, a problem only when a public key was given. A `signature.json` without string `algorithm`, `key_id` and `signature` is `invalid`. Without a public key it is `not_checked`. With one, it is `valid` only when the algorithm is Ed25519, `signed_file` is absent or `provenance.json`, `key_id` equals the key's id, and the Ed25519 signature verifies over the exact bytes of `provenance.json`; otherwise `invalid` with the reason as a problem.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_verify_bundle.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-006
+
+[REQUIREMENT]
+UID: LLR-BRF-018
+STATUS: Active
+STATEMENT: >>>
+`key_id(public_key)` is the first 16 hex characters of the SHA-256 of the raw 32-byte public key. `BriefSigner.sign(data)` returns `algorithm` "Ed25519", `key_id`, `signed_file` "provenance.json" and the base64 signature. `BriefSigner.from_file` accepts only an unencrypted PEM Ed25519 private key (`ValueError` otherwise). `write_new_key` creates the key file exclusively with mode 0600 and never overwrites an existing file. `parse_public_key` accepts base64 text, a file holding it, or a PEM Ed25519 public key, and refuses a decoded key that is not 32 bytes (`ValueError`). Without the `cryptography` package these raise `RuntimeError`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_verify_bundle.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-006
+
+[REQUIREMENT]
+UID: LLR-BRF-019
+STATUS: Active
+STATEMENT: >>>
+`python -m airbrief_core.verify` takes either a bundle (with optional `--public-key`) or `--new-key PATH`, not both and not neither (usage error, exit 2); an unreadable public key or an existing key file is a usage error. It prints one `FAIL` line per problem, the signature state, and exits 0 when the report is OK, else 1.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_verify_bundle.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-006

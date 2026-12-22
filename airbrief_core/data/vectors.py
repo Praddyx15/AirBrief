@@ -77,6 +77,7 @@ class PolygonFeature:
         }
 
 
+# @relation(LLR-RAS-007, scope=function)
 def _load_geojson(source: Path | str | dict[str, Any]) -> dict[str, Any]:
     if isinstance(source, dict):
         return source
@@ -131,6 +132,7 @@ class PointIndex:
         self.lons = np.fromiter((f.lon for f in self.features), dtype=np.float64, count=len(self.features))
         self.lats = np.fromiter((f.lat for f in self.features), dtype=np.float64, count=len(self.features))
 
+    # @relation(LLR-RAS-008, LLR-RAS-009, scope=function)
     @classmethod
     def from_geojson(cls, source: Path | str | dict[str, Any]) -> PointIndex:
         """Build from a GeoJSON file or dict. Non-point geometries use their representative point."""
@@ -158,6 +160,7 @@ class PointIndex:
         mask = (self.lons >= min_lon) & (self.lons <= max_lon) & (self.lats >= min_lat) & (self.lats <= max_lat)
         return np.nonzero(mask)[0]
 
+    # @relation(LLR-RAS-008, scope=function)
     def near(self, lon: float, lat: float, radius_m: float) -> list[tuple[PointFeature, float]]:
         """Features within ``radius_m`` (geodesic) of a point, as ``(feature, distance_m)``, nearest first."""
         from ..geo.geodesic import distance_m
@@ -261,6 +264,7 @@ class PolygonIndex:
     def __bool__(self) -> bool:
         return bool(self.features)
 
+    # @relation(LLR-RAS-009, scope=function)
     def intersecting(self, geom: BaseGeometry) -> list[PolygonFeature]:
         """Polygons intersecting a WGS84 geometry, in index order."""
         if self._tree is None or geom is None or geom.is_empty:
@@ -268,6 +272,7 @@ class PolygonIndex:
         idx = np.sort(np.asarray(self._tree.query(geom, predicate="intersects"), dtype=np.int64))
         return [self.features[int(i)] for i in idx]
 
+    # @relation(LLR-RAS-009, scope=function)
     def contains_xy(self, lons: Sequence[float] | np.ndarray | float, lats: Sequence[float] | np.ndarray | float) -> np.ndarray:
         """Boolean array: is each point inside (or on the edge of) any polygon. Shape follows the inputs."""
         x, y = np.broadcast_arrays(np.asarray(lons, dtype=np.float64), np.asarray(lats, dtype=np.float64))

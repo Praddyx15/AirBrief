@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- made-up zones in the layout of the NATS UAS restrictions dataset (UK AIP ENR 5.1); not real airspace -->
+<message:AIXMBasicMessage xmlns:message="http://www.aixm.aero/schema/5.1/message" xmlns:aixm="http://www.aixm.aero/schema/5.1"
+    xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:xlink="http://www.w3.org/1999/xlink"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" gml:id="msg1">
+  <message:hasMember>
+    <aixm:GeoBorder gml:id="gb1">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000001</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:GeoBorderTimeSlice gml:id="gbts1">
+          <aixm:interpretation>SNAPSHOT</aixm:interpretation>
+          <aixm:name>TEST COAST</aixm:name>
+          <aixm:type>COAST</aixm:type>
+          <aixm:border>
+            <aixm:Curve>
+              <gml:segments>
+                    <gml:GeodesicString interpolation="geodesic">
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0500000 -1.0750000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0600000 -1.0720000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0700000 -1.0780000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0800000 -1.0740000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0900000 -1.0760000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.1000000 -1.0730000</gml:pos></aixm:Point></aixm:pointProperty>
+                    </gml:GeodesicString>
+              </gml:segments>
+            </aixm:Curve>
+          </aixm:border>
+        </aixm:GeoBorderTimeSlice>
+      </aixm:timeSlice>
+    </aixm:GeoBorder>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:Airspace gml:id="as1">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000101</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:AirspaceTimeSlice gml:id="ts1">
+          <aixm:interpretation>SNAPSHOT</aixm:interpretation>
+          <aixm:type>R</aixm:type>
+          <aixm:designator>EGR901</aixm:designator>
+          <aixm:localType>FRZ</aixm:localType>
+          <aixm:name>TESTFIELD</aixm:name>
+          <aixm:geometryComponent>
+            <aixm:AirspaceGeometryComponent>
+              <aixm:operation>BASE</aixm:operation>
+              <aixm:theAirspaceVolume>
+                <aixm:AirspaceVolume>
+                  <aixm:upperLimit uom="FT">2000</aixm:upperLimit>
+                  <aixm:upperLimitReference>SFC</aixm:upperLimitReference>
+                  <aixm:lowerLimit uom="FT">0</aixm:lowerLimit>
+                  <aixm:lowerLimitReference>SFC</aixm:lowerLimitReference>
+                  <aixm:horizontalProjection><aixm:Surface><gml:patches><gml:PolygonPatch><gml:exterior><gml:Ring>
+                <gml:curveMember>
+                  <gml:Curve>
+                    <gml:segments>
+                    <gml:CircleByCenterPoint interpolation="circularArcCenterPointWithRadius" numArc="1">
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0300000 -1.0500000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <gml:radius uom="[nmi_i]">2</gml:radius>
+                    </gml:CircleByCenterPoint>
+                    </gml:segments>
+                  </gml:Curve>
+                </gml:curveMember>
+                  </gml:Ring></gml:exterior></gml:PolygonPatch></gml:patches></aixm:Surface></aixm:horizontalProjection>
+                </aixm:AirspaceVolume>
+              </aixm:theAirspaceVolume>
+            </aixm:AirspaceGeometryComponent>
+          </aixm:geometryComponent>
+          <aixm:annotation><aixm:Note><aixm:purpose>REMARK</aixm:purpose><aixm:translatedNote><aixm:LinguisticNote>
+            <aixm:note lang="eng">FRZ Active H24. Unmanned aircraft flight not permitted unless permission has been granted by Testfield ATC.</aixm:note></aixm:LinguisticNote></aixm:translatedNote></aixm:Note></aixm:annotation>
+        </aixm:AirspaceTimeSlice>
+      </aixm:timeSlice>
+    </aixm:Airspace>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:Airspace gml:id="as2">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000102</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:AirspaceTimeSlice gml:id="ts2">
+          <aixm:interpretation>SNAPSHOT</aixm:interpretation>
+          <aixm:type>R</aixm:type>
+          <aixm:designator>EGR901A</aixm:designator>
+          <aixm:localType>RPZ</aixm:localType>
+          <aixm:name>TESTFIELD RWY 27</aixm:name>
+          <aixm:geometryComponent>
+            <aixm:AirspaceGeometryComponent>
+              <aixm:operation>BASE</aixm:operation>
+              <aixm:theAirspaceVolume>
+                <aixm:AirspaceVolume>
+                  <aixm:upperLimit uom="FT">2000</aixm:upperLimit>
+                  <aixm:upperLimitReference>SFC</aixm:upperLimitReference>
+                  <aixm:lowerLimit uom="FT">0</aixm:lowerLimit>
+                  <aixm:lowerLimitReference>SFC</aixm:lowerLimitReference>
+                  <aixm:horizontalProjection><aixm:Surface><gml:patches><gml:PolygonPatch><gml:exterior><gml:Ring>
+                <gml:curveMember>
+                  <gml:Curve>
+                    <gml:segments>
+                    <gml:GeodesicString interpolation="geodesic">
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0334467 -0.9262073</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0264862 -0.9262258</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0265080 -0.9974938</gml:pos></aixm:Point></aixm:pointProperty>
+                    </gml:GeodesicString>
+                    <gml:ArcByCenterPoint interpolation="circularArcCenterPointWithRadius" numArc="1">
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0300000 -1.0500000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <gml:radius uom="[nmi_i]">2</gml:radius>
+                      <gml:startAngle uom="deg">96.0</gml:startAngle>
+                      <gml:endAngle uom="deg">84.0</gml:endAngle>
+                    </gml:ArcByCenterPoint>
+                    <gml:GeodesicString interpolation="geodesic">
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0334684 -0.9974860</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0334467 -0.9262073</gml:pos></aixm:Point></aixm:pointProperty>
+                    </gml:GeodesicString>
+                    </gml:segments>
+                  </gml:Curve>
+                </gml:curveMember>
+                  </gml:Ring></gml:exterior></gml:PolygonPatch></gml:patches></aixm:Surface></aixm:horizontalProjection>
+                </aixm:AirspaceVolume>
+              </aixm:theAirspaceVolume>
+            </aixm:AirspaceGeometryComponent>
+          </aixm:geometryComponent>
+        </aixm:AirspaceTimeSlice>
+      </aixm:timeSlice>
+    </aixm:Airspace>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:Airspace gml:id="as3">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000103</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:AirspaceTimeSlice gml:id="ts3">
+          <aixm:interpretation>SNAPSHOT</aixm:interpretation>
+          <aixm:type>D</aixm:type>
+          <aixm:designator>EGD903</aixm:designator>
+          <aixm:localType xsi:nil="true" nilReason="unknown"/>
+          <aixm:name>TEST RANGE</aixm:name>
+          <aixm:geometryComponent>
+            <aixm:AirspaceGeometryComponent>
+              <aixm:operation>BASE</aixm:operation>
+              <aixm:theAirspaceVolume>
+                <aixm:AirspaceVolume>
+                  <aixm:upperLimit uom="FL">100</aixm:upperLimit>
+                  <aixm:upperLimitReference>STD</aixm:upperLimitReference>
+                  <aixm:lowerLimit uom="FT">0</aixm:lowerLimit>
+                  <aixm:lowerLimitReference>SFC</aixm:lowerLimitReference>
+                  <aixm:horizontalProjection><aixm:Surface><gml:patches><gml:PolygonPatch><gml:exterior><gml:Ring>
+                <gml:curveMember>
+                  <gml:Curve>
+                    <gml:segments>
+                    <gml:LineStringSegment interpolation="linear">
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0900000 -1.1200000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0900000 -1.0760000</gml:pos></aixm:Point></aixm:pointProperty>
+                    </gml:LineStringSegment>
+                    </gml:segments>
+                  </gml:Curve>
+                </gml:curveMember>
+                <gml:curveMember xlink:href="urn:uuid:00000000-0000-4000-8000-000000000001"/>
+                <gml:curveMember>
+                  <gml:Curve>
+                    <gml:segments>
+                    <gml:LineStringSegment interpolation="linear">
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0600000 -1.0720000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0600000 -1.1200000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0900000 -1.1200000</gml:pos></aixm:Point></aixm:pointProperty>
+                    </gml:LineStringSegment>
+                    </gml:segments>
+                  </gml:Curve>
+                </gml:curveMember>
+                  </gml:Ring></gml:exterior></gml:PolygonPatch></gml:patches></aixm:Surface></aixm:horizontalProjection>
+                </aixm:AirspaceVolume>
+              </aixm:theAirspaceVolume>
+            </aixm:AirspaceGeometryComponent>
+          </aixm:geometryComponent>
+          <aixm:activation><aixm:AirspaceActivation>
+            <aixm:annotation><aixm:Note><aixm:purpose>REMARK</aixm:purpose><aixm:translatedNote><aixm:LinguisticNote>
+              <aixm:note lang="eng">Mon-Fri 0800-1700.</aixm:note></aixm:LinguisticNote></aixm:translatedNote></aixm:Note></aixm:annotation>
+            <aixm:status>AVBL_FOR_ACTIVATION</aixm:status>
+          </aixm:AirspaceActivation></aixm:activation>
+          <aixm:annotation><aixm:Note><aixm:purpose>REMARK</aixm:purpose><aixm:translatedNote><aixm:LinguisticNote>
+            <aixm:note lang="eng">Activity: test firing.</aixm:note></aixm:LinguisticNote></aixm:translatedNote></aixm:Note></aixm:annotation>
+        </aixm:AirspaceTimeSlice>
+      </aixm:timeSlice>
+    </aixm:Airspace>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:Airspace gml:id="as4">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000104</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:AirspaceTimeSlice gml:id="ts4">
+          <aixm:interpretation>SNAPSHOT</aixm:interpretation>
+          <aixm:type>P</aixm:type>
+          <aixm:designator>EGP904</aixm:designator>
+          <aixm:localType xsi:nil="true" nilReason="unknown"/>
+          <aixm:name>TEST PLACE</aixm:name>
+          <aixm:geometryComponent>
+            <aixm:AirspaceGeometryComponent>
+              <aixm:operation>BASE</aixm:operation>
+              <aixm:theAirspaceVolume>
+                <aixm:AirspaceVolume>
+                  <aixm:upperLimit uom="FT">1000</aixm:upperLimit>
+                  <aixm:upperLimitReference>MSL</aixm:upperLimitReference>
+                  <aixm:lowerLimit uom="FT">0</aixm:lowerLimit>
+                  <aixm:lowerLimitReference>SFC</aixm:lowerLimitReference>
+                  <aixm:horizontalProjection><aixm:Surface><gml:patches><gml:PolygonPatch><gml:exterior><gml:Ring>
+                <gml:curveMember>
+                  <gml:Curve>
+                    <gml:segments>
+                    <gml:GeodesicString interpolation="geodesic">
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0000000 -1.1000000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0100000 -1.1000000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0100000 -1.0900000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0000000 -1.0900000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0000000 -1.1000000</gml:pos></aixm:Point></aixm:pointProperty>
+                    </gml:GeodesicString>
+                    </gml:segments>
+                  </gml:Curve>
+                </gml:curveMember>
+                  </gml:Ring></gml:exterior></gml:PolygonPatch></gml:patches></aixm:Surface></aixm:horizontalProjection>
+                </aixm:AirspaceVolume>
+              </aixm:theAirspaceVolume>
+            </aixm:AirspaceGeometryComponent>
+          </aixm:geometryComponent>
+        </aixm:AirspaceTimeSlice>
+      </aixm:timeSlice>
+    </aixm:Airspace>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:Airspace gml:id="as5">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000105</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:AirspaceTimeSlice gml:id="ts5">
+          <aixm:interpretation>SNAPSHOT</aixm:interpretation>
+          <aixm:type>CTR</aixm:type>
+          <aixm:designator>EGCTR9</aixm:designator>
+          <aixm:localType xsi:nil="true" nilReason="unknown"/>
+          <aixm:name>TEST CTR</aixm:name>
+          <aixm:geometryComponent>
+            <aixm:AirspaceGeometryComponent>
+              <aixm:operation>BASE</aixm:operation>
+              <aixm:theAirspaceVolume>
+                <aixm:AirspaceVolume>
+                  <aixm:upperLimit uom="FT">2500</aixm:upperLimit>
+                  <aixm:upperLimitReference>MSL</aixm:upperLimitReference>
+                  <aixm:lowerLimit uom="FT">0</aixm:lowerLimit>
+                  <aixm:lowerLimitReference>SFC</aixm:lowerLimitReference>
+                  <aixm:horizontalProjection><aixm:Surface><gml:patches><gml:PolygonPatch><gml:exterior><gml:Ring>
+                <gml:curveMember>
+                  <gml:Curve>
+                    <gml:segments>
+                    <gml:GeodesicString interpolation="geodesic">
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0000000 -1.1000000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0100000 -1.1000000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0100000 -1.0900000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0000000 -1.0900000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <aixm:pointProperty><aixm:Point><gml:pos>51.0000000 -1.1000000</gml:pos></aixm:Point></aixm:pointProperty>
+                    </gml:GeodesicString>
+                    </gml:segments>
+                  </gml:Curve>
+                </gml:curveMember>
+                  </gml:Ring></gml:exterior></gml:PolygonPatch></gml:patches></aixm:Surface></aixm:horizontalProjection>
+                </aixm:AirspaceVolume>
+              </aixm:theAirspaceVolume>
+            </aixm:AirspaceGeometryComponent>
+          </aixm:geometryComponent>
+        </aixm:AirspaceTimeSlice>
+      </aixm:timeSlice>
+    </aixm:Airspace>
+  </message:hasMember>
+  <message:hasMember>
+    <aixm:Airspace gml:id="as6">
+      <gml:identifier codeSpace="urn:uuid:">00000000-0000-4000-8000-000000000106</gml:identifier>
+      <aixm:timeSlice>
+        <aixm:AirspaceTimeSlice gml:id="ts6">
+          <aixm:interpretation>SNAPSHOT</aixm:interpretation>
+          <aixm:type>R</aixm:type>
+          <aixm:designator>EGR906</aixm:designator>
+          <aixm:localType>FRZ</aixm:localType>
+          <aixm:name>FAR FIELD</aixm:name>
+          <aixm:geometryComponent>
+            <aixm:AirspaceGeometryComponent>
+              <aixm:operation>BASE</aixm:operation>
+              <aixm:theAirspaceVolume>
+                <aixm:AirspaceVolume>
+                  <aixm:upperLimit uom="FT">2000</aixm:upperLimit>
+                  <aixm:upperLimitReference>SFC</aixm:upperLimitReference>
+                  <aixm:lowerLimit uom="FT">0</aixm:lowerLimit>
+                  <aixm:lowerLimitReference>SFC</aixm:lowerLimitReference>
+                  <aixm:horizontalProjection><aixm:Surface><gml:patches><gml:PolygonPatch><gml:exterior><gml:Ring>
+                <gml:curveMember>
+                  <gml:Curve>
+                    <gml:segments>
+                    <gml:CircleByCenterPoint interpolation="circularArcCenterPointWithRadius" numArc="1">
+                      <aixm:pointProperty><aixm:Point><gml:pos>55.0000000 -3.0000000</gml:pos></aixm:Point></aixm:pointProperty>
+                      <gml:radius uom="[nmi_i]">2</gml:radius>
+                    </gml:CircleByCenterPoint>
+                    </gml:segments>
+                  </gml:Curve>
+                </gml:curveMember>
+                  </gml:Ring></gml:exterior></gml:PolygonPatch></gml:patches></aixm:Surface></aixm:horizontalProjection>
+                </aixm:AirspaceVolume>
+              </aixm:theAirspaceVolume>
+            </aixm:AirspaceGeometryComponent>
+          </aixm:geometryComponent>
+        </aixm:AirspaceTimeSlice>
+      </aixm:timeSlice>
+    </aixm:Airspace>
+  </message:hasMember>
+</message:AIXMBasicMessage>

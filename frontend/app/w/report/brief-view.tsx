@@ -8,6 +8,7 @@
 
 import * as React from "react";
 import { AlertTriangle, CheckCircle2, Download, FileJson, FileStack, Loader2, MapPin, Printer, RefreshCw } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -39,6 +40,7 @@ import { analysisKindLabel } from "@/components/workspace/analysis-runner";
 import { VisitorBadge } from "@/components/workspace/status-badges";
 import { DEMO_MODE, describeError, downloadBriefBundle } from "@/lib/api";
 import { formatCoord, formatRelative } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import { analysisParamsSummary } from "@/lib/modules";
 import {
   useAddedByVisitor,
@@ -182,18 +184,20 @@ function positionCandidates(analyses: readonly AnalysisInfo[]): { label: string;
     const r = a.result as unknown as Record<string, unknown>;
     if (a.kind === "line_of_sight" && Array.isArray(r.observers)) {
       for (const o of r.observers as { role?: string; name?: string; lon?: number; lat?: number }[]) {
-        if (o.role === "pilot") add(`Line of sight: ${o.name ?? "pilot"}`, o.lon, o.lat);
+        if (o.role === "pilot") {
+          add(tr("report.brief.candidate.lineOfSight", { name: o.name ?? tr("report.brief.candidate.pilot") }), o.lon, o.lat);
+        }
       }
     }
     const takeoff = r.takeoff as { lon?: number; lat?: number } | null | undefined;
-    if (takeoff) add(`${analysisKindLabel(a.kind)}: take-off point`, takeoff.lon, takeoff.lat);
+    if (takeoff) add(tr("report.brief.candidate.takeoff", { kind: analysisKindLabel(a.kind) }), takeoff.lon, takeoff.lat);
     if (a.kind === "flight_audit") {
       const home = a.result.layers.home?.features[0]?.geometry;
-      if (home && home.type === "Point") add("Flight audit: take-off point", home.coordinates[0], home.coordinates[1]);
+      if (home && home.type === "Point") add(tr("report.brief.candidate.flightAuditTakeoff"), home.coordinates[0], home.coordinates[1]);
     }
     if (a.kind === "show") {
       const origin = (r.frames as { origin?: number[] } | undefined)?.origin;
-      if (origin) add("Drone show: origin", origin[0], origin[1]);
+      if (origin) add(tr("report.brief.candidate.showOrigin"), origin[0], origin[1]);
     }
   }
   return out;
@@ -234,6 +238,7 @@ function AnalysisChoice({
   onToggle: (checked: boolean) => void;
 }) {
   const units = useUnits();
+  const t = useTranslations("report.brief");
   const cameras = useMeta().data?.cameras;
   const id = `brief-analysis-${analysis.id}`;
   const summary = analysisParamsSummary(analysis, units, cameras);
@@ -253,7 +258,11 @@ function AnalysisChoice({
           {analysisKindLabel(analysis.kind)}
         </label>
         <span id={`${id}-detail`} className="block text-xs text-fg-muted">
-          {[summary, `finished ${formatRelative(analysis.finished_at ?? analysis.created_at)}`, analysis.datapack_synthetic ? "synthetic data pack" : null]
+          {[
+            summary,
+            t("finished", { when: formatRelative(analysis.finished_at ?? analysis.created_at) }),
+            analysis.datapack_synthetic ? t("syntheticPack") : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
           {visitor ? <VisitorBadge className="mt-1 flex w-fit" /> : null}
@@ -274,52 +283,49 @@ function AircraftFields({
   presets: Readonly<Record<string, UasPreset>>;
   form: ReturnType<typeof useFormErrors>;
 }) {
+  const t = useTranslations("report.brief");
   const preset = presets[draft.aircraft];
   const custom = draft.aircraft === "custom";
   return (
     <div className="space-y-3">
       <div className="space-y-1.5">
-        <Label htmlFor="brief-aircraft">Aircraft</Label>
+        <Label htmlFor="brief-aircraft">{t("aircraft")}</Label>
         <Select value={draft.aircraft} onValueChange={(v) => update({ aircraft: v })}>
           <SelectTrigger id="brief-aircraft" aria-describedby="brief-aircraft-hint">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">Not given</SelectItem>
+            <SelectItem value="none">{t("notGiven")}</SelectItem>
             {Object.entries(presets).map(([key, p]) => (
               <SelectItem key={key} value={key}>
                 {p.name}
               </SelectItem>
             ))}
-            <SelectItem value="custom">Custom aircraft</SelectItem>
+            <SelectItem value="custom">{t("customAircraft")}</SelectItem>
           </SelectContent>
         </Select>
         <p id="brief-aircraft-hint" className="text-xs text-fg-muted">
-          {preset
-            ? "A class preset with illustrative values; enter your aircraft's own values to replace them."
-            : custom
-              ? "Your aircraft's values. The brief checks them against the ground-risk assumptions."
-              : "Optional. With an aircraft, the brief checks it against the ground-risk assumptions."}
+          {preset ? t("presetHint") : custom ? t("customHint") : t("aircraftHint")}
         </p>
       </div>
       {draft.aircraft !== "none" ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Aircraft name" hint={preset ? `Default: ${preset.name}` : undefined}>
+          <Field label={t("aircraftName")} hint={preset ? t("default", { value: preset.name }) : undefined}>
             {(p) => <Input {...p} value={draft.aircraftName} maxLength={120} onChange={(e) => update({ aircraftName: e.target.value })} />}
           </Field>
           <NumField
-            label="Take-off mass"
+            label={t("takeoffMass")}
             unit="kg"
             value={draft.massKg}
             onChange={(v) => update({ massKg: v })}
             min={0.001}
             max={600000}
             optional
-            hint={preset ? `Default: ${preset.takeoff_mass_kg} kg` : undefined}
+            hint={preset ? t("default", { value: `${preset.takeoff_mass_kg} kg` }) : undefined}
             form={form}
           />
           <NumField
-            label="Max dimension"
+            label={t("maxDimension")}
             unit="m"
             value={draft.dimensionM}
             onChange={(v) => update({ dimensionM: v })}
@@ -327,18 +333,18 @@ function AircraftFields({
             max={100}
             step={0.1}
             optional
-            hint={preset ? `Default: ${preset.max_dimension_m} m` : "Span or rotor-tip to rotor-tip."}
+            hint={preset ? t("default", { value: `${preset.max_dimension_m} m` }) : t("maxDimensionHint")}
             form={form}
           />
           <NumField
-            label="Max speed"
+            label={t("maxSpeed")}
             unit="m/s"
             value={draft.speedMs}
             onChange={(v) => update({ speedMs: v })}
             min={0.1}
             max={350}
             optional
-            hint={preset ? `Default: ${preset.max_speed_ms} m/s` : undefined}
+            hint={preset ? t("default", { value: `${preset.max_speed_ms} m/s` }) : undefined}
             form={form}
           />
         </div>
@@ -349,6 +355,7 @@ function AircraftFields({
 
 export function BriefView({ datasetId, analysisId }: { datasetId: string | null; analysisId: string | null }) {
   const units = useUnits();
+  const t = useTranslations("report.brief");
   const meta = useMeta();
   const presets = meta.data?.uas_presets ?? {};
   const myDatasetRuns = useMyDatasetAnalysisIds(datasetId);
@@ -501,7 +508,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
     try {
       const { blob, filename } = await downloadBriefBundle(submitted.request);
       downloadBlob(blob, filename, "application/zip");
-      toast.success("Bundle downloaded", { description: `${filename}: brief, evidence GeoJSON and KML, CSV tables and provenance.` });
+      toast.success(t("bundleDownloaded"), { description: t("bundleContents", { filename }) });
     } catch (error) {
       const d = describeError(error);
       toast.error(d.title, { description: d.fix ? `${d.message} ${d.fix}` : d.message });
@@ -511,28 +518,27 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
   };
 
   const status = create.isPending
-    ? "Creating the brief…"
+    ? t("creating")
     : create.isError
-      ? "The brief could not be created: see the message below."
+      ? t("createFailed")
       : brief
-        ? `Brief created: ${brief.sections.filter((s) => s.status === "assessed" || s.status === "partial").length} sections with evidence, ${
-            brief.sections.filter((s) => s.status === "not_assessed").length
-          } not assessed, from ${brief.provenance.analyses.length} analys${brief.provenance.analyses.length === 1 ? "is" : "es"}.`
+        ? t("created", {
+            withEvidence: String(brief.sections.filter((s) => s.status === "assessed" || s.status === "partial").length),
+            notAssessed: String(brief.sections.filter((s) => s.status === "not_assessed").length),
+            analyses: brief.provenance.analyses.length,
+          })
         : "";
 
   return (
     <div className="space-y-6">
       <div data-print="hide" className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Operation evidence brief</h1>
-        <p className="max-w-3xl text-sm text-fg-muted">
-          Several analyses and your operation on one A4 page, with the data sources and SHA-256 hashes that let anyone reproduce it.
-          Evidence for planning, not an authorisation: it never says go or no-go.
-        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
+        <p className="max-w-3xl text-sm text-fg-muted">{t("intro")}</p>
       </div>
 
       <form
         data-print="hide"
-        aria-label="Brief contents"
+        aria-label={t("contents")}
         className="grid gap-6 lg:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
@@ -541,12 +547,16 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
       >
         <fieldset className="min-w-0 space-y-2">
           <legend className="text-lg font-semibold">
-            Analyses <span className="num text-sm font-normal text-fg-muted">({chosen.length} of at most {MAX_BRIEF_ANALYSES})</span>
+            {t.rich("analysesLegend", {
+              chosen: String(chosen.length),
+              max: String(MAX_BRIEF_ANALYSES),
+              count: (chunks) => <span className="num text-sm font-normal text-fg-muted">{chunks}</span>,
+            })}
           </legend>
           {loading ? (
             <div aria-busy="true" className="space-y-2">
               <span className="sr-only" role="status">
-                Loading analyses…
+                {t("loadingAnalyses")}
               </span>
               <Skeleton className="h-12 w-full" />
               <Skeleton className="h-12 w-full" />
@@ -554,15 +564,15 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
           ) : all.length === 0 ? (
             <EmptyState
               compact
-              title="No completed analyses yet"
-              description="Run airspace, ground risk or any other module in the workspace, then come back to put them in a brief."
+              title={t("noAnalysesTitle")}
+              description={t("noAnalyses")}
             />
           ) : (
             <>
               {onDataset.length > 0 ? (
                 <div className="space-y-1">
                   <p id="brief-on-dataset" className="text-xs font-medium uppercase tracking-wide text-fg-muted">
-                    This dataset
+                    {t("thisDataset")}
                   </p>
                   <ul aria-labelledby="brief-on-dataset" className="divide-y divide-border rounded border border-border">
                     {onDataset.map((a) => (
@@ -581,7 +591,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
               {fromHistory.length > 0 ? (
                 <div className="space-y-1">
                   <p id="brief-from-history" className="text-xs font-medium uppercase tracking-wide text-fg-muted">
-                    {onDataset.length > 0 ? "Other analyses from your history" : "Analyses from your history"}
+                    {onDataset.length > 0 ? t("otherFromHistory") : t("fromHistory")}
                   </p>
                   <ul aria-labelledby="brief-from-history" className="max-h-72 divide-y divide-border overflow-y-auto rounded border border-border">
                     {fromHistory.map((a) => (
@@ -598,27 +608,20 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
                 </div>
               ) : null}
               <p className="text-xs text-fg-muted">
-                {chosen.length >= MAX_BRIEF_ANALYSES
-                  ? `A brief holds at most ${MAX_BRIEF_ANALYSES} analyses: untick one to add another.`
-                  : "Analyses of different datasets or areas can be combined; the brief then warns."}
+                {chosen.length >= MAX_BRIEF_ANALYSES ? t("atMost", { max: String(MAX_BRIEF_ANALYSES) }) : t("combine")}
               </p>
-              {all.some(addedByVisitor) ? (
-                <p className="text-xs text-fg-muted">
-                  Someone with this dataset&apos;s link ran the analyses marked &ldquo;Added by another visitor&rdquo;. They are not ticked by
-                  default: check their parameters before you add them.
-                </p>
-              ) : null}
+              {all.some(addedByVisitor) ? <p className="text-xs text-fg-muted">{t("visitorRuns")}</p> : null}
             </>
           )}
         </fieldset>
 
         <fieldset className="min-w-0 space-y-4">
-          <legend className="text-lg font-semibold">Operation</legend>
+          <legend className="text-lg font-semibold">{t("operation")}</legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Operator" hint="Company or remote pilot.">
+            <Field label={t("operator")} hint={t("operatorHint")}>
               {(p) => <Input {...p} value={draft.operator} maxLength={200} autoComplete="organization" onChange={(e) => update({ operator: e.target.value })} />}
             </Field>
-            <Field label="Reference" hint="Your job or permission reference.">
+            <Field label={t("reference")} hint={t("referenceHint")}>
               {(p) => <Input {...p} value={draft.reference} maxLength={120} onChange={(e) => update({ reference: e.target.value })} />}
             </Field>
           </div>
@@ -628,10 +631,10 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
             <div className="flex items-start justify-between gap-3">
               <div>
                 <label htmlFor="brief-window" className="text-sm font-medium">
-                  Planned window
+                  {t("plannedWindow")}
                 </label>
                 <p id="brief-window-hint" className="text-xs text-fg-muted">
-                  Local date and times. The brief checks an environment analysis against the date.
+                  {t("plannedWindowHint")}
                 </p>
               </div>
               <Switch
@@ -644,40 +647,39 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
             {draft.windowOn ? (
               <div className="grid gap-3 sm:grid-cols-3">
                 <DateTimeField
-                  label="Date"
+                  label={t("date")}
                   type="date"
                   value={draft.date}
                   onChange={(v) => update({ date: v })}
-                  validate={(v) => (isIsoDate(v) ? null : "Enter a date.")}
+                  validate={(v) => (isIsoDate(v) ? null : t("enterDate"))}
                   form={form}
                 />
                 <DateTimeField
-                  label="From"
+                  label={t("from")}
                   type="time"
                   value={draft.start}
                   onChange={(v) => update({ start: v })}
-                  validate={(v) => (isHhmm(v) ? null : "Enter a time as HH:MM.")}
+                  validate={(v) => (isHhmm(v) ? null : t("enterTime"))}
                   form={form}
                 />
                 <DateTimeField
-                  label="To"
+                  label={t("to")}
                   type="time"
                   value={draft.end}
                   onChange={(v) => update({ end: v })}
-                  validate={(v) => (!isHhmm(v) ? "Enter a time as HH:MM." : v === draft.start ? "Must differ from the start." : null)}
-                  hint={isHhmm(draft.end) && isHhmm(draft.start) && draft.end < draft.start ? "Ends the next day." : undefined}
+                  validate={(v) => (!isHhmm(v) ? t("enterTime") : v === draft.start ? t("differFromStart") : null)}
+                  hint={isHhmm(draft.end) && isHhmm(draft.start) && draft.end < draft.start ? t("nextDay") : undefined}
                   form={form}
                 />
                 <div className="space-y-1.5 sm:col-span-3">
-                  <Label htmlFor="brief-zone">Time zone of the times</Label>
+                  <Label htmlFor="brief-zone">{t("timeZone")}</Label>
                   <Select value={draft.zone} onValueChange={(v) => update({ zone: v })}>
                     <SelectTrigger id="brief-zone">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={BROWSER_ZONE}>
-                        Browser zone ({offsetLabel(browserOffset)}
-                        {zoneName ? `, ${zoneName}` : ""})
+                        {t("browserZone", { offset: offsetLabel(browserOffset), named: zoneName ? "yes" : "no", name: zoneName ?? "" })}
                       </SelectItem>
                       {offsetChoices(draft.zone === BROWSER_ZONE ? null : Number(draft.zone)).map((m) => (
                         <SelectItem key={m} value={String(m)}>
@@ -694,7 +696,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
           <div className="space-y-2">
             <div className="grid gap-3 sm:grid-cols-2">
               <NumField
-                label="Pilot longitude"
+                label={t("pilotLongitude")}
                 unit="°"
                 value={draft.pilotLon}
                 onChange={(v) => update({ pilotLon: v })}
@@ -703,11 +705,11 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
                 step={0.0001}
                 decimals={6}
                 optional
-                validate={(v) => (v === null && draft.pilotLat !== null ? "Enter the longitude too, or clear the latitude." : null)}
+                validate={(v) => (v === null && draft.pilotLat !== null ? t("longitudeToo") : null)}
                 form={form}
               />
               <NumField
-                label="Pilot latitude"
+                label={t("pilotLatitude")}
                 unit="°"
                 value={draft.pilotLat}
                 onChange={(v) => update({ pilotLat: v })}
@@ -716,15 +718,13 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
                 step={0.0001}
                 decimals={6}
                 optional
-                validate={(v) => (v === null && draft.pilotLon !== null ? "Enter the latitude too, or clear the longitude." : null)}
+                validate={(v) => (v === null && draft.pilotLon !== null ? t("latitudeToo") : null)}
                 form={form}
               />
             </div>
-            <p className="text-xs text-fg-muted">
-              Pilot / take-off position (WGS84 degrees), drawn on the brief map.{pilotHalf ? " Enter both values." : ""}
-            </p>
+            <p className="text-xs text-fg-muted">{t("pilotHint", { half: pilotHalf ? "yes" : "no" })}</p>
             {candidates.length > 0 ? (
-              <ul className="flex flex-wrap gap-2" aria-label="Use a position from the analyses">
+              <ul className="flex flex-wrap gap-2" aria-label={t("usePosition")}>
                 {candidates.map((c) => (
                   <li key={`${c.label}-${c.lon}-${c.lat}`}>
                     <Button
@@ -743,7 +743,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
             ) : null}
           </div>
 
-          <Field label="Notes" hint="Printed on the brief as written (at most 2,000 characters).">
+          <Field label={t("notes")} hint={t("notesHint")}>
             {(p) => <Textarea {...p} value={draft.notes} maxLength={2000} rows={3} onChange={(e) => update({ notes: e.target.value })} />}
           </Field>
         </fieldset>
@@ -759,10 +759,10 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
               ) : (
                 <FileStack aria-hidden />
               )}
-              {brief ? "Update brief" : "Create brief"}
+              {brief ? t("update") : t("create")}
             </Button>
             <p className="text-sm text-fg-muted" role="status" aria-live="polite">
-              {chosen.length === 0 && !loading ? "Tick at least one analysis." : status}
+              {chosen.length === 0 && !loading ? t("tickOne") : status}
             </p>
           </div>
           {create.isError ? <ErrorState compact error={create.error} onRetry={() => onCreate()} /> : null}
@@ -771,11 +771,11 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
 
       {/* On paper the sheet starts at the top of the page (no `space-y` margins), as measured. */}
       {brief && submitted ? (
-        <section aria-label="Brief preview" className="space-y-3 print:!mt-0">
+        <section aria-label={t("preview")} className="space-y-3 print:!mt-0">
           <div data-print="hide" className="flex flex-wrap items-center gap-2">
             <Button size="sm" onClick={() => window.print()}>
               <Printer aria-hidden />
-              Print / Save as PDF
+              {t("print")}
             </Button>
             <Button
               size="sm"
@@ -789,7 +789,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
               className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {bundling ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Download aria-hidden />}
-              Download bundle (.zip)
+              {t("downloadBundle")}
             </Button>
             <Button
               size="sm"
@@ -803,36 +803,35 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
               }
             >
               <FileJson aria-hidden />
-              Brief (JSON)
+              {t("json")}
             </Button>
             <p className="flex items-center gap-1.5 text-xs text-fg-muted">
               {pages === 1 ? <CheckCircle2 aria-hidden className="size-4 text-ok" /> : <AlertTriangle aria-hidden className="size-4 text-warn" />}
               {pages > 1
-                ? `Prints on ${pages} A4 pages at ${Math.round(fit * 100)}% text size: untick analyses for a one-page brief.`
+                ? t("printsOnPages", { pages: String(pages), percent: String(Math.round(fit * 100)) })
                 : fit < 1
-                  ? `Prints on one A4 page at ${Math.round(fit * 100)}% text size.`
-                  : "Prints on one A4 page."}
+                  ? t("printsOnePageScaled", { percent: String(Math.round(fit * 100)) })
+                  : t("printsOnePage")}
             </p>
           </div>
           {brief.provenance.brief_sha256 ? (
             <p data-print="hide" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
-              <span>Planning brief for FlightMD: paste this SHA-256 into its upload form to link the flight back here.</span>
+              <span>{t("flightMdLink")}</span>
               <span id="brief-sha256" className="num min-w-0 break-all text-fg">
                 {brief.provenance.brief_sha256}
               </span>
-              <CopyButton text={brief.provenance.brief_sha256} label="Copy the brief SHA-256" targetId="brief-sha256" />
+              <CopyButton text={brief.provenance.brief_sha256} label={t("copyHash")} targetId="brief-sha256" />
             </p>
           ) : null}
           {DEMO_MODE ? (
             <p id="brief-bundle-demo" data-print="hide" className="text-xs text-fg-muted">
-              The bundle (brief.html, evidence GeoJSON and KML, CSV tables, provenance) is built by the AirBrief API: run AirBrief
-              yourself to download it. Printing works here.
+              {t("demoBundle")}
             </p>
           ) : null}
           {stale ? (
             <Alert variant="warn" data-print="hide">
-              <AlertTitle>Out of date</AlertTitle>
-              <AlertDescription>The form changed after this brief was created. Select Update brief to print the current one.</AlertDescription>
+              <AlertTitle>{t("staleTitle")}</AlertTitle>
+              <AlertDescription>{t("stale")}</AlertDescription>
             </Alert>
           ) : null}
 
@@ -844,7 +843,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
               units={units}
               idPrefix="brief"
               fit={fit}
-              fullListNote={DEMO_MODE ? "the analysis exports hold them all." : "the bundle's CSV tables hold them all."}
+              fullListNote={DEMO_MODE ? t("fullListDemo") : t("fullListBundle")}
             />
           </div>
           {/* Hidden copy at the printed width (190 mm) that measures the print scale. */}
@@ -854,7 +853,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
               layers={layers}
               units={units}
               idPrefix="brief-measure"
-              fullListNote={DEMO_MODE ? "the analysis exports hold them all." : "the bundle's CSV tables hold them all."}
+              fullListNote={DEMO_MODE ? t("fullListDemo") : t("fullListBundle")}
               measuring
               sheetRef={measureSheet}
             />
@@ -869,11 +868,12 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
 /**
  * The page box of the printed brief: A4 portrait with 10 mm margins, and "Evidence, not
  * authorisation" with the page number in the margins of every page (CSS page-margin boxes, in a
- * rule of their own so a browser without them keeps the page size).
+ * rule of their own so a browser without them keeps the page size). The page line puts the CSS
+ * counters where its message has the placeholders.
  */
 const PRINT_PAGE_CSS = `@page { size: A4 portrait; margin: 10mm; }
 @page {
-  @top-center { content: "Evidence, not authorisation"; font: 600 7pt system-ui, sans-serif; color: #334155; }
-  @bottom-left { content: "AirBrief operation evidence brief"; font: 7pt system-ui, sans-serif; color: #475569; }
-  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7pt system-ui, sans-serif; color: #475569; }
+  @top-center { content: "${tr("report.brief.printMargin.notice")}"; font: 600 7pt system-ui, sans-serif; color: #334155; }
+  @bottom-left { content: "${tr("report.brief.printMargin.title")}"; font: 7pt system-ui, sans-serif; color: #475569; }
+  @bottom-right { content: "${tr("report.brief.printMargin.page", { page: '" counter(page) "', pages: '" counter(pages) "' })}"; font: 7pt system-ui, sans-serif; color: #475569; }
 }`;

@@ -11,11 +11,12 @@
  */
 
 import { create } from "zustand";
+import app from "@/messages/en/app.json";
 import type { LonLat } from "./coords";
 import { DEFAULT_PIN_RADIUS_M, type PlanDraft, type PlanTool } from "./plan";
 import type { BBoxList, ContextLayerKey, PlaceResult, ZoneProfileKey } from "./types";
 
-export type PlanDialog = "coordinates" | "paste" | null;
+export type PlanDialog = "coordinates" | "paste" | "packBuild" | null;
 
 export interface GoToTarget {
   lon: number;
@@ -36,7 +37,10 @@ export interface PlanState {
   drawing: PlanTool | null;
   /** vertices placed so far in the current drawing */
   vertices: LonLat[];
-  /** pointer position while drawing (rubber band), or null */
+  /**
+   * pointer position while drawing (rubber band), or null. It changes every frame: only the plan
+   * preview reads it, outside React (`usePlanPreview`), so no component should subscribe to it.
+   */
   cursor: LonLat | null;
   /** a defined operation that has not been saved yet */
   draft: PlanDraft | null;
@@ -77,7 +81,7 @@ export const MIN_VERTICES: Record<PlanTool, number> = { pin: 1, line: 2, area: 3
 /** Radius brought into view when going to a place: aerodromes with their 12 km rings, points closer. */
 export const GOTO_RADIUS_M: Record<PlaceResult["kind"], number> = { aerodrome: 14_000, coordinates: 1_500 };
 
-const DRAFT_NAME: Record<PlanTool, string> = { pin: "Pin", line: "Drawn line", area: "Drawn area" };
+const DRAFT_NAME: Record<PlanTool, string> = app.plan.draft;
 
 /** Highest "Go to" sequence number handed out, so a cleared target never reuses one. */
 let lastGoToSeq = 0;

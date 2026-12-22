@@ -4,6 +4,7 @@
  */
 
 import { formatNumber } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import type { DatasetFeatureCollection, LosRadioPath, ObserverRole } from "@/lib/types";
 
 /** Form defaults, the same as the API's (LineOfSightParams). */
@@ -35,19 +36,23 @@ export const FREQUENCY_PRESETS: readonly number[] = [433, 868, 915, 2400, 5800];
 export const TARGET_PRESETS: readonly number[] = [30, 60, 120];
 
 export const ROLE_LABEL: Readonly<Record<ObserverRole, string>> = {
-  pilot: "Remote pilot",
-  observer: "Visual observer",
-  gcs: "Ground station",
+  pilot: tr("lineOfSight.role.pilot"),
+  observer: tr("lineOfSight.role.observer"),
+  gcs: tr("lineOfSight.role.gcs"),
 };
 
 /** Short names used for new rows and on the map. */
-export const ROLE_SHORT: Readonly<Record<ObserverRole, string>> = { pilot: "Pilot", observer: "Observer", gcs: "GCS" };
+export const ROLE_SHORT: Readonly<Record<ObserverRole, string>> = {
+  pilot: tr("lineOfSight.roleShort.pilot"),
+  observer: tr("lineOfSight.roleShort.observer"),
+  gcs: tr("lineOfSight.roleShort.gcs"),
+};
 
 /** Eye height (pilot, observer) or antenna height (ground station) when none is given, metres. */
 export const ROLE_HEIGHT_M: Readonly<Record<ObserverRole, number>> = { pilot: 1.7, observer: 1.7, gcs: 2.0 };
 
-export const RADIO_NOTE = "Geometry only — not a link budget or coverage prediction.";
-export const EVIDENCE_NOTE = "Geometric evidence from the data-pack surface model — not a VLOS approval.";
+export const RADIO_NOTE = tr("lineOfSight.radioNote");
+export const EVIDENCE_NOTE = tr("lineOfSight.evidenceNote");
 
 /** An observer as edited in the panel (positions may still be empty). */
 export interface ObserverDraft {
@@ -119,7 +124,9 @@ export function operationFeatureCount(features: DatasetFeatureCollection | null,
 /** "2.4 GHz" / "868 MHz". */
 export function formatFrequency(mhz: number | null | undefined): string {
   if (mhz === null || mhz === undefined || !Number.isFinite(mhz)) return "—";
-  return mhz >= 1000 ? `${formatNumber(mhz / 1000, { maximumFractionDigits: 3 })} GHz` : `${formatNumber(mhz, { maximumFractionDigits: 1 })} MHz`;
+  return mhz >= 1000
+    ? tr("lineOfSight.ghz", { value: formatNumber(mhz / 1000, { maximumFractionDigits: 3 }) })
+    : tr("lineOfSight.mhz", { value: formatNumber(mhz, { maximumFractionDigits: 1 }) });
 }
 
 export type RadioBand = "clear" | "below" | "blocked" | "unknown";
@@ -140,13 +147,13 @@ export const RADIO_BAND_TONE: Readonly<Record<RadioBand, "ok" | "warn" | "danger
 export function radioBandLabel(band: RadioBand, thresholdPct: number): string {
   switch (band) {
     case "clear":
-      return `Clearance ≥ ${formatNumber(thresholdPct)}%`;
+      return tr("lineOfSight.band.clear", { threshold: formatNumber(thresholdPct) });
     case "below":
-      return `Below ${formatNumber(thresholdPct)}%`;
+      return tr("lineOfSight.band.below", { threshold: formatNumber(thresholdPct) });
     case "blocked":
-      return "Line of sight cut";
+      return tr("lineOfSight.band.blocked");
     default:
-      return "No terrain data";
+      return tr("lineOfSight.band.unknown");
   }
 }
 

@@ -59,6 +59,7 @@ def _v17() -> dict[str, Any]:
 # --- the adapter --------------------------------------------------------------------------------
 
 
+# covers: LLR-AUD-003, LLR-AUD-004
 def test_reads_the_17_fields() -> None:
     track = parse_flightmd_report(_v17())
     info = track.info
@@ -97,6 +98,7 @@ def test_reads_the_17_fields() -> None:
         ("1.5", {}, {"params": []}, "1.7"),
     ],
 )
+# covers: LLR-AUD-003
 def test_later_fields_win_over_an_older_declared_version(
     declared: str | None, metadata: dict[str, Any], finding: dict[str, Any], effective: str
 ) -> None:
@@ -106,16 +108,19 @@ def test_later_fields_win_over_an_older_declared_version(
     assert note is not None and f"treated as schema {effective}" in note
 
 
+# covers: LLR-AUD-003
 def test_declared_17_is_trusted() -> None:
     assert detect_schema_version({"schema_version": "1.7", "metadata": {}}) == ("1.7", None)
 
 
+# covers: LLR-AUD-003
 def test_unknown_major_version_says_so() -> None:
     version, note = detect_schema_version({"schema_version": "2.0", "metadata": {}})
     assert version == "2.0"
     assert note is not None and "newer than this reader" in note
 
 
+# covers: LLR-AUD-004
 def test_gps_times_follow_the_dropped_no_fix_points() -> None:
     report = _v17()
     report["metadata"]["gps_path"][5] = [0, 0, 0]
@@ -133,6 +138,7 @@ def test_gps_times_follow_the_dropped_no_fix_points() -> None:
         "nan",
     ],
 )
+# covers: LLR-AUD-004
 def test_unusable_gps_times_are_dropped_with_a_note(times: Any) -> None:
     report = _v17()
     n = len(report["metadata"]["gps_path"])
@@ -149,6 +155,7 @@ def test_unusable_gps_times_are_dropped_with_a_note(times: Any) -> None:
     assert any("gps_path_t_s" in n for n in track.notes)
 
 
+# covers: LLR-AUD-004
 def test_malformed_optional_fields_never_fail_the_report() -> None:
     report = _v17()
     report["metadata"]["planning_brief_sha256"] = "not-a-hash"
@@ -182,6 +189,7 @@ def test_15_report_is_unchanged() -> None:
 # --- the audit ----------------------------------------------------------------------------------
 
 
+# covers: LLR-AUD-015
 def test_audit_places_findings_on_the_track() -> None:
     result = flight_audit.run(FlightAuditParams(report=_v17()), AnalysisContext())
     by_id = {f.id: f for f in result.findings}
@@ -216,6 +224,7 @@ def test_audit_places_findings_on_the_track() -> None:
     assert result.flight.planning_brief_sha256 == BRIEF_SHA
 
 
+# covers: LLR-AUD-015
 def test_finding_between_two_fixes_is_interpolated() -> None:
     report = _v17()
     report["findings"] = [{"id": "mid", "severity": "info", "title": "Mid", "t_start_s": T0 + 10.5}]
@@ -226,6 +235,7 @@ def test_finding_between_two_fixes_is_interpolated() -> None:
     assert mid.lon == pytest.approx((a.lon + b.lon) / 2, abs=1e-7)
 
 
+# covers: LLR-AUD-015
 def test_without_gps_times_findings_are_listed_not_placed() -> None:
     report = _v17()
     del report["metadata"]["gps_path_t_s"]

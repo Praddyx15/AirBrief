@@ -1,0 +1,207 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: MCP server
+UID: AB-LLR-MCP
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/mcp_server.py`, written from the code as read on 2026-11-22 (RS-13): the tool set, the file confinement, parameter checks, file inputs, data pack and rule choice, the run timeout, the session store and the brief. Design: `docs/lifecycle/06-design/lld-mcp.md`.
+<<<
+
+[REQUIREMENT]
+UID: LLR-MCP-001
+STATUS: Active
+STATEMENT: >>>
+`build_server(datapacks, files, timeout_s=600.0)` returns a server named `airbrief` that offers exactly the tools `list_analyses`, `describe_analysis`, `list_datapacks`, `ingest_file`, `run_analysis`, `audit_flight`, `get_run` and `get_brief`, each annotated read-only (`read_only_hint` true, `open_world_hint` false).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+
+[REQUIREMENT]
+UID: LLR-MCP-002
+STATUS: Active
+STATEMENT: >>>
+`list_analyses` returns `schema_version` and, per registered kind, its metadata without `params_schema`; `describe_analysis(kind)` returns `schema_version` and the kind's metadata with `params_schema`. An unknown kind is refused with the tool error "unknown kind '<kind>'; known: <sorted kinds>".
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+
+[REQUIREMENT]
+UID: LLR-MCP-003
+STATUS: Active
+STATEMENT: >>>
+`list_datapacks` returns `schema_version`, the resolved pack folder and the `info()` of every pack the registry lists under that folder.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+
+[REQUIREMENT]
+UID: LLR-MCP-004
+STATUS: Active
+STATEMENT: >>>
+A file path given to a tool is expanded (`~`), taken relative to the first `--files` folder when not absolute, and resolved with links followed; when the resolved path is not inside one of the `--files` folders the call is refused with "<path> is outside the folders this server reads (<folders>)", and when it is not a file with "no file at <path>". No file is opened before this check.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-002
+
+[REQUIREMENT]
+UID: LLR-MCP-005
+STATUS: Active
+STATEMENT: >>>
+`ingest_file(path, max_features=50)` reads the file with `process_file` and the default ingest limits and returns `schema_version`, the dataset's fields, at most `max(0, max_features)` features without `geometry` and `geometry_wgs84`, and `features_left_out` = feature count minus features shown. An ingest error is returned as "<code>: <message>".
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-MCP-006
+STATUS: Active
+STATEMENT: >>>
+A run refuses an unknown kind as in LLR-MCP-002, checks `params` with `check_json_limits` at 100,000 vertices and validates them with the orchestrator's `validate_params`, the same checks the API applies; every `AirBriefError` raised while checking or running is returned as the tool error "<code>: <message>" (for example `invalid_params: ...` naming the field).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-004
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+
+[REQUIREMENT]
+UID: LLR-MCP-007
+STATUS: Active
+STATEMENT: >>>
+A run whose params hold `zone_dataset_ids` is refused with a tool error telling the caller to pass those zones as `user_zones`; any `dataset_zones` in the params is removed before validation.
+<<<
+VERIFICATION: Test, Inspection
+VERIFICATION_NOTE: tests/core/test_mcp_server.py tests the refusal; the removal of `dataset_zones` was checked by reading `run`.
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-012
+
+[REQUIREMENT]
+UID: LLR-MCP-008
+STATUS: Active
+STATEMENT: >>>
+With `file` given, the run records the file's name, SHA-256 and size as its dataset. For `flight_audit` a file over 10 MiB is refused, and the file is read as UTF-8 JSON (a byte-order mark allowed) into `params.report` unless a report is already given; text that is not JSON is refused with "<file> is not a FlightMD report (JSON)". For an area kind (`airspace`, `ground_risk`, `survey`, `evtol_siting`, `environment`) the file is ingested, `feature_indices` (when given) keeps only those features, and `params.geometry` is set, unless given, to the corridor centreline for a survey with `coverage = "corridor"` and otherwise to the union of the features. A file with any other kind is refused. `audit_flight(report_file, ...)` is a `flight_audit` run with that file.
+<<<
+VERIFICATION: Test, Inspection
+VERIFICATION_NOTE: tests/core/test_mcp_server.py runs an area file and a report file; the 10 MiB limit, the JSON refusal and the corridor case were checked by reading `run`.
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+- TYPE: Parent
+  VALUE: REQ-AUD-001
+
+[REQUIREMENT]
+UID: LLR-MCP-009
+STATUS: Active
+STATEMENT: >>>
+A run uses the named data pack, refused with "no data pack '<name>'; installed: <names or none>" when the registry has none of that name, or else the pack the registry selects for the inputs' bounding box. For `airspace`, `flight_audit`, `evtol_siting` and `evtol_corridor`, `zone_profile` defaults to `custom` when `zone_rules` is given, else to the pack's `rule_profile`, else to `dgca_2021`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ZON-001
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+
+[REQUIREMENT]
+UID: LLR-MCP-010
+STATUS: Active
+STATEMENT: >>>
+With a timeout above 0 s (default 600 s, `--timeout`), a timer sets the run's cancel event when the timeout passes; a run so cancelled is refused with "job_timeout: the analysis ran over <timeout> s and was stopped" and nothing is stored. The timer is cancelled when the run ends. A timeout of 0 or less sets no limit.
+<<<
+VERIFICATION: Inspection
+VERIFICATION_NOTE: Checked by reading `run`; a reliable test needs an analysis slower than the timer, which the synthetic pack does not give.
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-002
+
+[REQUIREMENT]
+UID: LLR-MCP-011
+STATUS: Active
+STATEMENT: >>>
+`run_analysis` and `audit_flight` return `run_id` and the envelope: whole with `detail = "full"`; with `detail = "summary"` (the default) every list longer than 20 items becomes `{"first": <first 20>, "left_out": <rest count>}` and every GeoJSON geometry keeps its type with `coordinates` = "left out (get_run has them)".
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+
+[REQUIREMENT]
+UID: LLR-MCP-012
+STATUS: Active
+STATEMENT: >>>
+Each completed run is kept in memory under a run id of 12 hex digits with its whole envelope, bounding box and dataset; only the last 50 runs are kept, the oldest dropped first. `get_run(run_id)` returns the kept envelope whole, and an id not kept is refused with "no run '<id>' in this session (it keeps the last 50)".
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+
+[REQUIREMENT]
+UID: LLR-MCP-013
+STATUS: Active
+STATEMENT: >>>
+`get_brief(run_ids, operation=None)` refuses an empty list or any id not kept ("no runs ... in this session"), uses each id once in the order first given, validates `operation` as the brief's operation metadata (refused with "invalid operation: ..."), and returns `build_brief` of those runs with the manifests of the installed packs.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-001
+- TYPE: Parent
+  VALUE: REQ-BRF-001
+
+[REQUIREMENT]
+UID: LLR-MCP-014
+STATUS: Active
+STATEMENT: >>>
+`python -m airbrief_core.mcp_server` serves over stdio with `--datapacks` defaulting to `DATAPACK_DIR`, else `data/datapacks`; `--files` repeatable, defaulting to the current folder; `--timeout` in seconds, defaulting to 600.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-MCP-002

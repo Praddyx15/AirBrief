@@ -28,6 +28,7 @@ ASSEMBLY_KINDS: tuple[str, ...] = ("stadium", "sports_centre", "theme_park", "ma
 _NUMBER = re.compile(r"\d[\d,.\s]*")
 
 
+# @relation(LLR-RAS-016, scope=function)
 def parse_capacity(value: Any) -> int | None:
     """People from an OSM ``capacity`` tag (``"40000"``, ``"40,000"``, ``"40 000"``, ``"approx. 5000"``).
 
@@ -69,6 +70,7 @@ class AssemblyFeature:
     props: dict[str, Any] = field(default_factory=dict)
 
 
+# @relation(LLR-RAS-016, scope=function)
 def load_assemblies(source: Path | str | dict[str, Any]) -> list[AssemblyFeature]:
     """Read assembly venues from a GeoJSON file or dict; non-point, non-polygon features are skipped."""
     out: list[AssemblyFeature] = []

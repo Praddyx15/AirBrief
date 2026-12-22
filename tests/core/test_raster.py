@@ -13,6 +13,7 @@ from pyproj import Geod
 from rasterio.transform import from_origin
 from shapely.geometry import LineString, Point, box
 
+from airbrief_core.data.datapack import DataPack
 from airbrief_core.data.raster import RasterSampler, geographic_cell_area_km2
 from airbrief_core.errors import AnalysisError, DataPackError
 
@@ -46,12 +47,14 @@ def plane(tmp_path: Path) -> RasterSampler:
     return RasterSampler(_write(tmp_path / "plane.tif", _plane()), kind="dem")
 
 
+# covers: LLR-RAS-002
 def test_pixel_centres_exact(plane: RasterSampler) -> None:
     lon, lat = _centre(3, 7)
     assert float(plane.sample(lon, lat)) == pytest.approx(100 + 70 + 15)
     assert float(plane.sample(lon, lat, method="nearest")) == pytest.approx(185)
 
 
+# covers: LLR-RAS-002
 def test_bilinear_on_plane_is_exact(plane: RasterSampler) -> None:
     lons = np.array([77.0234, 77.1111, 77.0567])
     lats = np.array([12.9123, 12.8888, 12.9555])
@@ -61,12 +64,14 @@ def test_bilinear_on_plane_is_exact(plane: RasterSampler) -> None:
     np.testing.assert_allclose(plane.sample(lons, lats), expected, atol=1e-4)
 
 
+# covers: LLR-RAS-002
 def test_nearest_picks_containing_pixel(plane: RasterSampler) -> None:
     lon, lat = _centre(4, 2)
     value = plane.sample(lon + 0.004, lat - 0.004, method="nearest")
     assert float(value) == pytest.approx(100 + 20 + 20)
 
 
+# covers: LLR-RAS-002
 def test_outside_is_nan_and_shape_preserved(plane: RasterSampler) -> None:
     lons = np.array([[76.5, 77.05], [77.05, 77.3]])
     lats = np.array([[12.95, 12.95], [13.5, 12.95]])
@@ -76,12 +81,14 @@ def test_outside_is_nan_and_shape_preserved(plane: RasterSampler) -> None:
     assert math.isfinite(out[0, 1])
 
 
+# covers: LLR-RAS-002
 def test_edges_are_inside(plane: RasterSampler) -> None:
     # The outer half-pixel is still inside the raster and is clamped, not NaN.
     assert float(plane.sample(ORIGIN_LON + 1e-9, ORIGIN_LAT - 1e-9)) == pytest.approx(100.0, abs=1e-3)
     assert plane.bounds == pytest.approx((77.0, 12.8, 77.2, 13.0))
 
 
+# covers: LLR-RAS-001, LLR-RAS-002
 def test_nodata_is_nan_and_excluded_from_neighbours(tmp_path: Path) -> None:
     arr = _plane()
     arr[5, 5] = -9999.0
@@ -94,11 +101,13 @@ def test_nodata_is_nan_and_excluded_from_neighbours(tmp_path: Path) -> None:
     assert np.isnan(sampler.array[5, 5])
 
 
+# covers: LLR-RAS-002
 def test_invalid_method(plane: RasterSampler) -> None:
     with pytest.raises(AnalysisError):
         plane.sample(77.05, 12.95, method="cubic")  # type: ignore[arg-type]
 
 
+# covers: LLR-RAS-001
 def test_missing_file_raises(tmp_path: Path) -> None:
     sampler = RasterSampler(tmp_path / "nope.tif")
     with pytest.raises(DataPackError) as info:
@@ -106,6 +115,7 @@ def test_missing_file_raises(tmp_path: Path) -> None:
     assert info.value.code == "layer_missing"
 
 
+# covers: LLR-RAS-003
 def test_cell_area_known_values() -> None:
     # 1 deg x 1 deg at the equator is about 12,308 km².
     assert float(geographic_cell_area_km2(0.0, 1.0, 1.0)) == pytest.approx(12_308.8, rel=1e-3)
@@ -117,6 +127,7 @@ def test_cell_area_known_values() -> None:
     assert float(geographic_cell_area_km2(12.9, 12.91, 0.01)) == pytest.approx(abs(area) / 1e6, rel=1e-6)
 
 
+# covers: LLR-RAS-004
 def test_population_density_and_integral(tmp_path: Path) -> None:
     people = np.full((20, 20), 100.0)
     pop = RasterSampler(_write(tmp_path / "pop.tif", people, nodata=-99999.0), kind="population")
@@ -130,6 +141,7 @@ def test_population_density_and_integral(tmp_path: Path) -> None:
     assert pop.integrate_density(LineString([(77.05, 12.9), (77.1, 12.9)])) == 0.0
 
 
+# covers: LLR-RAS-004
 def test_integral_ignores_area_outside_raster(tmp_path: Path) -> None:
     people = np.full((20, 20), 50.0)
     pop = RasterSampler(_write(tmp_path / "pop2.tif", people, nodata=-99999.0))
@@ -137,6 +149,7 @@ def test_integral_ignores_area_outside_raster(tmp_path: Path) -> None:
     assert pop.integrate_density(half_outside, step_m=100) == pytest.approx(5 * 10 * 50.0, rel=0.03)
 
 
+# covers: LLR-RAS-005
 def test_slope_on_tilted_plane(tmp_path: Path) -> None:
     geod = Geod(ellps="WGS84")
     res = 0.0005
@@ -157,6 +170,7 @@ def test_slope_on_tilted_plane(tmp_path: Path) -> None:
     assert math.isnan(float(flat.slope_deg(70.0, 10.0)))
 
 
+# covers: LLR-RAS-006
 def test_stats(plane: RasterSampler) -> None:
     poly = box(77.02, 12.85, 77.08, 12.95)
     s = plane.stats(poly, step_m=500)
@@ -171,6 +185,7 @@ def test_stats(plane: RasterSampler) -> None:
     assert empty["valid"] == 0 and empty["mean"] is None
 
 
+# covers: LLR-RAS-001
 def test_lazy_load_is_thread_safe(tmp_path: Path) -> None:
     sampler = RasterSampler(_write(tmp_path / "threads.tif", _plane()))
     lons = np.linspace(77.01, 77.19, 50)
@@ -186,6 +201,7 @@ def test_lazy_load_is_thread_safe(tmp_path: Path) -> None:
         np.testing.assert_array_equal(d, dens[0])
 
 
+# covers: LLR-RAS-006
 def test_info(plane: RasterSampler) -> None:
     info = plane.info()
     assert info["rows"] == 20 and info["cols"] == 20
@@ -193,7 +209,7 @@ def test_info(plane: RasterSampler) -> None:
     assert 1000 < info["resolution_m"] < 1200
 
 
-def test_synthetic_pack_rasters(synthetic_pack) -> None:  # type: ignore[no-untyped-def]
+def test_synthetic_pack_rasters(synthetic_pack: DataPack) -> None:
     dem = synthetic_pack.dem()
     pop = synthetic_pack.population()
     assert dem is not None and pop is not None

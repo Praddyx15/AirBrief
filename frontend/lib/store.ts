@@ -66,7 +66,8 @@ function browserStorage(): StateStorage {
 
 export type Units = "metric" | "imperial";
 export type ReduceMotionPref = "system" | "on" | "off";
-export type BasemapId = "openfreemap" | "none";
+export type BasemapId = "openfreemap" | "pmtiles" | "none";
+const BASEMAPS: readonly BasemapId[] = ["openfreemap", "pmtiles", "none"];
 
 export interface SettingsState {
   units: Units;
@@ -95,7 +96,7 @@ export type ChoiceKey = "bandCeiling" | "unverifiedBand" | "ed318Limits";
 const CHOICE_KEYS: readonly ChoiceKey[] = ["bandCeiling", "unverifiedBand", "ed318Limits"];
 
 function envBasemap(): BasemapId {
-  return process.env.NEXT_PUBLIC_BASEMAP === "none" ? "none" : "openfreemap";
+  return oneOf(process.env.NEXT_PUBLIC_BASEMAP, BASEMAPS, "openfreemap");
 }
 
 export const DEFAULT_SETTINGS: Pick<
@@ -161,7 +162,7 @@ export const useSettings = create<SettingsState>()(
             p.reduceMotion === "on" || p.reduceMotion === "off" || p.reduceMotion === "system"
               ? p.reduceMotion
               : current.reduceMotion,
-          basemap: p.basemap === "none" || p.basemap === "openfreemap" ? p.basemap : current.basemap,
+          basemap: oneOf(p.basemap, BASEMAPS, current.basemap),
           flightmdUrl: typeof p.flightmdUrl === "string" ? p.flightmdUrl : current.flightmdUrl,
           ...choices,
           // older saves: `true` is from before each choice was tracked, when setting any one

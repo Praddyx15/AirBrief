@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Command as CommandPrimitive } from "cmdk";
 import { Search } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog";
 
@@ -31,16 +32,17 @@ export interface CommandDialogProps extends React.ComponentPropsWithoutRef<typeo
 /** Command palette in a dialog. The Ctrl/Cmd+K listener lives in layout/command-palette.tsx. */
 export function CommandDialog({
   children,
-  title = "Command palette",
-  description = "Search for commands, modules, datasets and features.",
+  title,
+  description,
   commandProps,
   ...props
 }: CommandDialogProps) {
+  const t = useTranslations("ui.commandDialog");
   return (
     <Dialog {...props}>
       <DialogContent className="top-[15dvh] max-w-xl translate-y-0 gap-0 overflow-hidden p-0" hideClose>
-        <DialogTitle className="sr-only">{title}</DialogTitle>
-        <DialogDescription className="sr-only">{description}</DialogDescription>
+        <DialogTitle className="sr-only">{title ?? t("title")}</DialogTitle>
+        <DialogDescription className="sr-only">{description ?? t("description")}</DialogDescription>
         <Command
           loop
           className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-fg-muted"

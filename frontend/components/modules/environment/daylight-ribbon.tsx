@@ -10,6 +10,7 @@
 
 import * as React from "react";
 import { Table2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { formatDuration } from "@/lib/format";
 import { DAYLIGHT_SEGMENT_LABEL, DAYLIGHT_STATUS_LABEL } from "@/lib/labels";
 import type { DaylightCheck, DaylightSegmentKind, DaylightSegmentStatus, TimeSegment } from "@/lib/types";
@@ -70,6 +71,7 @@ export interface DaylightRibbonProps {
 }
 
 export function DaylightRibbon({ daylight, offsetLabel, dateLabel }: DaylightRibbonProps) {
+  const t = useTranslations("environment");
   const [asTable, setAsTable] = React.useState(false);
   const titleId = React.useId();
   const captionId = React.useId();
@@ -99,7 +101,7 @@ export function DaylightRibbon({ daylight, offsetLabel, dateLabel }: DaylightRib
 
   const description = [
     daylight.segments.map((s) => `${DAYLIGHT_SEGMENT_LABEL[s.kind]} ${span(s)}`).join(", "),
-    planned ? `Planned window ${span(planned)}: ${daylight.statement}` : null,
+    planned ? t("ribbon.plannedWindowStatement", { span: span(planned), statement: daylight.statement }) : null,
   ]
     .filter(Boolean)
     .join(". ");
@@ -110,10 +112,10 @@ export function DaylightRibbon({ daylight, offsetLabel, dateLabel }: DaylightRib
     <figure className="space-y-2" aria-labelledby={titleId}>
       <div className="flex items-center justify-between gap-2">
         <figcaption id={titleId} className="text-xs font-medium uppercase tracking-wide text-fg-muted">
-          Daylight on {dateLabel} ({offsetLabel})
+          {t("ribbon.title", { date: dateLabel, offset: offsetLabel })}
         </figcaption>
         <Button type="button" variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)} aria-pressed={asTable}>
-          <Table2 aria-hidden /> {asTable ? "Show ribbon" : "Show table"}
+          <Table2 aria-hidden /> {asTable ? t("ribbon.showRibbon") : t("ribbon.showTable")}
         </Button>
       </div>
 
@@ -122,15 +124,15 @@ export function DaylightRibbon({ daylight, offsetLabel, dateLabel }: DaylightRib
         <div role="region" aria-labelledby={captionId} tabIndex={0} className="max-h-64 overflow-auto rounded border border-border">
           <table className="w-full text-xs">
             <caption id={captionId} className="sr-only">
-              Night, civil twilight and day on {dateLabel}, local time {offsetLabel}
+              {t("ribbon.caption", { date: dateLabel, offset: offsetLabel })}
             </caption>
             <thead className="sticky top-0 bg-surface">
               <tr>
-                <th scope="col" className="px-2 py-1 text-left font-medium">Sun</th>
-                <th scope="col" className="px-2 py-1 text-left font-medium">Profile</th>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Start</th>
-                <th scope="col" className="px-2 py-1 text-right font-medium">End</th>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Duration</th>
+                <th scope="col" className="px-2 py-1 text-left font-medium">{t("ribbon.sun")}</th>
+                <th scope="col" className="px-2 py-1 text-left font-medium">{t("ribbon.profile")}</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("ribbon.start")}</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("ribbon.end")}</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("ribbon.duration")}</th>
               </tr>
             </thead>
             <tbody>
@@ -194,7 +196,7 @@ export function DaylightRibbon({ daylight, offsetLabel, dateLabel }: DaylightRib
         </div>
       )}
 
-      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-muted" aria-label="Ribbon legend">
+      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-muted" aria-label={t("ribbon.legend")}>
         {(["day", "civil_twilight", "night"] as const).map((k) => (
           <li key={k} className="flex items-center gap-1.5">
             <span aria-hidden className="inline-block h-3 w-5 rounded-sm border border-border" style={KIND_STYLE[k]} />
@@ -204,7 +206,7 @@ export function DaylightRibbon({ daylight, offsetLabel, dateLabel }: DaylightRib
         {planned ? (
           <li className="flex items-center gap-1.5">
             <span aria-hidden className="inline-block h-3 w-5 rounded-sm border-2 border-fg" />
-            Planned window {span(planned)}
+            {t("ribbon.plannedWindow", { span: span(planned) })}
           </li>
         ) : null}
         {(["allowed", "lighting", "outside"] as const)

@@ -18,8 +18,10 @@
  */
 
 import { useId, useMemo } from "react";
+import { useTranslations } from "next-intl";
 import { ZONE_HEX, ZONE_LABEL, zoneSwatchStyle } from "@/lib/colors";
 import { formatLength } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import type { Units } from "@/lib/store";
 import type { AglBand, Feature, Geometry, Position, ZoneKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -78,9 +80,9 @@ const AGL_BANDS: readonly AglBand[] = ["ok", "near", "over"];
 
 /** Same colours and words as the workspace flight-audit legend. */
 const BAND_STYLE: Readonly<Record<AglBand, { color: string; label: string }>> = {
-  ok: { color: "var(--ok)", label: "Below the limit" },
-  near: { color: "var(--warn)", label: "Within 10 m of the limit" },
-  over: { color: "var(--danger)", label: "Above the limit" },
+  ok: { color: "var(--ok)", label: tr("report.geometry.belowLimit") },
+  near: { color: "var(--warn)", label: tr("report.geometry.nearLimit") },
+  over: { color: "var(--danger)", label: tr("report.geometry.aboveLimit") },
 };
 
 function isBand(value: unknown): value is AglBand {
@@ -316,6 +318,7 @@ function Swatch({ entry }: { entry: LegendEntry }) {
 }
 
 export function GeometrySvg({ layers, title, units, className, width = 800, minHeight = 260, maxHeight = 640 }: GeometrySvgProps) {
+  const t = useTranslations("report.geometry");
   const uid = useId().replace(/:/g, "");
   const projection = useMemo(() => buildProjection(layers, width, minHeight, maxHeight), [layers, width, minHeight, maxHeight]);
 
@@ -402,7 +405,7 @@ export function GeometrySvg({ layers, title, units, className, width = 800, minH
   if (!projection) {
     return (
       <div className={cn("flex h-40 items-center justify-center rounded border border-border text-sm text-fg-muted", className)}>
-        No geometry with known coordinates to draw.
+        {t("noGeometry")}
       </div>
     );
   }
@@ -422,9 +425,11 @@ export function GeometrySvg({ layers, title, units, className, width = 800, minH
       >
         <title id={`${uid}-title`}>{title}</title>
         <desc id={`${uid}-desc`}>
-          {`${featureCount} features in ${layers.length} layer${layers.length === 1 ? "" : "s"}: ${layers
-            .map((l) => `${l.label} (${l.features.length})`)
-            .join(", ")}. North is up.`}
+          {t("description", {
+            features: String(featureCount),
+            layers: layers.length,
+            list: layers.map((l) => `${l.label} (${l.features.length})`).join(", "),
+          })}
         </desc>
         <defs>
           <pattern id={`${uid}-zone-green`} width="8" height="8" patternUnits="userSpaceOnUse">
@@ -522,7 +527,7 @@ export function GeometrySvg({ layers, title, units, className, width = 800, minH
         <g transform={`translate(${W - 24} 30)`} aria-hidden>
           <path d="M0,-12 L5,4 L0,0 L-5,4 Z" style={{ fill: "var(--text)" }} />
           <text x="0" y="16" textAnchor="middle" fontSize="10" style={{ fill: "var(--text-muted)" }}>
-            N
+            {t("north")}
           </text>
         </g>
         {/* scale bar */}
@@ -539,7 +544,7 @@ export function GeometrySvg({ layers, title, units, className, width = 800, minH
         </g>
       </svg>
       <figcaption>
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted" aria-label="Legend">
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted" aria-label={t("legend")}>
           {legend.map((entry) => (
             <li key={entry.key} className="flex items-center gap-1.5">
               <Swatch entry={entry} />
@@ -548,9 +553,7 @@ export function GeometrySvg({ layers, title, units, className, width = 800, minH
             </li>
           ))}
         </ul>
-        <p className="mt-1 text-2xs text-fg-muted">
-          Equirectangular overview, north up. Not for navigation.
-        </p>
+        <p className="mt-1 text-2xs text-fg-muted">{t("caption")}</p>
       </figcaption>
     </figure>
   );

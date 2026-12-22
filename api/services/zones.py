@@ -1,10 +1,12 @@
-"""Zones from datasets for the airspace check, the stored zone profile, and ED-318 exports.
+"""Zones from datasets for the airspace check and the flight audit, the stored zone profile, and
+ED-318 exports.
 
 ``zone_dataset_ids`` name datasets whose polygons become zones (``dataset_zones`` in the stored
 parameters). A dataset is read by its id like any other (possession of the id is read access):
-at most 10 datasets, only features whose bounding box meets the checked geometry (widened by
-~1 km), at most 5,000 zones in all, read as ``zone_mappings`` says. A request's own
-``dataset_zones`` are always replaced, so the 5,000 cap is the server's, not a client's.
+at most 10 datasets, only features whose bounding box meets the checked geometry, or the flown
+track and its training area (widened by ~1 km, or the footprint buffer if wider), at most 5,000
+zones in all, read as ``zone_mappings`` says. A request's own ``dataset_zones`` are always
+replaced, so the 5,000 cap is the server's, not a client's.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from airbrief_core.errors import AirBriefError
 from airbrief_core.geo.transform import geojson_to_geometry
+from airbrief_core.inputs import ZONE_PROFILE_KINDS as ZONE_PROFILE_KINDS
 from airbrief_core.io.geozones import Ed318Limits, to_ed318, zone_from_properties
 from airbrief_core.models.common import UserZone, ZoneKind
 from airbrief_core.models.zones import MAX_DATASET_ZONES, MAX_ZONE_DATASETS, ZoneLayerMapping
@@ -32,7 +35,15 @@ the flyability grid reaches 50 m beyond lines and points."""
 _POLYGONS = ("Polygon", "MultiPolygon")
 
 
-def _reach(geometry: Any) -> tuple[float, float, float, float] | None:
+Bounds = tuple[float, float, float, float]
+
+
+def _widen(bounds: Bounds, margin: float = REACH_MARGIN_DEG) -> Bounds:
+    min_lon, min_lat, max_lon, max_lat = bounds
+    return min_lon - margin, min_lat - margin, max_lon + margin, max_lat + margin
+
+
+def _reach(geometry: Any) -> Bounds | None:
     if not isinstance(geometry, dict):
         return None
     try:
@@ -41,9 +52,7 @@ def _reach(geometry: Any) -> tuple[float, float, float, float] | None:
         return None
     if geom.is_empty:
         return None
-    min_lon, min_lat, max_lon, max_lat = geom.bounds
-    m = REACH_MARGIN_DEG
-    return min_lon - m, min_lat - m, max_lon + m, max_lat + m
+    return _widen(geom.bounds)
 
 
 def _mapping(raw: Any, dataset_id: str) -> ZoneLayerMapping:
@@ -53,7 +62,6 @@ def _mapping(raw: Any, dataset_id: str) -> ZoneLayerMapping:
         raise invalid_params_error(exc, prefix=f"params.zone_mappings.{dataset_id}") from exc
 
 
-ZONE_PROFILE_KINDS = frozenset({"airspace", "flight_audit", "evtol_siting", "evtol_corridor"})
 
 ASSESSMENT_CHOICES: dict[str, dict[str, str]] = {
     "flight_audit": {"band_ceiling": "exceedance"},
@@ -63,22 +71,25 @@ ASSESSMENT_CHOICES: dict[str, dict[str, str]] = {
 """The user's assessment choices per kind, with their defaults (docs/features/choices.md)."""
 
 
-def record_zone_profile(params: dict[str, Any], kind: str = "airspace") -> None:
-    """Store the zone profile a run uses (airspace, flight audit, eVTOL) and its assessment choices."""
+def record_zone_profile(params: dict[str, Any], kind: str = "airspace", default: str = "dgca_2021") -> None:
+    """Store the zone profile a run uses (airspace, flight audit, eVTOL) and its assessment choices.
+    ``default`` is the pack's ``rule_profile`` when it has one."""
     # explicitly, so a later change of the default never changes what a stored run meant
-    params.setdefault("zone_profile", "custom" if params.get("zone_rules") is not None else "dgca_2021")
+    params.setdefault("zone_profile", "custom" if params.get("zone_rules") is not None else default)
     for key, default in ASSESSMENT_CHOICES.get(kind, {}).items():
         params.setdefault(key, default)
 
 
-def resolve_zone_inputs(session: Session, params: dict[str, Any]) -> None:
-    """Record the zone profile an airspace check runs with, and fill ``params["dataset_zones"]``
-    from ``params["zone_dataset_ids"]`` (see the module docstring).
+def resolve_zone_inputs(session: Session, params: dict[str, Any], kind: str = "airspace",
+                        bounds: Bounds | None = None, default_profile: str = "dgca_2021") -> None:
+    """Record the zone profile a run uses, and fill ``params["dataset_zones"]`` from
+    ``params["zone_dataset_ids"]`` (see the module docstring). ``bounds`` is the flight audit's
+    track and training area; an airspace check reaches from its geometry.
 
     Raises ``not_found`` / ``dataset_not_ready`` for a dataset, ``invalid_params`` for a dataset
     without polygons or a value out of range, ``too_many_zones`` past 5,000 zones.
     """
-    record_zone_profile(params)
+    record_zone_profile(params, kind, default_profile)
     params.pop("dataset_zones", None)
     ids = params.get("zone_dataset_ids")
     if not ids:
@@ -90,7 +101,12 @@ def resolve_zone_inputs(session: Session, params: dict[str, Any]) -> None:
     if not isinstance(mappings, dict):
         raise ApiError("invalid_params", "zone_mappings must map dataset ids to column mappings.",
                        details={"field": "zone_mappings"})
-    reach = _reach(params.get("geometry"))
+    if bounds is None:
+        reach = _reach(params.get("geometry"))
+    else:
+        # zones within the footprint buffer of the track count too
+        buffer_deg = float(params.get("footprint_buffer_m") or 0) / 111_000
+        reach = _widen(bounds, max(REACH_MARGIN_DEG, buffer_deg + 0.001))
     zones: list[dict[str, Any]] = []
     for dataset_id in dict.fromkeys(ids):
         row = get_dataset(session, dataset_id)

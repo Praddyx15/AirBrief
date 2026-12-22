@@ -94,6 +94,7 @@ function parseString(raw: string | null): string | null {
 }
 
 /** Parse workspace params from any URLSearchParams-like source. */
+// @relation(LLR-WEB-005, scope=function)
 export function parseWorkspaceParams(params: Pick<URLSearchParams, "get">): WorkspaceParams {
   const featureIndices = parseIndices(params.get(PARAM.feature));
   const moduleRaw = params.get(PARAM.module);

@@ -18,6 +18,7 @@
 import * as React from "react";
 import { useQueries } from "@tanstack/react-query";
 import { describeError, type ApiError } from "@/lib/api";
+import { tr } from "@/lib/messages";
 import { MODULE_META, moduleForKind } from "@/lib/modules";
 import { analysisQueryOptions, useCancelAnalysis, useCreateAnalysis } from "@/lib/queries";
 import { moduleAnalysisKey, useUi } from "@/lib/store";
@@ -31,19 +32,13 @@ import { useWorkspaceBreakpoint } from "./use-media-query";
 export function analysisKindLabel(kind: AnalysisKind): string {
   switch (kind) {
     case "airspace":
-      return "Airspace check";
     case "ground_risk":
-      return "Ground risk";
     case "evtol_siting":
-      return "eVTOL siting";
     case "evtol_corridor":
-      return "eVTOL corridor";
     case "show":
-      return "Drone show check";
     case "survey":
-      return "Survey estimate";
     case "flight_audit":
-      return "Flight audit";
+      return tr(`workspace.analysisKind.${kind}`);
     default:
       return MODULE_META[moduleForKind(kind)].label;
   }
@@ -97,7 +92,7 @@ export function useAnalysisStarted(): (analysis: AnalysisInfo) => void {
         // The focused Run button was inside the inspector: continue in the drawer, not on <body>.
         window.requestAnimationFrame(() => document.getElementById("results")?.focus());
       }
-      announce(`${analysisKindLabel(analysis.kind)} started.`);
+      announce(tr("workspace.runner.started", { kind: analysisKindLabel(analysis.kind) }));
     },
     [datasetId, isTablet, module, rememberModuleAnalysis, setDrawerOpen, setRightOpen, trackAnalysis, update],
   );
@@ -129,7 +124,10 @@ export function useAnalysisRunner(): AnalysisRunner {
       } catch (error) {
         const d = describeError(error);
         // Long enough to read the fix; panels that render `error` inline keep it beside the form too.
-        toast.error(`${analysisKindLabel(kind)} could not start`, { description: d.fix ? `${d.message} ${d.fix}` : d.message, duration: 10_000 });
+        toast.error(tr("workspace.runner.startFailed", { kind: analysisKindLabel(kind) }), {
+          description: d.fix ? `${d.message} ${d.fix}` : d.message,
+          duration: 10_000,
+        });
         return null;
       }
     },
@@ -157,20 +155,20 @@ function reportFinished(analysis: AnalysisInfo, { isShown, onShownFinished, onOp
   const withAction = (actionLabel: string) =>
     shown ? {} : { action: { label: actionLabel, onClick: () => onOpen(analysis) }, duration: 10_000 };
   if (analysis.status === "COMPLETED") {
-    toast.success(`${label} finished`, {
+    toast.success(tr("workspace.runner.finished", { kind: label }), {
       id,
-      description: shown ? "Results are in the drawer below the map." : "Its results are ready.",
-      ...withAction("View results"),
+      description: shown ? tr("workspace.runner.inDrawer") : tr("workspace.runner.ready"),
+      ...withAction(tr("workspace.runner.viewResults")),
     });
   } else if (analysis.status === "FAILED") {
-    const d = describeError(analysis.error ?? "The analysis failed.");
-    toast.error(`${label} failed`, {
+    const d = describeError(analysis.error ?? tr("workspace.runner.analysisFailed"));
+    toast.error(tr("workspace.runner.failed", { kind: label }), {
       id,
       description: d.message,
-      ...withAction("View details"),
+      ...withAction(tr("workspace.runner.viewDetails")),
     });
   } else if (analysis.status === "CANCELLED") {
-    toast(`${label} cancelled`, { id });
+    toast(tr("workspace.runner.cancelled", { kind: label }), { id });
   }
   if (shown) onShownFinished?.(analysis);
 }
@@ -213,10 +211,10 @@ export function useCancelJob(): { cancel: (analysis: AnalysisInfo) => void; isPe
   const cancel = React.useCallback(
     (analysis: AnalysisInfo) => {
       mutation.mutate(analysis.id, {
-        onSuccess: () => announce(`Cancelling ${analysisKindLabel(analysis.kind).toLowerCase()}.`),
+        onSuccess: () => announce(tr("workspace.runner.cancelling", { kind: analysisKindLabel(analysis.kind).toLowerCase() })),
         onError: (error) => {
           const d = describeError(error);
-          toast.error("Could not cancel", { description: d.message });
+          toast.error(tr("workspace.runner.cancelFailed"), { description: d.message });
         },
       });
     },

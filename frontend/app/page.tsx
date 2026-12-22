@@ -8,12 +8,12 @@ import { HeroMap } from "@/components/layout/hero-map";
 import { ModuleIcon } from "@/components/layout/module-icon";
 import { SiteFooter, DATA_ATTRIBUTIONS, DISCLAIMER } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { tr } from "@/lib/messages";
 import { MODULE_LIST } from "@/lib/modules";
 
 export const metadata: Metadata = {
-  title: { absolute: "AirBrief — geospatial checks for drone and eVTOL planning" },
-  description:
-    "Upload a Shapefile, KML, GeoJSON, GPX or CSV, or drop a pin, and get accurate measurements and evidence for planning: indicative airspace, SORA 2.5 ground risk, daylight and magnetic declination, line of sight, survey and spraying effort, drone-show checks and flight audits. Open source, runs offline.",
+  title: { absolute: tr("pages.landing.title") },
+  description: tr("pages.landing.description"),
 };
 
 const QUICK_START = `git clone https://github.com/Praddyx15/AirBrief.git
@@ -29,33 +29,21 @@ uvicorn api.main:app --reload    # terminal 1: API on :8000
 cd frontend && npm install && npm run dev   # terminal 2: web on :3000`;
 
 const STEPS = [
-  {
-    Icon: Upload,
-    title: "Upload",
-    text: "Drop a zipped Shapefile, KML/KMZ, GeoJSON, GPX or CSV, start from a sample, or drop a pin, draw or type an operation on the map. The coordinate system is detected and shown.",
-  },
-  {
-    Icon: Workflow,
-    title: "Analyse",
-    text: "Every feature is measured in a local projection and cross-checked geodesically. Then run a module on the features you select.",
-  },
-  {
-    Icon: Download,
-    title: "Export",
-    text: "Put several results on a one-page evidence brief with provenance, or export them as JSON, GeoJSON, KML or CSV. Every view has a shareable URL.",
-  },
+  { Icon: Upload, title: tr("landing.steps.upload.title"), text: tr("landing.steps.upload.text") },
+  { Icon: Workflow, title: tr("landing.steps.analyse.title"), text: tr("landing.steps.analyse.text") },
+  { Icon: Download, title: tr("landing.steps.export.title"), text: tr("landing.steps.export.text") },
 ] as const;
 
 const RELATED = [
   {
     name: "FlightMD",
     href: "https://github.com/Praddyx15/FlightMD",
-    text: "Post-flight vehicle health from drone logs. AirBrief audits its reports against height limits and zones.",
+    text: tr("landing.related.flightMd"),
   },
   {
     name: "UAOP",
     href: "https://github.com/Praddyx15/UAOP",
-    text: "The operations platform: fleets, pilots, missions and approvals.",
+    text: tr("landing.related.uaop"),
   },
 ] as const;
 
@@ -69,39 +57,33 @@ export default function LandingPage() {
             <div className="space-y-6">
               <p className="inline-flex items-center gap-2 rounded border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted">
                 <FlaskConical className="size-3.5 text-accent" aria-hidden />
-                Open source · MIT · runs offline
+                {tr("landing.hero.badge")}
               </p>
               <h1
                 id="hero-title"
                 className="max-w-[20ch] text-balance text-4xl font-semibold leading-[1.1] tracking-tight text-fg md:text-5xl"
               >
-                Know your ground and airspace before you fly.
+                {tr("landing.hero.title")}
               </h1>
-              <p className="max-w-[60ch] text-pretty text-lg leading-relaxed text-fg-muted">
-                Upload a Shapefile, KML or GPX and get measurements you can trust, then gather evidence on indicative
-                airspace, ground risk, daylight and wind, line of sight, survey effort, drone shows and recorded flights
-                in one workspace.
-              </p>
+              <p className="max-w-[60ch] text-pretty text-lg leading-relaxed text-fg-muted">{tr("landing.hero.lead")}</p>
               <div className="flex flex-wrap items-center gap-3">
                 <Button asChild size="lg">
                   <Link href="/w">
-                    Open workspace
+                    {tr("landing.hero.openWorkspace")}
                     <ArrowRight aria-hidden />
                   </Link>
                 </Button>
                 <Button asChild size="lg" variant="outline">
                   <Link href="/w/view?m=airspace&plan=pin">
                     <MapPin aria-hidden />
-                    Check a location
+                    {tr("landing.hero.checkLocation")}
                   </Link>
                 </Button>
                 <Button asChild size="lg" variant="outline">
-                  <Link href="/w#samples">Try a sample</Link>
+                  <Link href="/w#samples">{tr("landing.hero.trySample")}</Link>
                 </Button>
               </div>
-              <p className="max-w-[60ch] text-sm text-fg-muted">
-                No file? Drop a pin, draw an area or type coordinates, and get indicative airspace evidence for it.
-              </p>
+              <p className="max-w-[60ch] text-sm text-fg-muted">{tr("landing.hero.noFile")}</p>
             </div>
             <div className="mx-auto w-full max-w-[560px]">
               <HeroMap />
@@ -112,12 +94,9 @@ export default function LandingPage() {
         <section aria-labelledby="modules-title" className="border-b border-border">
           <div className="container py-14">
             <h2 id="modules-title" className="max-w-[30ch] text-balance text-2xl font-semibold tracking-tight">
-              What you can check
+              {tr("landing.modules.title")}
             </h2>
-            <p className="mt-2 max-w-[65ch] text-fg-muted">
-              Nine modules share one map, one feature table and one URL. Results are indicative evidence for planning,
-              not authorisation.
-            </p>
+            <p className="mt-2 max-w-[65ch] text-fg-muted">{tr("landing.modules.lead")}</p>
             <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {MODULE_LIST.map((m) => (
                 <li key={m.id} className="flex flex-col gap-2 rounded border border-border bg-surface p-4">
@@ -129,12 +108,12 @@ export default function LandingPage() {
                 </li>
               ))}
               <li className="flex flex-col justify-between gap-3 rounded border border-dashed border-border p-4">
-                <p className="text-sm text-fg-muted">Have a FlightMD report? Audit its height and zones directly.</p>
+                <p className="text-sm text-fg-muted">{tr("landing.modules.flightMdPrompt")}</p>
                 <Link
                   href="/w/view?m=flight-audit"
                   className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-text underline-offset-4 hover:underline"
                 >
-                  Audit a FlightMD flight
+                  {tr("landing.modules.flightMdLink")}
                   <ArrowRight className="size-4" aria-hidden />
                 </Link>
               </li>
@@ -145,7 +124,7 @@ export default function LandingPage() {
         <section aria-labelledby="how-title" className="border-b border-border bg-surface">
           <div className="container py-14">
             <h2 id="how-title" className="text-balance text-2xl font-semibold tracking-tight">
-              How it works
+              {tr("landing.steps.title")}
             </h2>
             <ol className="mt-8 grid gap-6 md:grid-cols-3">
               {STEPS.map(({ Icon, title, text }, i) => (
@@ -172,11 +151,9 @@ export default function LandingPage() {
         <section aria-labelledby="related-title" className="border-b border-border">
           <div className="container py-14">
             <h2 id="related-title" className="text-balance text-2xl font-semibold tracking-tight">
-              Works with FlightMD and UAOP
+              {tr("landing.related.title")}
             </h2>
-            <p className="mt-2 max-w-[65ch] text-fg-muted">
-              Open-source tools for uncrewed aviation that hand data to each other.
-            </p>
+            <p className="mt-2 max-w-[65ch] text-fg-muted">{tr("landing.related.lead")}</p>
             <ul className="mt-8 grid gap-3 md:grid-cols-2">
               {RELATED.map((p) => (
                 <li key={p.name} className="rounded border border-border bg-surface p-4">
@@ -189,7 +166,7 @@ export default function LandingPage() {
                     >
                       <Github className="size-4" aria-hidden />
                       {p.name}
-                      <span className="sr-only"> on GitHub (opens in a new tab)</span>
+                      <span className="sr-only"> {tr("landing.related.onGitHub")}</span>
                     </a>
                   </h3>
                   <p className="mt-2 text-sm leading-relaxed text-fg-muted">{p.text}</p>
@@ -203,12 +180,9 @@ export default function LandingPage() {
           <div className="container grid gap-8 py-14 lg:grid-cols-[1fr_1.6fr]">
             <div className="space-y-3">
               <h2 id="run-title" className="text-balance text-2xl font-semibold tracking-tight">
-                Run it yourself
+                {tr("landing.run.title")}
               </h2>
-              <p className="max-w-[55ch] text-fg-muted">
-                Python 3.11+ and Node 18+. No API keys and no accounts: SQLite, local files and an offline synthetic
-                data pack are the defaults. Docker works too.
-              </p>
+              <p className="max-w-[55ch] text-fg-muted">{tr("landing.run.lead")}</p>
               <a
                 href={RUNBOOK_URL}
                 target="_blank"
@@ -216,14 +190,14 @@ export default function LandingPage() {
                 className="inline-flex items-center gap-1.5 font-medium text-accent-text underline-offset-4 hover:underline"
               >
                 <BookOpen className="size-4" aria-hidden />
-                Read the RUNBOOK
-                <span className="sr-only"> (opens in a new tab)</span>
+                {tr("landing.run.runbook")}
+                <span className="sr-only"> {tr("landing.run.newTab")}</span>
               </a>
             </div>
             <figure className="min-w-0 rounded border border-border bg-bg">
               <figcaption className="flex items-center justify-between border-b border-border px-3 py-1.5 text-xs text-fg-muted">
-                <span>Native quick start (bash)</span>
-                <CopyButton text={QUICK_START} label="Copy quick-start commands" targetId="quick-start-commands" />
+                <span>{tr("landing.run.quickStart")}</span>
+                <CopyButton text={QUICK_START} label={tr("landing.run.copyQuickStart")} targetId="quick-start-commands" />
               </figcaption>
               <pre
                 id="quick-start-commands"
@@ -239,7 +213,7 @@ export default function LandingPage() {
         <section aria-labelledby="data-title">
           <div className="container py-14">
             <h2 id="data-title" className="text-balance text-2xl font-semibold tracking-tight">
-              Open data &amp; licences
+              {tr("landing.data.title")}
             </h2>
             <div className="mt-6 grid gap-6 lg:grid-cols-[1.6fr_1fr]">
               <ul className="space-y-2 text-sm">
@@ -250,27 +224,23 @@ export default function LandingPage() {
                   </li>
                 ))}
                 <li className="max-w-[75ch] text-fg-muted">
-                  <span className="font-medium text-fg">Power lines, assembly venues: </span>© OpenStreetMap contributors,
-                  ODbL
+                  <span className="font-medium text-fg">{tr("landing.data.powerLinesLabel")} </span>
+                  {tr("landing.data.powerLines")}
                 </li>
                 <li className="max-w-[75ch] text-fg-muted">
-                  <span className="font-medium text-fg">Magnetic field: </span>World Magnetic Model 2025, NOAA NCEI / BGS
-                  (public domain), shipped with the code
+                  <span className="font-medium text-fg">{tr("landing.data.magneticLabel")} </span>
+                  {tr("landing.data.magnetic")}
                 </li>
                 <li className="max-w-[75ch] text-fg-muted">
-                  <span className="font-medium text-fg">Code: </span>
-                  MIT licence. Samples and the synthetic demo pack are generated by AirBrief and contain no third-party
-                  data.
+                  <span className="font-medium text-fg">{tr("landing.data.codeLabel")} </span>
+                  {tr("landing.data.code")}
                 </li>
               </ul>
               <div className="flex gap-3 rounded border border-warn/50 bg-warn/10 p-4 text-sm" role="note">
                 <ShieldAlert className="mt-0.5 size-5 shrink-0 text-warn" aria-hidden />
                 <div className="space-y-1.5">
                   <p className="font-semibold text-fg">{DISCLAIMER}.</p>
-                  <p className="text-fg-muted">
-                    Airspace zones are illustrative rules applied around aerodrome reference points. Always obtain the
-                    official permission for your flight.
-                  </p>
+                  <p className="text-fg-muted">{tr("landing.data.airspaceNote")}</p>
                 </div>
               </div>
             </div>

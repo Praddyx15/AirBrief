@@ -1,0 +1,440 @@
+[DOCUMENT]
+TITLE: AirBrief system requirements
+UID: AB-SYS
+VERSION: Issue 1
+DATE: 2026-11-21
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+What the system does, allocated to the items of `system-architecture.md`. Each traces up to a stakeholder need (`stakeholder-needs.sdoc`) or a safety requirement (`docs/lifecycle/04-safety/safety-requirements.sdoc`); software high-level requirements (`docs/lifecycle/05-requirements/hlr.sdoc`) trace up to these. Written from `docs/SPEC.md` as the contract; where SPEC.md gives the numbers, the requirement points to it. Not machine-checked in this phase.
+<<<
+
+[[SECTION]]
+TITLE: Inputs
+
+[REQUIREMENT]
+UID: SYS-001
+STATUS: Active
+TITLE: Ingest and measure
+STATEMENT: >>>
+The system shall read a pin, a typed or drawn geometry, and files in Shapefile (zip), KML/KMZ, GeoJSON, GPX and CSV form, and shall report the area, perimeter and length of every feature in SI units with the method used.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-001
+
+[REQUIREMENT]
+UID: SYS-002
+STATUS: Active
+TITLE: Refuse invalid input
+STATEMENT: >>>
+The system shall refuse non-finite coordinates, malformed geometries, unsafe coordinate reference definitions and inputs beyond its stated size limits with a coded error, and shall compute nothing from them.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-009
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: Airspace and heights
+
+[REQUIREMENT]
+UID: SYS-003
+STATUS: Active
+TITLE: Classify airspace under a rule profile
+STATEMENT: >>>
+The system shall classify the planned operation against aerodrome bands, data-pack zones and user zones under a selectable rule profile, and shall report each zone touched with its kind, ceiling, margin, basis and source.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-002
+
+[REQUIREMENT]
+UID: SYS-004
+STATUS: Active
+TITLE: Most restrictive zone
+STATEMENT: >>>
+Where zones overlap at a point the system shall report the most restrictive: prohibited, then permission-required, then the lowest ceiling, then free.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-001
+
+[REQUIREMENT]
+UID: SYS-005
+STATUS: Active
+TITLE: Time and vertical applicability, restrictive when unknown
+STATEMENT: >>>
+The system shall apply a zone only when it is active in the planned time window and its vertical band reaches the flight, and shall apply it when the window, the ground elevation or the planned height needed to decide is unknown.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-002
+
+[REQUIREMENT]
+UID: SYS-006
+STATUS: Active
+TITLE: Incomplete assessment is said to be incomplete
+STATEMENT: >>>
+When aerodrome or zone data is absent or does not cover the geometry, the system shall mark the airspace assessment incomplete, give the reason, and report a verdict no better than caution.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api, web
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-003
+
+[REQUIREMENT]
+UID: SYS-007
+STATUS: Active
+TITLE: Bands to verify on the official map
+STATEMENT: >>>
+A band that a rule profile marks for verification on the official map shall be reported as permission-required with the basis "verify official map" and shall never be reported as passing.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-004
+
+[REQUIREMENT]
+UID: SYS-008
+STATUS: Active
+TITLE: Height references
+STATEMENT: >>>
+The system shall accept a planned height above ground, above take-off, above mean sea level or above the WGS84 ellipsoid, and shall report the height above ground along the plan and the stretches below the minimum or above the ceiling.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-003
+
+[REQUIREMENT]
+UID: SYS-009
+STATUS: Active
+TITLE: Missing terrain is reported
+STATEMENT: >>>
+When terrain, the geoid grid or the take-off elevation is missing, the system shall add an issue naming what was not assessed or approximated and shall label the terrain model used (surface model, invented).
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-005
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: Ground risk and other analyses
+
+[REQUIREMENT]
+UID: SYS-010
+STATUS: Active
+TITLE: Ground-risk evidence
+STATEMENT: >>>
+The system shall compute the SORA 2.5 flight geography, contingency volume and ground risk buffer, the population density under the footprint and in the adjacent area, nearby assemblies, and the intrinsic ground-risk class from the published table, each with its terms and reference, labelled as evidence and not as a GRC, ARC or SAIL.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-004
+
+[REQUIREMENT]
+UID: SYS-011
+STATUS: Active
+TITLE: Ground-risk gaps reported
+STATEMENT: >>>
+The system shall refuse a ground-risk run without population data, shall report partial coverage of the footprint or adjacent area, and shall report an aircraft beyond the table as beyond it with no class.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-006
+
+[REQUIREMENT]
+UID: SYS-012
+STATUS: Active
+TITLE: Environment figures
+STATEMENT: >>>
+The system shall report sun times and daylight against a daylight profile, the magnetic field from the World Magnetic Model within its validity years, wind estimated at height with the margin to a rated limit, and power lines and masts within a search radius.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-005
+
+[REQUIREMENT]
+UID: SYS-013
+STATUS: Active
+TITLE: Line of sight
+STATEMENT: >>>
+The system shall report what each observer can see over the terrain and obstacles, the hidden stretches of a route, and the clearance of the radio path including the first Fresnel zone.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-005
+
+[REQUIREMENT]
+UID: SYS-014
+STATUS: Active
+TITLE: Planning figures
+STATEMENT: >>>
+The system shall compute survey and spraying figures, drone-show separation, geofence and audience-distance checks, and eVTOL siting scores and corridors, by the methods in `docs/SPEC.md` section 3.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-006
+
+[REQUIREMENT]
+UID: SYS-015
+STATUS: Active
+TITLE: One result per feature
+STATEMENT: >>>
+The system shall run airspace, ground risk, survey, environment and line of sight once per feature of a dataset, up to its stated limits, and shall report each feature's result, error or skip without one failure stopping the rest.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-006
+
+[REQUIREMENT]
+UID: SYS-016
+STATUS: Active
+TITLE: Flight audit
+STATEMENT: >>>
+The system shall audit a flown track against the height limit, the zones on the ground, a training area and a distance from take-off, and shall report each run beyond a limit with its start, end, duration and peak.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-007
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: Evidence and data
+
+[REQUIREMENT]
+UID: SYS-017
+STATUS: Active
+TITLE: Evidence brief with provenance
+STATEMENT: >>>
+The system shall build a brief from up to 12 finished analyses that states the operation, the facts per section, cross-check warnings and provenance: versions, the hashes of each analysis' parameters, result, input file and data pack, and each pack layer's source, licence and hash; and shall warn when the installed pack differs from the one an analysis recorded.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-008
+- TYPE: Parent
+  VALUE: SAF-012
+
+[REQUIREMENT]
+UID: SYS-018
+STATUS: Active
+TITLE: Evidence, not decisions
+STATEMENT: >>>
+No result, export or brief shall contain a go or no-go, a permission, a final GRC, ARC or SAIL, waypoints or a mission file; verdicts shall be summaries of the evidence, and every airspace, ground-risk and eVTOL result shall carry its disclaimer.
+<<<
+VERIFICATION: Test, Inspection
+ALLOCATION: core, api, web
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-009
+- TYPE: Parent
+  VALUE: SAF-007
+
+[REQUIREMENT]
+UID: SYS-019
+STATUS: Active
+TITLE: Data pack integrity
+STATEMENT: >>>
+The system shall check a data pack's layer files against the SHA-256 hashes in its manifest, shall refuse an analysis on a pack that does not match, and shall add a warning to results computed from a pack without hashes.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api, data
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-010
+
+[REQUIREMENT]
+UID: SYS-020
+STATUS: Active
+TITLE: Data origin and licence
+STATEMENT: >>>
+Every data pack layer shall record its source, licence and the address it was fetched from, and the system shall show the attribution wherever the data is shown or exported.
+<<<
+VERIFICATION: Test, Inspection
+ALLOCATION: seed, core, api, web, data
+COMMENT: >>>
+The manifest model lets `source`, `licence` and `created_utc` default to empty; a pack without them loads (PR-011).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-010
+
+[REQUIREMENT]
+UID: SYS-021
+STATUS: Active
+TITLE: Data currency
+STATEMENT: >>>
+Every data pack layer shall have a date (its issue or effective date where the source gives one, else the date it was fetched), and the system shall warn in the result and on the brief when a layer is older than the currency period in `data-quality-requirements.md`, past its end of validity, or undated, at the planned date.
+<<<
+VERIFICATION: Test
+ALLOCATION: seed, core, data
+COMMENT: >>>
+Built 2026-11-22 for PR-001 (REQ-DPK-006). Per-layer issue dates are recorded for national zone files only; the other layers use the pack's build date.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-011
+
+[REQUIREMENT]
+UID: SYS-022
+STATUS: Active
+TITLE: Synthetic data is watermarked
+STATEMENT: >>>
+Every result, export and brief computed from a synthetic data pack shall carry the watermark "SYNTHETIC DEMO DATA - not evidence".
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api, web
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-008
+
+[REQUIREMENT]
+UID: SYS-023
+STATUS: Active
+TITLE: Offline, no account
+STATEMENT: >>>
+The system shall compute every analysis from installed data packs with no network access, account or key; network access shall be confined to the pack builder and the fetch of a linked flight report.
+<<<
+VERIFICATION: Test, Inspection
+ALLOCATION: core, seed, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-011
+
+[REQUIREMENT]
+UID: SYS-028
+STATUS: Active
+TITLE: Non-default safety parameters are shown
+STATEMENT: >>>
+The brief shall state when an analysis ran with pack zones excluded, with zone rules that differ from every named profile, or with another non-default safety parameter listed in `docs/features/evidence-integrity.md`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-013
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: Interfaces and hosting
+
+[REQUIREMENT]
+UID: SYS-024
+STATUS: Active
+TITLE: REST API and jobs
+STATEMENT: >>>
+The system shall offer the functions above through the REST API of `icd/icd-rest-api.md`, running analyses as jobs with progress, cancellation and a time limit, and returning every error as a code, message and details.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-012
+
+[REQUIREMENT]
+UID: SYS-025
+STATUS: Active
+TITLE: Tool-protocol server
+STATEMENT: >>>
+The system shall offer ingest, analyses, the flight audit and the brief as tools over the Model Context Protocol on standard input and output, reading only files under the folders it was started with.
+<<<
+VERIFICATION: Test
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-012
+
+[REQUIREMENT]
+UID: SYS-026
+STATUS: Active
+TITLE: Abuse limits and access
+STATEMENT: >>>
+The system shall bound request size, rate, storage, nesting, vertex counts and job time, shall restrict changes to a dataset or analysis to the holder of its owner token when tokens are enforced, and shall fetch outbound addresses only under the rules of `docs/features/outbound-and-parsing.md`.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-013
+
+[REQUIREMENT]
+UID: SYS-027
+STATUS: Active
+TITLE: Exports
+STATEMENT: >>>
+The system shall export datasets and analysis results as JSON, GeoJSON, KML, CSV and, for zones, ED-318, each carrying the evidence notice, and shall never export survey flight lines.
+<<<
+VERIFICATION: Test
+ALLOCATION: api, core
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-008
+
+[REQUIREMENT]
+UID: SYS-029
+STATUS: Active
+TITLE: Native kernel equivalence
+STATEMENT: >>>
+The optional native kernel shall return the same results as the Python implementation within the tolerance of its tests, and the system shall use the Python implementation when the kernel is not installed.
+<<<
+VERIFICATION: Test
+ALLOCATION: native, core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SAF-014
+
+[REQUIREMENT]
+UID: SYS-030
+STATUS: Active
+TITLE: Presentation
+STATEMENT: >>>
+The web application shall show every result on the map and as a table, with the disclaimer, the incomplete-assessment notice and the synthetic watermark where they apply, reachable by keyboard and not by colour alone.
+<<<
+VERIFICATION: Test, Inspection
+ALLOCATION: web
+RELATIONS:
+- TYPE: Parent
+  VALUE: STK-014
+
+[[/SECTION]]

@@ -39,7 +39,10 @@ class AnalysisContext:
     issues: list[Issue] = field(default_factory=list)
 
     def step(self, stage: str, fraction: float) -> None:
-        """Report progress (``fraction`` in 0..1) and honour cancellation."""
+        """Report progress (``fraction`` in 0..1) and honour cancellation.
+
+        @relation(LLR-AIR-001, scope=function)
+        """
         self.check_cancelled()
         self.progress(stage, max(0.0, min(1.0, float(fraction))))
 
@@ -57,7 +60,10 @@ class AnalysisContext:
         return layer in self.datapack.layers
 
     def require(self, *layers: str) -> DataPack:
-        """Raises ``datapack_missing`` or ``layer_missing`` when the pack can't serve ``layers``."""
+        """Raises ``datapack_missing`` or ``layer_missing`` when the pack can't serve ``layers``.
+
+        @relation(LLR-AIR-002, scope=function)
+        """
         if self.datapack is None:
             raise AnalysisError(
                 "datapack_missing",

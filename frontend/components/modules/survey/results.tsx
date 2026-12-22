@@ -9,6 +9,7 @@
 
 import * as React from "react";
 import { Grid3x3 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useLocalAreaUnit } from "@/lib/area-units";
 import {
   LOCAL_AREA_UNITS,
@@ -26,10 +27,10 @@ import {
   localAreaParts,
   localAreaSize,
   localizeUnits,
-  plural,
   type LocalAreaUnit,
 } from "@/lib/format";
 import { CAMERA_KIND_LABEL, HEIGHT_REFERENCE_SUFFIX } from "@/lib/labels";
+import { tr } from "@/lib/messages";
 import type { ModuleResultsProps } from "@/lib/modules";
 import { useUi, useUnits, type Units } from "@/lib/store";
 import { analysisResult, type AnalysisInfo, type Geometry, type Issue, type SurveyBlock, type SurveyResult } from "@/lib/types";
@@ -56,17 +57,21 @@ function hasGsdRange(r: SurveyResult): boolean {
  */
 export function gsdRangeSentence(r: SurveyResult, units: Units): string | null {
   if (!hasGsdRange(r)) return null;
-  const relief = r.relief_m != null ? ` (${formatHeight(r.relief_m, units)} relief)` : "";
-  const worst = r.worst_side_overlap_pct != null ? `; worst side overlap ${formatNumber(r.worst_side_overlap_pct, { maximumFractionDigits: 0 })} %` : "";
-  return `GSD ${fmtGsd(r.gsd_min_cm)}–${fmtGsd(r.gsd_max_cm)} cm/px${relief}${worst}`;
+  const relief = r.relief_m != null ? tr("survey.results.gsdRelief", { relief: formatHeight(r.relief_m, units) }) : "";
+  const worst =
+    r.worst_side_overlap_pct != null
+      ? tr("survey.results.gsdWorstOverlap", { overlap: formatNumber(r.worst_side_overlap_pct, { maximumFractionDigits: 0 }) })
+      : "";
+  return tr("survey.results.gsdRange", { min: fmtGsd(r.gsd_min_cm), max: fmtGsd(r.gsd_max_cm), relief, worst });
 }
 
 function Warnings({ issues }: { issues: readonly Issue[] }) {
+  const t = useTranslations("survey");
   const units = useUnits();
   if (issues.length === 0) return null;
   return (
     <Alert variant={issues.some((i) => i.severity === "critical") ? "danger" : "warn"}>
-      <AlertTitle>{issues.length === 1 ? "Warning" : `${formatNumber(issues.length)} warnings`}</AlertTitle>
+      <AlertTitle>{t("results.warnings", { count: issues.length })}</AlertTitle>
       <AlertDescription>
         <ul className="list-disc space-y-1 pl-4 text-fg">
           {issues.map((issue, i) => (
@@ -80,6 +85,7 @@ function Warnings({ issues }: { issues: readonly Issue[] }) {
 
 /** The battery blocks (sorties when spraying): click a row to show it on the map. */
 function BlocksTable({ result }: { result: SurveyResult }) {
+  const t = useTranslations("survey");
   const units = useUnits();
   const focus = useFocusMap();
   const setHighlight = useUi((s) => s.setResultHighlight);
@@ -89,33 +95,32 @@ function BlocksTable({ result }: { result: SurveyResult }) {
   const withTransit = result.blocks.some((b) => b.transit_in_m != null);
   const withGsd = !spraying && result.blocks.some((b) => b.gsd_min_cm != null && b.gsd_max_cm != null && Math.abs(b.gsd_max_cm - b.gsd_min_cm) >= 0.005);
   const columns = React.useMemo<DataTableColumn<SurveyBlock>[]>(() => {
-    const noun = spraying ? "Sortie" : "Battery";
     const cols: DataTableColumn<SurveyBlock>[] = [
       {
         id: "block",
-        header: noun,
+        header: spraying ? t("results.sortie") : t("results.battery"),
         rowHeader: true,
         cell: (b) => (
           <span className="flex items-center gap-2">
             <span aria-hidden className="inline-block size-3 rounded-sm" style={{ background: blockColor(b.index) }} />
-            {noun} {b.index}
+            {spraying ? t("sortieN", { index: b.index }) : t("batteryN", { index: b.index })}
           </span>
         ),
         sortValue: (b) => b.index,
       },
-      { id: "area", header: "Area", numeric: true, cell: (b) => areaParts(b.area_ha * 10_000, units).text, sortValue: (b) => b.area_ha },
-      { id: "lines", header: "Line length", numeric: true, cell: (b) => formatLength(b.line_km * 1000, units), sortValue: (b) => b.line_km },
-      { id: "minutes", header: "Flight time", numeric: true, cell: (b) => formatDuration(b.minutes * 60), sortValue: (b) => b.minutes },
+      { id: "area", header: t("results.area"), numeric: true, cell: (b) => areaParts(b.area_ha * 10_000, units).text, sortValue: (b) => b.area_ha },
+      { id: "lines", header: t("results.lineLength"), numeric: true, cell: (b) => formatLength(b.line_km * 1000, units), sortValue: (b) => b.line_km },
+      { id: "minutes", header: t("results.flightTime"), numeric: true, cell: (b) => formatDuration(b.minutes * 60), sortValue: (b) => b.minutes },
     ];
     if (spraying) {
-      cols.push({ id: "litres", header: "Spray mix", numeric: true, cell: (b) => `${formatNumber(b.litres, { maximumFractionDigits: 1 })} L`, sortValue: (b) => b.litres ?? null });
+      cols.push({ id: "litres", header: t("results.sprayMix"), numeric: true, cell: (b) => `${formatNumber(b.litres, { maximumFractionDigits: 1 })} L`, sortValue: (b) => b.litres ?? null });
     } else {
-      cols.push({ id: "photos", header: "Photos", numeric: true, cell: (b) => formatNumber(b.photos), sortValue: (b) => b.photos });
+      cols.push({ id: "photos", header: t("results.photos"), numeric: true, cell: (b) => formatNumber(b.photos), sortValue: (b) => b.photos });
     }
     if (withTransit) {
       cols.push({
         id: "transit",
-        header: "Transit in / out",
+        header: t("results.transitInOut"),
         numeric: true,
         cell: (b) => `${formatLength(b.transit_in_m ?? null, units)} / ${formatLength(b.transit_out_m ?? null, units)}`,
         sortValue: (b) => (b.transit_in_m ?? 0) + (b.transit_out_m ?? 0),
@@ -124,35 +129,36 @@ function BlocksTable({ result }: { result: SurveyResult }) {
     if (withGsd) {
       cols.push({
         id: "gsd",
-        header: "GSD",
+        header: t("results.gsd"),
         numeric: true,
         cell: (b) => `${fmtGsd(b.gsd_min_cm)}–${fmtGsd(b.gsd_max_cm)} cm/px`,
         sortValue: (b) => b.gsd_max_cm ?? null,
       });
       cols.push({
         id: "agl",
-        header: "Above ground",
+        header: t("results.aboveGround"),
         numeric: true,
         cell: (b) => heightRangeParts(b.agl_min_m, b.agl_max_m, units).text,
         sortValue: (b) => b.agl_min_m ?? null,
       });
     }
     return cols;
-  }, [units, spraying, withTransit, withGsd]);
+  }, [t, units, spraying, withTransit, withGsd]);
   const extraBatteries = result.batteries > result.blocks.length;
-  const noun = spraying ? "sortie" : "battery block";
   return (
-    <ModuleSection title={spraying ? `Sorties (${result.blocks.length})` : `Battery blocks (${result.blocks.length})`}>
+    <ModuleSection
+      title={spraying ? t("results.sortiesCount", { count: result.blocks.length }) : t("results.batteryBlocksCount", { count: result.blocks.length })}
+    >
       <DataTable
         data={result.blocks}
         columns={columns}
         getRowId={(b) => `block-${b.index}`}
         caption={
           spraying
-            ? "Sorties: whole spray lines within one usable battery and one tank"
+            ? t("results.sortiesCaption")
             : extraBatteries
-              ? "Work blocks; a block with a line longer than one battery needs more than one"
-              : "Work blocks, one battery each"
+              ? t("results.blocksExtraCaption")
+              : t("results.blocksCaption")
         }
         onRowClick={(b) => {
           setSelectedBlock(`block-${b.index}`);
@@ -161,7 +167,7 @@ function BlocksTable({ result }: { result: SurveyResult }) {
         }}
         onRowHover={(b) => setHighlight(b ? `block-${b.index}` : selectedBlock)}
         selectedRowIds={selectedBlock ? [selectedBlock] : []}
-        getRowLabel={(b) => `Show ${noun} ${b.index} on the map`}
+        getRowLabel={(b) => (spraying ? t("results.showSortie", { index: b.index }) : t("results.showBatteryBlock", { index: b.index }))}
         dense
       />
     </ModuleSection>
@@ -169,15 +175,19 @@ function BlocksTable({ result }: { result: SurveyResult }) {
 }
 
 function Footnotes({ result }: { result: SurveyResult }) {
+  const t = useTranslations("survey");
   const units = useUnits();
   return (
     <div className="space-y-2">
       {result.heights_note ? <p className="text-xs text-fg-muted">{localizeUnits(result.heights_note, units)}</p> : null}
       {result.relief_m != null ? <DemCaveat dem={result.dem} /> : null}
-      {result.gcp ? <p className="text-xs text-fg-muted">Ground control points: {result.gcp.reference}</p> : null}
+      {result.gcp ? <p className="text-xs text-fg-muted">{t("results.gcpReference", { reference: result.gcp.reference })}</p> : null}
       {result.method ? (
         <p className="text-xs text-fg-muted">
-          <span className="font-medium text-fg">Method:</span> {result.method}
+          {t.rich("results.method", {
+            label: (chunks) => <span className="font-medium text-fg">{chunks}</span>,
+            method: result.method,
+          })}
         </p>
       ) : null}
     </div>
@@ -185,6 +195,7 @@ function Footnotes({ result }: { result: SurveyResult }) {
 }
 
 function MappingResults({ analysis, result }: { analysis: AnalysisInfo; result: SurveyResult }) {
+  const t = useTranslations("survey");
   const units = useUnits();
   const { unit: areaUnit, bighaM2 } = useLocalAreaUnit();
   const camera = result.camera;
@@ -215,51 +226,60 @@ function MappingResults({ analysis, result }: { analysis: AnalysisInfo; result: 
       <HeightsNotAssessedBanner assessed={result.heights_assessed} message={result.issues.find((i) => i.code === "heights_not_assessed")?.message} />
       <Warnings issues={warnings} />
       {headline ? <p className="text-sm font-medium text-fg">{localizeUnits(headline, units)}.</p> : null}
-      <KpiGrid label="Survey estimate">
+      <KpiGrid label={t("results.estimate")}>
         <KpiTile
-          label="Ground sample distance"
+          label={t("results.gsdTile")}
           value={range ? `${fmtGsd(result.gsd_min_cm)}–${fmtGsd(result.gsd_max_cm)}` : fmtGsd(result.gsd_cm)}
           unit="cm/px"
           explanation={
             range
-              ? `Planned ${fmtGsd(result.gsd_cm)} cm/px at ${formatHeight(result.altitude_agl_m, units)}; finer over higher ground`
+              ? t("results.gsdPlanned", { gsd: fmtGsd(result.gsd_cm), height: formatHeight(result.altitude_agl_m, units) })
               : result.gsd_along_cm !== result.gsd_cm
-                ? `Along track ${fmtGsd(result.gsd_along_cm)} cm/px`
-                : "Square pixels"
+                ? t("results.gsdAlongTrack", { gsd: fmtGsd(result.gsd_along_cm) })
+                : t("results.squarePixels")
           }
         />
         <KpiTile
-          label="Height"
+          label={t("results.height")}
           value={heightParts(result.altitude_agl_m, units)}
           tone={aboveLimit ? "warn" : "neutral"}
-          toneLabel={aboveLimit ? `Above the ${formatHeight(heightLimit, units)} limit` : undefined}
+          toneLabel={aboveLimit ? t("results.aboveLimit", { limit: formatHeight(heightLimit, units) }) : undefined}
           explanation={
             terrainTrue
-              ? `Above the take-off ground (planned ${HEIGHT_REFERENCE_SUFFIX[reference]})${result.flight_level_amsl_m != null ? `; flight level ${formatHeight(result.flight_level_amsl_m, units)} AMSL` : ""}`
-              : "Above ground"
+              ? result.flight_level_amsl_m != null
+                ? t("results.aboveTakeoffLevel", {
+                    reference: HEIGHT_REFERENCE_SUFFIX[reference],
+                    level: formatHeight(result.flight_level_amsl_m, units),
+                  })
+                : t("results.aboveTakeoff", { reference: HEIGHT_REFERENCE_SUFFIX[reference] })
+              : t("results.aboveGround")
           }
         />
         {terrainTrue && result.heights_assessed !== false && result.agl_min_m != null ? (
           <KpiTile
-            label="Height above ground"
+            label={t("results.heightAboveGround")}
             value={heightRangeParts(result.agl_min_m, result.agl_max_m, units)}
             tone={result.agl_min_m <= 0 ? "danger" : "neutral"}
-            toneLabel={result.agl_min_m <= 0 ? "Ground above the flight level" : undefined}
-            explanation={result.relief_m != null ? `Over ${formatHeight(result.relief_m, units)} of relief` : "Lowest to highest"}
+            toneLabel={result.agl_min_m <= 0 ? t("results.groundAboveLevel") : undefined}
+            explanation={result.relief_m != null ? t("results.overRelief", { relief: formatHeight(result.relief_m, units) }) : t("results.lowestToHighest")}
           />
         ) : null}
         {terrainTrue && range ? (
           <KpiTile
-            label="Worst overlap"
-            value={worst === null ? "None" : formatNumber(worst, { maximumFractionDigits: 0 })}
-            unit={worst === null ? undefined : "% side"}
+            label={t("results.worstOverlap")}
+            value={worst === null ? t("results.none") : formatNumber(worst, { maximumFractionDigits: 0 })}
+            unit={worst === null ? undefined : t("results.sideUnit")}
             tone={worst === null || worst <= 0 ? "danger" : "neutral"}
-            toneLabel={worst === null ? "The ground reaches the flight level" : worst <= 0 ? "Gaps between lines" : undefined}
-            explanation={`Front ${formatNumber(result.worst_front_overlap_pct, { maximumFractionDigits: 0 })} %, over the highest ground (planned ${formatNumber(analysisOverlap(analysis, "side_overlap_pct", 70))}/${formatNumber(analysisOverlap(analysis, "front_overlap_pct", 80))} %)`}
+            toneLabel={worst === null ? t("results.groundReachesLevel") : worst <= 0 ? t("results.gaps") : undefined}
+            explanation={t("results.worstOverlapExplanation", {
+              front: formatNumber(result.worst_front_overlap_pct, { maximumFractionDigits: 0 }),
+              plannedSide: formatNumber(analysisOverlap(analysis, "side_overlap_pct", 70)),
+              plannedFront: formatNumber(analysisOverlap(analysis, "front_overlap_pct", 80)),
+            })}
           />
         ) : null}
         <KpiTile
-          label="Image footprint"
+          label={t("results.footprint")}
           value={
             <>
               {footprintAcross.value}
@@ -267,65 +287,96 @@ function MappingResults({ analysis, result }: { analysis: AnalysisInfo; result: 
               <span className="text-sm font-normal text-fg-muted"> {footprintAlong.unit}</span>
             </>
           }
-          explanation="Across × along track"
+          explanation={t("results.footprintExplanation")}
         />
         <KpiTile
-          label="Line spacing"
+          label={t("results.lineSpacing")}
           value={lengthParts(result.line_spacing_m, units)}
-          explanation={corridor ? `${plural(result.line_count, "line")} along the centreline` : `${plural(result.line_count, "line")} at ${formatNumber(result.direction_deg, { maximumFractionDigits: 0 })}°`}
-        />
-        <KpiTile label="Trigger distance" value={lengthParts(result.trigger_distance_m, units)} explanation={`Every ${formatNumber(result.trigger_interval_s, { maximumFractionDigits: 1 })} s`} />
-        <KpiTile label="Photos" value={formatNumber(result.photos)} explanation={result.storage && result.storage.images_per_capture > 1 ? `${formatNumber(result.storage.images)} images (${result.storage.images_per_capture} per capture)` : undefined} />
-        <KpiTile label="Line length" value={lengthParts(result.line_km * 1000, units)} explanation={plural(result.segment_count, "segment")} />
-        <KpiTile
-          label="Flight time"
-          value={formatDuration(result.flight_minutes * 60)}
           explanation={
-            result.batteries > 1
-              ? `${formatDuration(result.total_minutes * 60)} including ${plural(result.batteries - 1, "battery swap")}`
-              : transit
-                ? "One battery, transit included"
-                : "One battery, no swap"
+            corridor
+              ? t("results.linesAlongCentreline", { count: result.line_count })
+              : t("results.linesAtDirection", { count: result.line_count, direction: formatNumber(result.direction_deg, { maximumFractionDigits: 0 }) })
           }
         />
         <KpiTile
-          label="Batteries"
+          label={t("results.triggerDistance")}
+          value={lengthParts(result.trigger_distance_m, units)}
+          explanation={t("results.triggerEvery", { seconds: formatNumber(result.trigger_interval_s, { maximumFractionDigits: 1 }) })}
+        />
+        <KpiTile
+          label={t("results.photos")}
+          value={formatNumber(result.photos)}
+          explanation={
+            result.storage && result.storage.images_per_capture > 1
+              ? t("results.imagesPerCapture", { images: formatNumber(result.storage.images), perCapture: result.storage.images_per_capture })
+              : undefined
+          }
+        />
+        <KpiTile label={t("results.lineLength")} value={lengthParts(result.line_km * 1000, units)} explanation={t("results.segments", { count: result.segment_count })} />
+        <KpiTile
+          label={t("results.flightTime")}
+          value={formatDuration(result.flight_minutes * 60)}
+          explanation={
+            result.batteries > 1
+              ? t("results.withSwaps", { total: formatDuration(result.total_minutes * 60), count: result.batteries - 1 })
+              : transit
+                ? t("results.oneBatteryTransit")
+                : t("results.oneBattery")
+          }
+        />
+        <KpiTile
+          label={t("results.batteries")}
           value={formatNumber(result.batteries)}
           explanation={
             reserve > 0 && result.usable_battery_minutes != null
-              ? `${formatNumber(reserve)} % reserve: ${formatDuration(result.usable_battery_minutes * 60)} used per battery`
+              ? t("results.reserve", { reserve: formatNumber(reserve), minutes: formatDuration(result.usable_battery_minutes * 60) })
               : extraBatteries
-                ? `${formatNumber(result.blocks.length)} blocks: a line longer than one battery needs more`
+                ? t("results.extraBatteries", { blocks: formatNumber(result.blocks.length) })
                 : result.batteries === result.blocks.length
-                  ? "One per battery block"
+                  ? t("results.onePerBlock")
                   : undefined
           }
         />
         {transit ? (
           <KpiTile
-            label="Transit"
+            label={t("results.transit")}
             value={lengthParts((result.transit_km ?? 0) * 1000, units)}
-            explanation={`${formatDuration((result.transit_minutes ?? 0) * 60)} to and from the take-off point, in the flight time`}
+            explanation={t("results.transitInFlight", { duration: formatDuration((result.transit_minutes ?? 0) * 60) })}
           />
         ) : null}
         <KpiTile
-          label="Area"
+          label={t("results.area")}
           value={areaParts(result.area_ha * 10_000, units)}
-          explanation={`${areaParts(result.ha_per_hour * 10_000, units).text} per hour${
+          explanation={
             // The land-area unit chosen in Settings, when it is not already the unit shown.
-            areaUnit === "ha" || (areaUnit === "acre" && units === "imperial") ? "" : ` · ${formatLocalArea(result.area_ha * 10_000, areaUnit, bighaM2)}`
-          }`}
+            areaUnit === "ha" || (areaUnit === "acre" && units === "imperial")
+              ? t("results.perHour", { area: areaParts(result.ha_per_hour * 10_000, units).text })
+              : t("results.perHourLocal", {
+                  area: areaParts(result.ha_per_hour * 10_000, units).text,
+                  local: formatLocalArea(result.area_ha * 10_000, areaUnit, bighaM2),
+                })
+          }
         />
         {corridor && result.centreline_km != null ? (
-          <KpiTile label="Corridor" value={lengthParts(result.centreline_km * 1000, units)} explanation={`Centreline, ${formatLength(result.corridor_width_m ?? null, units)} wide`} />
+          <KpiTile
+            label={t("results.corridor")}
+            value={lengthParts(result.centreline_km * 1000, units)}
+            explanation={t("results.corridorExplanation", { width: formatLength(result.corridor_width_m ?? null, units) })}
+          />
         ) : null}
-        {result.gcp ? <KpiTile label="Ground control points" value={formatNumber(result.gcp.count)} explanation={`Rule of thumb: ${result.gcp.rule}`} /> : null}
+        {result.gcp ? (
+          <KpiTile label={t("results.gcp")} value={formatNumber(result.gcp.count)} explanation={t("results.gcpRule", { rule: result.gcp.rule })} />
+        ) : null}
         {result.storage ? (
           <KpiTile
-            label="Storage"
+            label={t("results.storage")}
             value={formatNumber(result.storage.total_gb, { maximumFractionDigits: 1 })}
             unit="GB"
-            explanation={`${formatNumber(result.storage.images)} images × ${formatNumber(result.storage.mb_per_image)} MB (${result.storage.source === "params" ? "your size" : "typical for this camera"})`}
+            explanation={t("results.storageExplanation", {
+              images: formatNumber(result.storage.images),
+              mb: formatNumber(result.storage.mb_per_image),
+              source: result.storage.source,
+            })}
           />
         ) : null}
       </KpiGrid>
@@ -342,10 +393,11 @@ function analysisOverlap(analysis: AnalysisInfo, key: string, fallback: number):
 }
 
 function AreaUnitPicker({ unit, onChange }: { unit: LocalAreaUnit; onChange: (unit: LocalAreaUnit) => void }) {
+  const t = useTranslations("survey");
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-xs text-fg-muted" id="survey-area-unit">
-        Area unit
+        {t("results.areaUnit")}
       </span>
       <ToggleGroup type="single" size="sm" value={unit} onValueChange={(v) => v && onChange(v as LocalAreaUnit)} aria-labelledby="survey-area-unit">
         {LOCAL_AREA_UNITS.map((u) => (
@@ -359,6 +411,7 @@ function AreaUnitPicker({ unit, onChange }: { unit: LocalAreaUnit; onChange: (un
 }
 
 function SprayResults({ result }: { result: SurveyResult }) {
+  const t = useTranslations("survey");
   const units = useUnits();
   const { unit, bighaM2, setUnit } = useLocalAreaUnit();
   const spray = result.spray;
@@ -380,56 +433,89 @@ function SprayResults({ result }: { result: SurveyResult }) {
       <p className="text-sm text-fg-muted">{SPRAY_NOTE}</p>
       <Warnings issues={warnings} />
       <AreaUnitPicker unit={unit} onChange={setUnit} />
-      <KpiGrid label="Spraying estimate">
+      <KpiGrid label={t("results.sprayEstimate")}>
         <KpiTile
-          label="Area"
+          label={t("results.area")}
           value={unitArea}
-          explanation={unit === "ha" ? formatArea(areaM2, units) : `${formatNumber(result.area_ha, { maximumFractionDigits: 2 })} ha${unit === "bigha" ? ` (1 bigha = ${formatNumber(bighaM2, { maximumFractionDigits: 0 })} m²)` : ""}`}
+          explanation={
+            unit === "ha"
+              ? formatArea(areaM2, units)
+              : unit === "bigha"
+                ? t("results.hectaresBigha", {
+                    ha: formatNumber(result.area_ha, { maximumFractionDigits: 2 }),
+                    bigha: formatNumber(bighaM2, { maximumFractionDigits: 0 }),
+                  })
+                : t("results.hectares", { ha: formatNumber(result.area_ha, { maximumFractionDigits: 2 }) })
+          }
         />
         <KpiTile
-          label="Spray mix"
+          label={t("results.sprayMix")}
           value={formatNumber(spray.litres, { maximumFractionDigits: 1 })}
           unit="L"
-          explanation={`${formatNumber(spray.rate_l_per_ha)} L/ha${unit === "ha" ? "" : ` (${formatNumber(perUnit(spray.rate_l_per_ha), { maximumFractionDigits: 2 })} L/${unitSymbol})`} over a ${formatLength(spray.swath_m, units)} swath`}
+          explanation={
+            unit === "ha"
+              ? t("results.sprayRate", { rate: formatNumber(spray.rate_l_per_ha), swath: formatLength(spray.swath_m, units) })
+              : t("results.sprayRateLocal", {
+                  rate: formatNumber(spray.rate_l_per_ha),
+                  perUnit: formatNumber(perUnit(spray.rate_l_per_ha), { maximumFractionDigits: 2 }),
+                  unit: unitSymbol,
+                  swath: formatLength(spray.swath_m, units),
+                })
+          }
         />
-        <KpiTile label="Tank loads" value={formatNumber(spray.tank_loads)} explanation={`${formatNumber(spray.tank_l)} L tank`} />
+        <KpiTile label={t("results.tankLoads")} value={formatNumber(spray.tank_loads)} explanation={t("results.tankSize", { tank: formatNumber(spray.tank_l) })} />
         <KpiTile
-          label="Sorties"
+          label={t("results.sorties")}
           value={formatNumber(spray.sorties)}
-          explanation={stops > 0 ? `${plural(stops, "stop")} to refill and swap the battery` : "One sortie, no stop"}
+          explanation={stops > 0 ? t("results.stops", { count: stops }) : t("results.oneSortie")}
         />
         <KpiTile
-          label="Spraying rate"
+          label={t("results.sprayingRate")}
           value={formatNumber(unitsPerHour(spray.effective_ha_per_hour), { maximumFractionDigits: 2 })}
           unit={`${unitSymbol}/h`}
-          explanation={`Field efficiency ${formatNumber(spray.field_efficiency_pct, { maximumFractionDigits: 0 })} % of ${formatNumber(unitsPerHour(spray.theoretical_ha_per_hour), { maximumFractionDigits: 2 })} ${unitSymbol}/h (swath × speed)`}
+          explanation={t("results.fieldEfficiency", {
+            efficiency: formatNumber(spray.field_efficiency_pct, { maximumFractionDigits: 0 }),
+            theoretical: formatNumber(unitsPerHour(spray.theoretical_ha_per_hour), { maximumFractionDigits: 2 }),
+            unit: unitSymbol,
+          })}
         />
         <KpiTile
-          label="Pump output"
+          label={t("results.pumpOutput")}
           value={formatNumber(spray.flow_l_per_min, { maximumFractionDigits: 2 })}
           unit="L/min"
           tone={spray.flow_limited ? "warn" : "neutral"}
-          toneLabel={spray.flow_limited ? `Pump-limited: ${formatSpeed(spray.speed_ms, units, { maximumFractionDigits: 2 })}` : undefined}
-          explanation={`Of ${formatNumber(spray.max_flow_l_per_min)} L/min at ${formatSpeed(spray.speed_ms, units, { maximumFractionDigits: 2 })}`}
+          toneLabel={spray.flow_limited ? t("results.pumpLimited", { speed: formatSpeed(spray.speed_ms, units, { maximumFractionDigits: 2 }) }) : undefined}
+          explanation={t("results.pumpOf", {
+            max: formatNumber(spray.max_flow_l_per_min),
+            speed: formatSpeed(spray.speed_ms, units, { maximumFractionDigits: 2 }),
+          })}
         />
-        <KpiTile label="Spraying time" value={formatDuration(spray.spray_minutes * 60)} explanation="On the spray lines only" />
+        <KpiTile label={t("results.sprayingTime")} value={formatDuration(spray.spray_minutes * 60)} explanation={t("results.sprayLinesOnly")} />
         <KpiTile
-          label="Total time"
+          label={t("results.totalTime")}
           value={formatDuration(result.total_minutes * 60)}
-          explanation={`${formatDuration(result.flight_minutes * 60)} flying${transit ? " (transit included)" : ""} + stops`}
+          explanation={t(transit ? "results.flyingTransitStops" : "results.flyingStops", { flying: formatDuration(result.flight_minutes * 60) })}
         />
-        <KpiTile label="Spray height" value={heightParts(spray.height_m, units, { maximumFractionDigits: 1 })} explanation="Above the crop (terrain following)" />
+        <KpiTile
+          label={t("results.sprayHeight")}
+          value={heightParts(spray.height_m, units, { maximumFractionDigits: 1 })}
+          explanation={t("results.aboveCrop")}
+        />
         {transit ? (
           <KpiTile
-            label="Transit"
+            label={t("results.transit")}
             value={lengthParts((result.transit_km ?? 0) * 1000, units)}
-            explanation={`${formatDuration((result.transit_minutes ?? 0) * 60)} to and from the take-off point`}
+            explanation={t("results.transitLegs", { duration: formatDuration((result.transit_minutes ?? 0) * 60) })}
           />
         ) : null}
       </KpiGrid>
       <p className="text-xs text-fg-muted">
-        {formatLocalArea(areaM2, "acre", bighaM2)} · {formatLocalArea(areaM2, "guntha", bighaM2)} · {formatLocalArea(areaM2, "bigha", bighaM2)} (bigha of{" "}
-        {formatNumber(bighaM2, { maximumFractionDigits: 0 })} m², set in Settings).
+        {t("results.localAreas", {
+          acre: formatLocalArea(areaM2, "acre", bighaM2),
+          guntha: formatLocalArea(areaM2, "guntha", bighaM2),
+          bigha: formatLocalArea(areaM2, "bigha", bighaM2),
+          bighaM2: formatNumber(bighaM2, { maximumFractionDigits: 0 }),
+        })}
       </p>
       <BlocksTable result={result} />
       <IssueList issues={notes} />
@@ -439,6 +525,7 @@ function SprayResults({ result }: { result: SurveyResult }) {
 }
 
 export function SurveyResults({ analysis }: ModuleResultsProps) {
+  const t = useTranslations("survey");
   const setHighlight = useUi((s) => s.setResultHighlight);
   const analysisId = analysis?.id ?? null;
   React.useEffect(() => {
@@ -449,7 +536,7 @@ export function SurveyResults({ analysis }: ModuleResultsProps) {
   if (!analysis) return null;
   if (!result) {
     return analysis.status === "COMPLETED" ? (
-      <EmptyState compact icon={<Grid3x3 />} title="No result" description="The analysis finished without a result." />
+      <EmptyState compact icon={<Grid3x3 />} title={t("results.noResult")} description={t("results.noResultDescription")} />
     ) : null;
   }
   // Keyed by analysis: a different survey starts with no block selected.

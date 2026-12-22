@@ -55,6 +55,7 @@ struct TrackView {
     }
 };
 
+// @relation(LLR-NAT-002, scope=function)
 TrackView make_view(const PositionsArray& positions, const ActiveArray& active) {
     if (positions.shape(2) != 3) {
         throw std::invalid_argument("positions must have shape (T, N, 3)");
@@ -66,6 +67,7 @@ TrackView make_view(const PositionsArray& positions, const ActiveArray& active) 
 }
 
 // Called with the GIL released; exceptions propagate after the GIL is re-acquired by RAII.
+// @relation(LLR-NAT-002, scope=function)
 void check_finite(const TrackView& view) {
     for (std::size_t t = 0; t < view.frames; ++t) {
         for (std::size_t n = 0; n < view.drones; ++n) {
@@ -87,6 +89,7 @@ inline double distance(const double* lo, const double* hi) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+// @relation(LLR-NAT-003, LLR-NAT-008, scope=function)
 SeparationResult min_separation_frames(const PositionsArray& positions, const ActiveArray& active) {
     const TrackView view = make_view(positions, active);
     const double inf = std::numeric_limits<double>::infinity();
@@ -166,6 +169,7 @@ struct CellKeyHash {
     }
 };
 
+// @relation(LLR-NAT-004, LLR-NAT-005, LLR-NAT-008, scope=function)
 std::vector<PairRecord> pairs_within(const PositionsArray& positions, const ActiveArray& active,
                                      double threshold) {
     const TrackView view = make_view(positions, active);
@@ -255,6 +259,7 @@ std::vector<PairRecord> pairs_within(const PositionsArray& positions, const Acti
     return out;
 }
 
+// @relation(LLR-NAT-007, LLR-NAT-008, scope=function)
 nb::list points_in_polygon(const VectorArray& xs, const VectorArray& ys, const VectorArray& ring_x,
                            const VectorArray& ring_y) {
     if (xs.shape(0) != ys.shape(0)) {
@@ -317,7 +322,7 @@ nb::list points_in_polygon(const VectorArray& xs, const VectorArray& ys, const V
 
 NB_MODULE(_airbrief_native, m) {
     m.doc() = "AirBrief C++ kernel: drone separation sweeps and point-in-polygon tests.";
-    m.attr("__version__") = "0.1.0";
+    m.attr("__version__") = "1.2.0";
 
     m.def("min_separation_frames", &min_separation_frames, nb::arg("positions"), nb::arg("active"),
           "Per-frame minimum 3D separation between active drones.\n\n"

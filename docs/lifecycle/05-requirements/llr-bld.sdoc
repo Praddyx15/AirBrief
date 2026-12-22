@@ -1,0 +1,87 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: data pack builder and samples
+UID: AB-LLR-BLD
+VERSION: Issue 1
+DATE: 2026-11-23
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of the pack builder (`seed/datapack.py`, `seed/packfile.py`), its downloads (`airbrief_core/data/fetch.py`, `airbrief_core/data/sources.py`) and the sample files (`airbrief_core/samples.py`), written from the code as built on 2026-11-23. `seed/basemap.py` and `seed/demo_export.py` (basemap cutting and the static demo) are verified at HLR level through the pack and web tests. Design: `docs/lifecycle/06-design/lld-bld.md`.
+<<<
+
+[REQUIREMENT]
+UID: LLR-BLD-001
+STATUS: Active
+STATEMENT: >>>
+`build_synthetic_pack(dest, name)` writes the synthetic pack with `synthetic` true, a fixed random seed and a fixed `created_utc`, so identical inputs give identical layer files, and seals its manifest with every layer hash and the content hash.
+<<<
+VERIFICATION: Test
+ALLOCATION: seed
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-004
+
+[REQUIREMENT]
+UID: LLR-BLD-002
+STATUS: Active
+STATEMENT: >>>
+`build_region_pack` attempts every layer on its own, reports the layers that failed, writes the pack with the layers that succeeded and seals its manifest; each OSM layer records the Overpass endpoint that answered.
+<<<
+VERIFICATION: Test
+ALLOCATION: seed
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-004
+
+[REQUIREMENT]
+UID: LLR-BLD-003
+STATUS: Active
+STATEMENT: >>>
+`overpass_query` tries each Overpass mirror in turn, `OVERPASS_URL` first when set, treats a 429 or 504 answer or a JSON `remark` reporting a runtime error as a failure of that mirror, and returns the payload with the endpoint that answered; `check_overpass_url` accepts only https, or http on this machine, without a user name or password.
+<<<
+VERIFICATION: Test
+ALLOCATION: seed, core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-004
+
+[REQUIREMENT]
+UID: LLR-BLD-004
+STATUS: Active
+STATEMENT: >>>
+`export_pack` zips a pack only when every layer may be passed on and its files match the manifest (`ValueError` otherwise) and returns the zip with its SHA-256; `install_pack` installs a zip from a path or an https URL only when it matches the given SHA-256 or the `.sha256` file beside it.
+<<<
+VERIFICATION: Test
+ALLOCATION: seed
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-004
+
+[REQUIREMENT]
+UID: LLR-BLD-005
+STATUS: Active
+STATEMENT: >>>
+`download(url, dest)` writes the body to `<dest>.part` first and resumes a partial file from the last hour with an HTTP Range request; an older part file, a server that ignores ranges, a range that does not start where the file ends, or a 416 answer starts the download again. Every request sends `USER_AGENT`, which carries the package version.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-004
+
+[REQUIREMENT]
+UID: LLR-BLD-006
+STATUS: Active
+STATEMENT: >>>
+`build_sample(name)` returns the same bytes for a sample on every call and raises `not_found` for an unknown name.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001

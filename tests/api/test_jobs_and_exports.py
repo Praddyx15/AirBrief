@@ -1,4 +1,7 @@
-"""Job recovery, shutdown, data-pack bookkeeping, show altitudes and export hygiene (API level)."""
+"""Job recovery, shutdown, data-pack bookkeeping, show altitudes and export hygiene (API level).
+
+covers: REQ-API-002
+"""
 
 from __future__ import annotations
 
@@ -40,6 +43,7 @@ def _analysis(client: TestClient, analysis_id: str) -> Analysis:
         return row
 
 
+# covers: LLR-API-019
 def test_mark_interrupted_spares_jobs_with_a_fresh_heartbeat(api_client: TestClient) -> None:
     now = utcnow()
     _add_analysis(api_client, "live", heartbeat_at=now, claimed_by="other-process")
@@ -56,6 +60,7 @@ def test_mark_interrupted_spares_jobs_with_a_fresh_heartbeat(api_client: TestCli
         assert row.error_code == "interrupted"
 
 
+# covers: LLR-API-019
 def test_heartbeat_touches_only_this_runners_jobs(api_client: TestClient) -> None:
     ctx = api_client.app.state.ctx  # type: ignore[attr-defined]
     old = utcnow() - timedelta(minutes=10)
@@ -85,6 +90,7 @@ def _stopped_run(client: TestClient, analysis_id: str, *, user_cancelled: bool) 
     return _analysis(client, analysis_id)
 
 
+# covers: LLR-API-018
 def test_shutdown_records_interrupted_not_cancelled(api_client: TestClient) -> None:
     stopped = _stopped_run(api_client, "restart", user_cancelled=False)
     assert stopped.status == "FAILED"
@@ -104,6 +110,26 @@ def test_missing_pack_is_not_recorded_as_used(api_client: TestClient) -> None:
     assert row.status == "COMPLETED", row.error_message
     assert row.datapack is None
     assert any("not checked" in issue["message"] for issue in (row.result or {}).get("issues", []))
+
+
+def test_a_pending_analysis_is_claimed_once(make_client: Callable[..., TestClient]) -> None:
+    """covers: LLR-API-017"""
+    from api.jobs import claim_analysis
+
+    client = make_client(job_mode="external")  # no runner takes the rows first
+    db = client.app.state.db  # type: ignore[attr-defined]
+    _add_analysis(client, "queued", status="PENDING")
+    _add_analysis(client, "withdrawn", status="PENDING", cancel_requested=True)
+    _add_analysis(client, "busy", status="RUNNING", claimed_by="worker-x")
+
+    assert claim_analysis(db, "queued", "worker-a") is True
+    assert claim_analysis(db, "queued", "worker-b") is False
+    assert claim_analysis(db, "withdrawn", "worker-a") is False
+    assert claim_analysis(db, "busy", "worker-a") is False
+    row = _analysis(client, "queued")
+    assert row.status == "RUNNING" and row.claimed_by == "worker-a" and row.stage == "starting"
+    assert row.heartbeat_at is not None and row.started_at is not None
+    assert _analysis(client, "withdrawn").status == "PENDING"
 
 
 def _validate(client: TestClient, helpers: SimpleNamespace, data: bytes) -> dict[str, Any]:

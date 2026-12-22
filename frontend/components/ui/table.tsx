@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
 export interface TableProps extends React.TableHTMLAttributes<HTMLTableElement> {
@@ -22,6 +23,7 @@ export interface TableProps extends React.TableHTMLAttributes<HTMLTableElement> 
  */
 export const Table = React.forwardRef<HTMLTableElement, TableProps>(
   ({ className, scrollLabel, containerClassName, ...props }, ref) => {
+    const t = useTranslations("ui.table");
     const containerRef = React.useRef<HTMLDivElement>(null);
     const tableRef = React.useRef<HTMLTableElement | null>(null);
     const [regionLabel, setRegionLabel] = React.useState<string | null>(null);
@@ -44,7 +46,7 @@ export const Table = React.forwardRef<HTMLTableElement, TableProps>(
           return;
         }
         const caption = tableRef.current?.caption?.textContent?.trim();
-        setRegionLabel(scrollLabel ?? (caption || "Table"));
+        setRegionLabel(scrollLabel ?? (caption || t("fallbackLabel")));
       };
       update();
       if (typeof ResizeObserver === "undefined") return;
@@ -52,7 +54,7 @@ export const Table = React.forwardRef<HTMLTableElement, TableProps>(
       observer.observe(container);
       if (tableRef.current) observer.observe(tableRef.current);
       return () => observer.disconnect();
-    }, [scrollLabel]);
+    }, [scrollLabel, t]);
 
     const scrollable = regionLabel !== null;
     return (
@@ -61,7 +63,7 @@ export const Table = React.forwardRef<HTMLTableElement, TableProps>(
         className={cn("relative w-full overflow-x-auto rounded-sm", containerClassName)}
         tabIndex={scrollable ? 0 : undefined}
         role={scrollable ? "region" : undefined}
-        aria-label={scrollable ? `${regionLabel} (scrolls sideways)` : undefined}
+        aria-label={scrollable ? t("scrollRegion", { label: regionLabel }) : undefined}
       >
         <table ref={setTableRef} className={cn("w-full caption-top border-collapse text-sm tabular-nums", className)} {...props} />
       </div>

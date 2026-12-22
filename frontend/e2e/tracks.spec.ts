@@ -32,6 +32,8 @@ test.describe("flight audit of a dataset track", () => {
     const results = page.getByRole("region", { name: "Results" });
     await expect(results.getByRole("heading", { name: "Left the training area (1)" })).toBeVisible({ timeout: 120_000 });
     await expect(results.getByRole("heading", { name: /^Beyond 500\s?m from take-off \(1\)$/ })).toBeVisible();
+    // the verdict names every check that failed, not only the height
+    await expect(results.getByText(/ Left the training area once\. Went beyond the distance limit from take-off once\.$/)).toBeVisible();
     await expect(results.getByText("Flight time", { exact: true })).toBeVisible();
     await expect(results.getByText("Farthest from take-off", { exact: true })).toBeVisible();
     // 60 s outside the box, from t = 200 s (3:20.0) after take-off.

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ChevronDown, Table2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { zoneSwatchStyle } from "@/lib/colors";
 import { formatNumber } from "@/lib/format";
 import type { LegendItem, LegendSpec } from "@/lib/modules";
@@ -59,19 +60,21 @@ function Swatch({ item }: { item: LegendItem }) {
 }
 
 function RampBlock({ spec }: { spec: LegendSpec }) {
+  const t = useTranslations("map.legend");
   const stops = spec.stops ?? [];
   const breaks = spec.breaks ?? [];
   const fmt = spec.formatBreak ?? ((v: number) => formatNumber(v));
   const gradient = stops.length > 1 ? `linear-gradient(90deg, ${stops.join(", ")})` : stops[0] ?? "transparent";
-  const description =
-    breaks.length >= 2
-      ? `Colour scale from ${fmt(breaks[0] as number)} to ${fmt(breaks[breaks.length - 1] as number)}${spec.unit ? ` ${spec.unit}` : ""}`
-      : spec.title;
+  let description = spec.title;
+  if (breaks.length >= 2) {
+    const range = { from: fmt(breaks[0] as number), to: fmt(breaks[breaks.length - 1] as number) };
+    description = spec.unit ? t("rampUnit", { ...range, unit: spec.unit }) : t("ramp", range);
+  }
   return (
     <div>
       <div role="img" aria-label={description} className="h-2.5 w-full rounded-sm border border-border" style={{ background: gradient }} />
       {breaks.length > 0 ? (
-        <ol className="relative mt-1 flex justify-between text-2xs text-fg-muted" aria-label={`${spec.title} breaks`}>
+        <ol className="relative mt-1 flex justify-between text-2xs text-fg-muted" aria-label={t("breaks", { title: spec.title })}>
           {breaks.map((b, i) => (
             <li key={`${b}-${i}`} className="num">
               {fmt(b)}
@@ -79,7 +82,7 @@ function RampBlock({ spec }: { spec: LegendSpec }) {
           ))}
         </ol>
       ) : null}
-      {spec.unit ? <p className="mt-0.5 text-2xs text-fg-muted">Unit: {spec.unit}</p> : null}
+      {spec.unit ? <p className="mt-0.5 text-2xs text-fg-muted">{t("unit", { unit: spec.unit })}</p> : null}
     </div>
   );
 }
@@ -101,6 +104,7 @@ export interface LegendProps {
  * edge, and registers its box so fit-to-data keeps data out from under it.
  */
 export function Legend({ legends, onViewTable, className, defaultCollapsed = false }: LegendProps) {
+  const t = useTranslations("map.legend");
   const layout = useMapOverlay();
   const obstacleRef = useMapObstacle("legend");
   // Collapsed by default when asked to or when the map is small. A click wins over that default
@@ -113,7 +117,7 @@ export function Legend({ legends, onViewTable, className, defaultCollapsed = fal
   return (
     <section
       ref={obstacleRef}
-      aria-label="Map legend"
+      aria-label={t("region")}
       data-map-overlay="legend"
       className={cn(
         "pointer-events-auto rounded border border-border bg-surface/95 text-xs text-fg",
@@ -131,7 +135,7 @@ export function Legend({ legends, onViewTable, className, defaultCollapsed = fal
         aria-controls={contentId}
         onClick={() => setChoice({ collapsed: !collapsed, auto: autoCollapsed })}
       >
-        Legend
+        {t("title")}
         <ChevronDown aria-hidden className={cn("size-4 text-fg-muted transition-transform duration-200", collapsed && "-rotate-90")} />
       </button>
       <div
@@ -149,7 +153,7 @@ export function Legend({ legends, onViewTable, className, defaultCollapsed = fal
               <h3 className="truncate font-medium">{spec.title}</h3>
               {spec.layerId && onViewTable ? (
                 <IconButton
-                  label={`View ${spec.title} as table`}
+                  label={t("viewTable", { title: spec.title })}
                   icon={<Table2 />}
                   size="icon-sm"
                   className="size-6"

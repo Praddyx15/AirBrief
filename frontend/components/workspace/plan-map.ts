@@ -10,20 +10,28 @@
  *   Ctrl+Z undoes the last vertex and Space (map focused) places a vertex at the map centre — the
  *   keyboard alternative to clicking (WCAG 2.5.7), next to the coordinates dialog. It also keeps
  *   the map view in the store (for the context layers) and flies to "Go to" targets.
+ * - `usePlanPreview(theme)`: the drawing, the draft and the "Go to" target as live map layers,
+ *   rebuilt outside React, so the rubber band follows the pointer without re-rendering the
+ *   workspace or the map.
  * - `useContextData()`: the context layers switched on, fetched for a padded, snapped box
  *   around the view (`contextViewBox`), or a "too wide" flag above 2° × 2°. The rings use the
  *   Rules of the open airspace, flight-audit or eVTOL panel (`zoneProfile`), else the default.
  */
 
 import * as React from "react";
+import type { Layer } from "@deck.gl/core";
 import type { Map as MlMap, MapLayerMouseEvent, MapMouseEvent } from "maplibre-gl";
+import { createStore } from "zustand";
 import { DEMO_MODE } from "@/lib/api";
 import { formatLatLon, type LonLat } from "@/lib/coords";
 import { useMapPick } from "@/lib/map-pick";
-import { MIN_VERTICES, usePlan } from "@/lib/plan-store";
+import { tr } from "@/lib/messages";
+import { usePackProfile } from "@/components/modules/airspace/zone-inputs";
+import { MIN_VERTICES, usePlan, type PlanState } from "@/lib/plan-store";
 import { useContextLayers, type ContextLayerData } from "@/lib/queries";
 import { MAX_CONTEXT_SPAN_DEG, type BBoxList } from "@/lib/types";
-import type { MapViewHandle } from "@/components/map/map-loader";
+import type { LiveLayers, MapViewHandle } from "@/components/map/map-loader";
+import { planLayers } from "@/components/map/layers/plan-layer";
 import { pointBounds } from "@/components/modules/shared";
 import { announce } from "./live-region";
 import { focusWorkspaceMap } from "./plan-actions";
@@ -33,7 +41,6 @@ const CLOSE_PX = 10;
 /** Context requests snap outwards to this grid (degrees), so small pans reuse the cache. */
 const CONTEXT_STEP_DEG = 0.05;
 
-const TOOL_NOUN = { pin: "pin", line: "line", area: "area" } as const;
 
 /** Last "Go to" target the map moved to: a remounted map does not fly to an old target again. */
 let flownGoToSeq = 0;
@@ -65,9 +72,9 @@ export function finishPlanDrawing(): void {
   if (!tool || tool === "pin") return;
   const count = s.vertices.length;
   if (s.finishDrawing()) {
-    announce(`${tool === "line" ? "Line" : "Area"} finished with ${count} points. Save it to run a module on it.`);
+    announce(tr("workspace.drawing.finished", { tool, count }));
   } else {
-    announce(`A ${TOOL_NOUN[tool]} needs at least ${MIN_VERTICES[tool]} points; ${count} placed so far.`);
+    announce(tr("workspace.drawing.tooFew", { tool, min: MIN_VERTICES[tool], count }));
   }
 }
 
@@ -89,21 +96,21 @@ export function placePlanVertex(at: LonLat): void {
   if (!tool) return;
   const p = tool === "pin" ? at : continuousWith(at, s.vertices[0]);
   s.addVertex(p);
-  if (tool === "pin") announce(`Pin placed at ${formatLatLon(p[0], p[1])}.`);
-  else announce(`Point ${usePlan.getState().vertices.length} placed.`);
+  if (tool === "pin") announce(tr("workspace.drawing.pinPlaced", { position: formatLatLon(p[0], p[1]) }));
+  else announce(tr("workspace.drawing.pointPlaced", { count: usePlan.getState().vertices.length }));
 }
 
 export function cancelPlanDrawing(): void {
   if (!usePlan.getState().drawing) return;
   usePlan.getState().cancelDrawing();
-  announce("Drawing cancelled.");
+  announce(tr("workspace.drawing.cancelled"));
 }
 
 export function undoPlanVertex(): void {
   const s = usePlan.getState();
   if (!s.drawing || s.vertices.length === 0) return;
   s.undoVertex();
-  announce(`Last point removed; ${usePlan.getState().vertices.length} left.`);
+  announce(tr("workspace.drawing.undone", { count: usePlan.getState().vertices.length }));
 }
 
 function isTextField(target: EventTarget | null): boolean {
@@ -234,8 +241,36 @@ export function usePlanMapInteractions(mapRef: React.RefObject<MapViewHandle | n
     if (!map || !target || goToSeq === 0 || target.seq <= flownGoToSeq) return;
     flownGoToSeq = target.seq;
     mapRef.current?.fitBounds(pointBounds(target.lon, target.lat, target.radiusM), { maxZoom: 16 });
-    announce(`Map moved to ${target.label}.${target.note ? ` ${target.note}` : ""}`);
+    announce(
+      target.note
+        ? tr("workspace.drawing.movedToNote", { label: target.label, note: target.note })
+        : tr("workspace.drawing.movedTo", { label: target.label }),
+    );
   }, [goToSeq, map, mapRef]);
+}
+
+/**
+ * The plan preview for `MapViewProps.liveLayers`. The pointer moves `cursor` once a frame while
+ * drawing; rebuilding the layers in a store subscription instead of a component keeps those
+ * frames to a deck.gl redraw.
+ */
+export function usePlanPreview(theme: "dark" | "light"): LiveLayers {
+  const [preview] = React.useState(() => createStore<{ layers: readonly Layer[] }>()(() => ({ layers: [] })));
+  React.useEffect(() => {
+    const show = (s: PlanState) => preview.setState({ layers: planLayers(s, theme) });
+    show(usePlan.getState());
+    return usePlan.subscribe((s, prev) => {
+      const changed =
+        s.drawing !== prev.drawing ||
+        s.vertices !== prev.vertices ||
+        s.cursor !== prev.cursor ||
+        s.draft !== prev.draft ||
+        s.pinRadiusM !== prev.pinRadiusM ||
+        s.goTo !== prev.goTo;
+      if (changed) show(s);
+    });
+  }, [preview, theme]);
+  return preview;
 }
 
 /**
@@ -296,9 +331,11 @@ export function useContextData(): ContextData {
     () => (boxKey && boxKey !== "wide" ? (boxKey.split(",").map(Number) as BBoxList) : null),
     [boxKey],
   );
-  // custom rules exist only in an analysis, and the static demo has the default rings only
+  // the open panel's rules, else the pack's; custom rules exist only in an analysis, and the
+  // static demo has the default rings only
   const panel = usePlan((s) => s.zoneProfile);
-  const profile = !DEMO_MODE && panel === "conservative_illustrative" ? panel : "dgca_2021";
+  const packProfile = usePackProfile();
+  const profile = DEMO_MODE ? "dgca_2021" : panel && panel !== "custom" ? panel : packProfile;
   const data = useContextLayers(layers.length > 0 ? bbox : null, layers, profile);
   return { data, tooWide: boxKey === "wide" };
 }

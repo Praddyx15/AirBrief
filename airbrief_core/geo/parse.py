@@ -334,6 +334,8 @@ def parse_coordinates(text: str) -> tuple[list[tuple[float, float]], list[Issue]
     Raises:
         AnalysisError: ``invalid_coordinates`` for unreadable, contradictory or out-of-range
             values (the message names the line); ``too_complex`` above :data:`MAX_VERTICES` points.
+
+    @relation(LLR-GEO-024, scope=function)
     """
     parts = _split_points(text)
     if not parts:
@@ -427,7 +429,10 @@ def parse_coordinates(text: str) -> tuple[list[tuple[float, float]], list[Issue]
 
 
 def format_lat_lon(lon: float, lat: float, decimals: int = 5) -> str:
-    """``"12.97160° N, 77.59460° E"`` (latitude first, hemisphere letters, no signs)."""
+    """``"12.97160° N, 77.59460° E"`` (latitude first, hemisphere letters, no signs).
+
+    @relation(LLR-GEO-028, scope=function)
+    """
     return (
         f"{abs(lat):.{decimals}f}° {'N' if lat >= 0 else 'S'}, "
         f"{abs(lon):.{decimals}f}° {'E' if lon >= 0 else 'W'}"
@@ -435,7 +440,10 @@ def format_lat_lon(lon: float, lat: float, decimals: int = 5) -> str:
 
 
 def detect_text_format(text: str) -> TextFormat:
-    """What ``text`` looks like: GeoJSON (``{`` or a JSON array), WKT, or typed coordinates."""
+    """What ``text`` looks like: GeoJSON (``{`` or a JSON array), WKT, or typed coordinates.
+
+    @relation(LLR-GEO-023, scope=function)
+    """
     stripped = text.lstrip()
     if stripped.startswith("{"):
         return "geojson"
@@ -453,6 +461,7 @@ def detect_text_format(text: str) -> TextFormat:
 
 
 def _shape_from_points(points: Sequence[tuple[float, float]], shape: GeometryShape) -> tuple[BaseGeometry, list[Issue]]:
+    """@relation(LLR-GEO-025, scope=function)"""
     issues: list[Issue] = []
     distinct: list[tuple[float, float]] = []
     for p in points:
@@ -593,6 +602,8 @@ def check_json_limits(doc: Any, max_vertices: int = MAX_VERTICES) -> None:
 
     Raises:
         AnalysisError: ``too_complex``.
+
+    @relation(LLR-GEO-027, scope=function)
     """
     counts: list[int] = []
     # node, depth, index of the outermost GeoJSON object above it, inside a "coordinates" value
@@ -708,6 +719,8 @@ def parse_geometry_text(text: str, shape: GeometryShape = "auto") -> tuple[dict[
 
     Raises:
         AnalysisError: ``invalid_geometry``, ``invalid_coordinates`` or ``too_complex``.
+
+    @relation(LLR-GEO-022, LLR-GEO-023, LLR-GEO-026, scope=function)
     """
     size = len(text.encode("utf-8"))
     if size > MAX_TEXT_BYTES:

@@ -12,8 +12,11 @@ Layout (docs/SPEC.md §5)::
     <root>/zones.geojson      polygons: name, zone (green|yellow|red), ceiling_agl_m, note
     <root>/assemblies.geojson points/polygons: name, kind, capacity (outdoor assembly venues)
     <root>/power.geojson      lines/polygons/points: kind (line|minor_line|cable|substation|plant), voltage_kv, name
+    <root>/landcover.geojson  polygons: land_cover (built_up|farmland|forest|grass_open|water|other), tag, name
     <root>/aerodrome_perimeters.geojson  polygons: ident (aerodrome boundaries, OSM aeroway=aerodrome)
-    <root>/runways.geojson    lines end to end: airport_ident, width_m, length_m, surface
+    <root>/runways.geojson    lines end to end: airport_ident, width_m, length_m, surface, estimated
+    <root>/geoid.tif          geoid height N (m above the WGS84 ellipsoid), EPSG:4326, float32
+    <root>/basemap.pmtiles    vector map tiles (PMTiles v3) served to the web map offline
 
 ``manifest.json``::
 
@@ -38,6 +41,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable, Iterable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
@@ -45,8 +49,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from ..errors import DataPackError
 from ..models.common import BBox, UserZone
+from ..models.presets import ZONE_RULE_PROFILES
 from .aerodromes import AerodromeIndex, Runway, read_perimeters, read_runways
 from .assemblies import AssemblyFeature, load_assemblies
+from .landcover import LandCoverIndex
 from .power import PowerIndex
 from .raster import RasterSampler
 from .vectors import PointIndex, PolygonIndex, _iter_features, _load_geojson
@@ -60,7 +66,7 @@ log = logging.getLogger(__name__)
 
 MANIFEST_NAME = "manifest.json"
 LAYER_KEYS: tuple[str, ...] = ("dem", "population", "aerodromes", "obstacles", "pois", "water", "zones", "assemblies", "power",
-                               "aerodrome_perimeters", "runways")
+                               "landcover", "aerodrome_perimeters", "runways", "geoid", "basemap")
 DEFAULT_FILES: dict[str, str] = {
     "dem": "dem.tif",
     "population": "population.tif",
@@ -71,9 +77,35 @@ DEFAULT_FILES: dict[str, str] = {
     "zones": "zones.geojson",
     "assemblies": "assemblies.geojson",
     "power": "power.geojson",
+    "landcover": "landcover.geojson",
     "aerodrome_perimeters": "aerodrome_perimeters.geojson",
     "runways": "runways.geojson",
+    "geoid": "geoid.tif",
+    "basemap": "basemap.pmtiles",
 }
+
+CURRENCY_DAYS: dict[str, int] = {
+    "aerodromes": 28,
+    "runways": 28,
+    "zones": 28,
+    "aerodrome_perimeters": 90,
+    "obstacles": 90,
+    "assemblies": 365,
+    "power": 365,
+    "landcover": 365,
+    "water": 365,
+    "pois": 365,
+    "basemap": 365,
+    "dem": 1826,
+    "population": 1826,
+}
+"""Currency period per layer, in days: older data is warned about (data-quality requirements,
+docs/lifecycle/03-system/data-quality-requirements.md; proposals until agreed). The geoid is a
+static model and has none."""
+
+# Rehashed every time a pack is opened, whatever the cache says (zones, aerodromes, obstacles and
+# the other vector layers are well below this; DEM, population and basemap files are not).
+REHASH_MAX_BYTES = 64 * 1024 * 1024
 
 T = TypeVar("T")
 BBoxLike = BBox | Sequence[float]
@@ -93,6 +125,7 @@ class LayerEntry(BaseModel):
     # The server that answered (for OSM layers: which Overpass mirror), so a fallback is visible.
     source_url: str | None = None
 
+    # @relation(LLR-DPK-001, scope=function)
     @field_validator("file")
     @classmethod
     def _plain_file(cls, v: str) -> str:
@@ -127,7 +160,10 @@ class DataPackManifest(BaseModel):
     description: str | None = None
     region: str | None = None
     content_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    # the zone_profile analyses in the pack's area default to (seed.datapack --rule-profile)
+    rule_profile: str | None = Field(default=None, max_length=40)
 
+    # @relation(LLR-DPK-002, scope=function)
     @field_validator("bbox")
     @classmethod
     def _check_bbox(cls, v: list[float]) -> list[float]:
@@ -146,25 +182,40 @@ def _as_bbox(bbox: BBoxLike) -> BBox:
     return BBox.from_bounds(values)
 
 
+def _parse_date(value: object) -> datetime | None:
+    """An ISO date or date-time as an aware UTC datetime (a naive one is read as UTC), else None."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
 def _layer_file(root: Path, entry: LayerEntry) -> Path:
     # Manifests written on Windows may use backslashes; join the parts portably.
     return root.joinpath(*PurePosixPath(entry.file.replace("\\", "/")).parts)
 
 
-_hashes: dict[tuple[str, int, int], str] = {}
+_hashes: dict[tuple[str, int, int, int, int], str] = {}
 _hashes_lock = threading.Lock()
 
 
-def file_sha256(path: Path) -> str:
-    """SHA-256 (hex) of a file, cached per (path, size, mtime) so that reopening a pack does not
-    re-read gigabytes. A file rewritten with the same size and mtime is only re-hashed after a
-    restart."""
+# @relation(LLR-DPK-004, scope=function)
+def file_sha256(path: Path, *, cached: bool = True) -> str:
+    """SHA-256 (hex) of a file, cached per (path, size, mtime, ctime, inode) so that reopening a
+    pack does not re-read gigabytes. ``cached=False`` always reads the file (and refreshes the
+    cache). Limit: a file rewritten in place with the same size, mtime, ctime and inode keeps its
+    old hash until it is read again uncached; :func:`verify_pack` reads every file up to
+    ``REHASH_MAX_BYTES`` uncached, so only the large rasters rely on the cache."""
     st = path.stat()
-    key = (str(path.resolve()), st.st_size, st.st_mtime_ns)
-    with _hashes_lock:
-        known = _hashes.get(key)
-    if known is not None:
-        return known
+    key = (str(path.resolve()), st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino)
+    if cached:
+        with _hashes_lock:
+            known = _hashes.get(key)
+        if known is not None:
+            return known
     h = hashlib.sha256()
     with open(path, "rb") as f:
         while chunk := f.read(1 << 20):
@@ -175,6 +226,7 @@ def file_sha256(path: Path) -> str:
     return digest
 
 
+# @relation(LLR-DPK-005, scope=function)
 def content_sha256(files: Iterable[tuple[str, str]]) -> str:
     """The ``content_sha256`` of a pack from its ``(file, sha256)`` pairs: the SHA-256 of the lines
     ``"<sha256>  <file>\\n"`` (``sha256sum`` format, ``/`` separators) sorted by file."""
@@ -183,6 +235,7 @@ def content_sha256(files: Iterable[tuple[str, str]]) -> str:
     return hashlib.sha256(lines.encode("utf-8")).hexdigest()
 
 
+# @relation(LLR-DPK-016, scope=function)
 def seal_manifest(root: Path, manifest: DataPackManifest) -> DataPackManifest:
     """``manifest`` with the SHA-256 of every layer file under ``root`` and the pack's
     ``content_sha256``. Every listed file must exist."""
@@ -192,6 +245,7 @@ def seal_manifest(root: Path, manifest: DataPackManifest) -> DataPackManifest:
     return manifest.model_copy(update={"layers": layers, "content_sha256": content_sha256(pairs)})
 
 
+# @relation(LLR-DPK-006, scope=function)
 def verify_pack(root: Path, manifest: DataPackManifest) -> tuple[Integrity, list[str]]:
     """Check the layer files against the manifest's hashes: the integrity and what failed."""
     problems: list[str] = []
@@ -205,7 +259,7 @@ def verify_pack(root: Path, manifest: DataPackManifest) -> tuple[Integrity, list
             problems.append(f"{key}: {entry.file} is missing")
             continue
         try:
-            actual = file_sha256(p)
+            actual = file_sha256(p, cached=p.stat().st_size > REHASH_MAX_BYTES)
         except OSError:
             problems.append(f"{key}: {entry.file} cannot be read")
             continue
@@ -226,6 +280,7 @@ class DataPack:
     The files are checked against the manifest's hashes when the pack is opened (``integrity``).
     """
 
+    # @relation(LLR-DPK-003, scope=function)
     def __init__(self, root: Path | str) -> None:
         self.root = Path(root)
         manifest_path = self.root / MANIFEST_NAME
@@ -275,10 +330,18 @@ class DataPack:
     def attribution(self) -> list[str]:
         return list(self.manifest.attribution)
 
+    # @relation(LLR-DPK-010, scope=function)
+    @property
+    def rule_profile(self) -> str | None:
+        """The manifest's ``rule_profile`` when this version knows it (else None: DGCA 2021)."""
+        name = self.manifest.rule_profile
+        return name if name in ZONE_RULE_PROFILES else None
+
     def covers(self, bbox: BBoxLike) -> bool:
         """True if the pack's bbox fully contains ``bbox``."""
         return self.bbox.contains(_as_bbox(bbox))
 
+    # @relation(LLR-DPK-009, scope=function)
     def path(self, layer: str) -> Path | None:
         """File of a layer if it is listed in the manifest and exists, else None."""
         entry = self.manifest.layers.get(layer)
@@ -301,6 +364,7 @@ class DataPack:
         entry = self.manifest.layers.get(layer)
         return entry.model_dump() if entry is not None else None
 
+    # @relation(LLR-DPK-007, scope=function)
     def info(self) -> dict[str, Any]:
         """JSON-friendly summary used by ``/health`` and ``/api/meta``."""
         return {
@@ -313,7 +377,26 @@ class DataPack:
             "attribution": self.attribution,
             "integrity": self.integrity,
             "content_sha256": self.manifest.content_sha256,
+            "zone_file": self.zone_file(),
+            "rule_profile": self.rule_profile,
         }
+
+    # @relation(LLR-DPK-011, scope=function)
+    def zone_file(self) -> dict[str, Any] | None:
+        """The national zone file in the ``zones`` layer (``seed.datapack --zones``, the FAA UAS
+        Facility Map of a US pack or the NATS dataset of a UK one), or None."""
+        entry = self.manifest.layers.get("zones")
+        if entry is None:
+            return None
+        info = entry.model_dump()
+        if info.get("source") not in ("ed269", "ed318", "faa_uasfm", "aixm", "nats_uas"):
+            return None
+        types: dict[str, type | tuple[type, ...]] = {
+            "source": str, "feature_count": int, "zones_in_file": int, "published": str, "published_from": str,
+            "provider": str, "licence": str, "redistributable": bool, "url": str, "file_name": str, "imported_utc": str,
+        }
+        # extra keys nobody checked on load: a value of the wrong type is left out, not passed on
+        return {k: info[k] for k, t in types.items() if isinstance(info.get(k), t)}
 
     @property
     def content_sha256(self) -> str | None:
@@ -330,21 +413,90 @@ class DataPack:
                 details={"pack": self.name, "problems": self.integrity_problems[:20]},
             )
 
-    def file_stamp(self) -> tuple[tuple[int, int] | None, ...]:
-        """Size and mtime of every layer file, to notice a file changed after the pack was opened."""
-        stamp: list[tuple[int, int] | None] = []
+    def refuse_unverified(self) -> None:
+        """Treat a pack without content hashes as failed (``ALLOW_UNVERIFIED_PACKS`` off): its
+        files cannot be checked, so a manifest stripped of its hashes is not usable either.
+        @relation(LLR-DPK-020, scope=function)
+        """
+        if self.integrity == "unverified":
+            self.integrity = "mismatch"
+            self.integrity_problems = ["the manifest has no content hashes and unverified packs are not allowed here"]
+
+    def currency_issues(self, layers: Iterable[str], at: datetime) -> builtins.list[tuple[str, str]]:
+        """``(code, message)`` warnings on the age of ``layers`` at the time ``at`` (aware).
+
+        A layer's date is its ``published`` date when the manifest has one (national zone files),
+        else the pack's ``created_utc``, which for downloaded layers is when they were fetched.
+        ``datapack_stale``: older than its :data:`CURRENCY_DAYS` period; ``datapack_expired``: a
+        ``valid_until`` date before ``at``; ``datapack_age_unknown``: no date to judge by. Nothing
+        for a synthetic pack.
+        @relation(LLR-DPK-017, scope=function)
+        """
+        if self.synthetic:
+            return []
+        created = _parse_date(self.manifest.created_utc)
+        stale: builtins.list[str] = []
+        expired: builtins.list[str] = []
+        unknown: builtins.list[str] = []
+        for key in sorted(set(layers), key=lambda k: (LAYER_KEYS.index(k) if k in LAYER_KEYS else len(LAYER_KEYS), k)):
+            entry = self.manifest.layers.get(key)
+            period = CURRENCY_DAYS.get(key)
+            if entry is None or period is None or not self.has(key):
+                continue
+            extra = entry.model_extra or {}
+            until = _parse_date(extra.get("valid_until"))
+            if until is not None and until < at:
+                expired.append(f"{key} (valid until {until.date().isoformat()})")
+            dated = _parse_date(extra.get("published")) or created
+            if dated is None:
+                unknown.append(key)
+                continue
+            age = (at - dated).total_seconds() / 86400.0
+            if age > period:
+                stale.append(f"{key} ({dated.date().isoformat()}, {age:.0f} days; currency {period} days)")
+        out: builtins.list[tuple[str, str]] = []
+        when = at.date().isoformat()
+        if expired:
+            out.append(("datapack_expired",
+                        f"Data pack '{self.name}' holds data past its end of validity on {when}: "
+                        f"{'; '.join(expired)}. Rebuild the pack from a current issue."))
+        if stale:
+            out.append(("datapack_stale",
+                        f"Data pack '{self.name}' holds data older than its currency period on {when}: "
+                        f"{'; '.join(stale)}. Check it against current sources or rebuild the pack."))
+        if unknown:
+            out.append(("datapack_age_unknown",
+                        f"Data pack '{self.name}' records no date for {', '.join(unknown)}, so the age "
+                        "of that data cannot be judged."))
+        return out
+
+    def origin_issues(self, layers: Iterable[str]) -> builtins.list[str]:
+        """Layers among ``layers`` whose manifest entry has no ``source`` or no ``licence`` (none
+        for a synthetic pack).
+        @relation(LLR-DPK-018, scope=function)
+        """
+        if self.synthetic:
+            return []
+        return [key for key in sorted(set(layers)) if (entry := self.manifest.layers.get(key)) is not None
+                and self.has(key) and not (entry.source.strip() and entry.licence.strip())]
+
+    def file_stamp(self) -> tuple[tuple[int, int, int, int] | None, ...]:
+        """Size, mtime, ctime and inode of every layer file, to notice a file changed after the
+        pack was opened."""
+        stamp: list[tuple[int, int, int, int] | None] = []
         for entry in self.manifest.layers.values():
             try:
                 st = _layer_file(self.root, entry).stat()
             except OSError:
                 stamp.append(None)
                 continue
-            stamp.append((st.st_size, st.st_mtime_ns))
+            stamp.append((st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino))
         return tuple(stamp)
 
     def changed_on_disk(self) -> bool:
         return self.file_stamp() != self._stamp
 
+    # @relation(LLR-DPK-008, scope=function)
     def _cached(self, key: str, factory: Callable[[], T]) -> T:
         self.ensure_usable()
         with self._lock:
@@ -367,6 +519,11 @@ class DataPack:
     def population(self) -> RasterSampler | None:
         """Population (people per pixel) sampler, or None if the pack has no population layer."""
         return self._raster("population", "people/pixel")
+
+    def geoid(self) -> RasterSampler | None:
+        """Geoid height sampler (N, m: ellipsoidal height = height above the geoid + N), or None
+        if the pack has no geoid grid."""
+        return self._raster("geoid", "m")
 
     def aerodromes(self) -> AerodromeIndex:
         p = self.path("aerodromes")
@@ -394,6 +551,7 @@ class DataPack:
             return PolygonIndex()
         return self._cached("water", lambda: PolygonIndex.from_geojson(p))
 
+    # @relation(LLR-DPK-012, scope=function)
     def zones(self) -> list[UserZone]:
         """Restricted/advisory zones shipped with the pack (as :class:`UserZone`)."""
         p = self.path("zones")
@@ -414,6 +572,13 @@ class DataPack:
         if p is None:
             return PowerIndex()
         return self._cached("power", lambda: PowerIndex.from_geojson(p))
+
+    def landcover(self) -> LandCoverIndex:
+        """Land-cover areas with ``land_cover`` and the OSM ``tag`` (empty if absent)."""
+        p = self.path("landcover")
+        if p is None:
+            return LandCoverIndex()
+        return self._cached("landcover", lambda: LandCoverIndex.from_geojson(p))
 
     def perimeters(self) -> dict[str, BaseGeometry]:
         """Aerodrome boundary polygons by upper-case ident (empty without the layer)."""
@@ -471,13 +636,16 @@ def _read_zones(path: Path) -> list[UserZone]:
 
 class DataPackRegistry:
     """All data packs under a directory (one sub-folder per pack, each with a manifest; hidden
-    sub-folders, whose names start with ".", are skipped)."""
+    sub-folders, whose names start with ".", are skipped). With ``allow_unverified=False`` a pack
+    without content hashes is refused like one that fails them (``datapack_integrity``)."""
 
-    def __init__(self, directory: Path | str) -> None:
+    def __init__(self, directory: Path | str, *, allow_unverified: bool = True) -> None:
         self.directory = Path(directory)
+        self.allow_unverified = allow_unverified
         self._lock = threading.Lock()
         self._packs: dict[Path, tuple[float, DataPack]] = {}
 
+    # @relation(LLR-DPK-013, scope=function)
     def list(self) -> list[DataPack]:
         """Valid packs sorted by name. Invalid folders are skipped with a log warning.
 
@@ -510,6 +678,8 @@ class DataPackRegistry:
                     log.warning("Skipping data pack %s: %s", folder, exc.message)
                     self._packs.pop(folder, None)
                     continue
+                if not self.allow_unverified:
+                    pack.refuse_unverified()
                 self._packs[folder] = (mtime, pack)
                 found.append(pack)
             for gone in set(self._packs) - seen:
@@ -528,6 +698,7 @@ class DataPackRegistry:
                 return pack
         return None
 
+    # @relation(LLR-DPK-014, scope=function)
     def select(self, bbox: BBoxLike | None, preferred: str | None = None) -> DataPack | None:
         """Choose the pack for an analysis area.
 
@@ -592,6 +763,7 @@ def _overlap_area(a: BBox, b: BBox) -> float:
     return max(w, 1e-12) * max(h, 1e-12)
 
 
+# @relation(LLR-DPK-015, scope=function)
 def write_manifest(root: Path, manifest: DataPackManifest | dict[str, Any]) -> Path:
     """Validate and write ``manifest.json`` into ``root``."""
     model = manifest if isinstance(manifest, DataPackManifest) else DataPackManifest.model_validate(manifest)

@@ -1,4 +1,7 @@
-"""Tests for the airspace & terrain module (airbrief_core.analyses.airspace)."""
+"""Tests for the airspace & terrain module (airbrief_core.analyses.airspace).
+
+covers: REQ-ZON-009, REQ-ZON-011, REQ-ZON-013, REQ-BRF-008
+"""
 
 from __future__ import annotations
 
@@ -40,6 +43,7 @@ def _survey_conflicts(pack: DataPack, altitude: float, clearance: float) -> set[
     return out
 
 
+# covers: LLR-AIR-012, LLR-AIR-013, LLR-AIR-019, LLR-AIR-022
 @pytest.mark.parametrize("altitude", [120.0, 60.0])
 def test_survey_area_obstacle_conflicts(synthetic_pack: DataPack, altitude: float) -> None:
     params = AirspaceParams(geometry=mapping(SURVEY), altitude_agl_m=altitude, obstacle_search_m=0.0,
@@ -72,6 +76,7 @@ def test_survey_area_obstacle_conflicts(synthetic_pack: DataPack, altitude: floa
     assert result.nearest_aerodromes and result.nearest_aerodromes[0].distance_km > 10.0
 
 
+# covers: LLR-AIR-013, LLR-AIR-015
 def test_flyability_grid_statuses(synthetic_pack: DataPack) -> None:
     params = AirspaceParams(geometry=mapping(SURVEY), altitude_agl_m=60.0, obstacle_search_m=0.0,
                             vertical_clearance_m=30.0, h3_resolution=10)
@@ -97,12 +102,14 @@ def test_flyability_grid_statuses(synthetic_pack: DataPack) -> None:
     assert high.verdict == Verdict.CAUTION
 
 
+# covers: LLR-AIR-015
 def test_grid_disabled(synthetic_pack: DataPack) -> None:
     result = run(AirspaceParams(geometry=mapping(SURVEY), grid=False), _ctx(synthetic_pack))
     assert result.grid == []
     assert result.grid_resolution is None
 
 
+# covers: LLR-AIR-012, LLR-AIR-013, LLR-AIR-015, LLR-AIR-018
 def test_red_zone_fails(synthetic_pack: DataPack) -> None:
     result = run(AirspaceParams(geometry=mapping(RED_CORE), altitude_agl_m=50.0, h3_resolution=10),
                  _ctx(synthetic_pack))
@@ -123,6 +130,7 @@ def test_red_zone_ignored_when_datapack_zones_excluded(synthetic_pack: DataPack)
     assert all(z.zone != "red" for z in result.zones)
 
 
+# covers: LLR-AIR-012, LLR-AIR-013, LLR-AIR-015
 def test_point_near_vobl_requires_permission(synthetic_pack: DataPack) -> None:
     result = run(AirspaceParams(geometry=NEAR_VOBL, altitude_agl_m=30.0, zone_profile="conservative_illustrative"),
                  _ctx(synthetic_pack))
@@ -150,6 +158,7 @@ def test_user_red_zone_without_datapack() -> None:
     assert zone_names == {"Stadium TFR"}
 
 
+# covers: LLR-AIR-010
 def test_no_datapack_still_produces_result() -> None:
     result = run(AirspaceParams(geometry=mapping(SURVEY), altitude_agl_m=100.0), _ctx(None))
     codes = {i.code for i in result.issues}
@@ -165,6 +174,7 @@ def test_no_datapack_still_produces_result() -> None:
     assert result.layers["zones"]["features"] == []
 
 
+# covers: LLR-AIR-011, LLR-AIR-012, LLR-AIR-018
 def test_no_datapack_is_never_a_pass() -> None:
     # Unchecked aerodrome zones are never an all-clear: caution + not_assessed, never "pass".
     result = run(AirspaceParams(geometry=mapping(SURVEY), altitude_agl_m=100.0), _ctx(None))
@@ -184,6 +194,7 @@ def test_no_datapack_is_never_a_pass() -> None:
     assert red.verdict == Verdict.FAIL and red.assessment_complete is False
 
 
+# covers: LLR-AIR-011
 def test_pack_without_aerodromes_is_not_assessed(tmp_path: Path) -> None:
     root = tmp_path / "noaero"
     root.mkdir()
@@ -197,6 +208,7 @@ def test_pack_without_aerodromes_is_not_assessed(tmp_path: Path) -> None:
     assert result.summary.startswith("Airspace not assessed")
 
 
+# covers: LLR-AIR-011
 def test_geometry_outside_the_pack_is_not_assessed(synthetic_pack: DataPack) -> None:
     far = box(10.0, 45.0, 10.01, 45.01)
     result = run(AirspaceParams(geometry=mapping(far), grid=False), _ctx(synthetic_pack))
@@ -204,6 +216,7 @@ def test_geometry_outside_the_pack_is_not_assessed(synthetic_pack: DataPack) -> 
     assert any(i.code == "not_assessed" and "outside data pack" in i.message for i in result.issues)
 
 
+# covers: LLR-AIR-011
 def test_covered_area_is_assessed(synthetic_pack: DataPack) -> None:
     result = run(AirspaceParams(geometry=NEAR_VOBL, altitude_agl_m=30.0, grid=False), _ctx(synthetic_pack))
     assert result.assessment_complete is True
@@ -224,6 +237,7 @@ def test_interim_dgca_wording() -> None:
     assert DIGITAL_SKY_URL in DEFAULT_ZONE_RULES.reference
 
 
+# covers: LLR-AIR-014
 def test_route_profile(synthetic_pack: DataPack) -> None:
     params = AirspaceParams(geometry=mapping(ROUTE), altitude_agl_m=100.0, profile_spacing_m=50.0, grid=False)
     result = run(params, _ctx(synthetic_pack))
@@ -243,6 +257,7 @@ def test_route_profile(synthetic_pack: DataPack) -> None:
     assert result.max_terrain_m is not None
 
 
+# covers: LLR-AIR-014
 def test_route_through_red_zone_profile_limits(synthetic_pack: DataPack) -> None:
     route = LineString([(77.575, 12.980), (77.605, 12.980)])  # crosses the demo red zone west to east
     result = run(AirspaceParams(geometry=mapping(route), profile_spacing_m=100.0, grid=False), _ctx(synthetic_pack))
@@ -257,12 +272,14 @@ def test_route_through_red_zone_profile_limits(synthetic_pack: DataPack) -> None
     assert red[0].first_index == 0
 
 
+# covers: LLR-AIR-009
 def test_invalid_geometry_raises_analysis_error() -> None:
     with pytest.raises(AnalysisError) as exc:
         run(AirspaceParams(geometry={"type": "Polygon", "coordinates": "nope"}), _ctx(None))
     assert exc.value.code == "invalid_geometry"
 
 
+# covers: LLR-AIR-001
 def test_cancellation() -> None:
     event = threading.Event()
     event.set()
@@ -278,3 +295,37 @@ def test_progress_reported(synthetic_pack: DataPack) -> None:
     fractions = [f for _, f in seen]
     assert fractions == sorted(fractions)
     assert fractions[-1] == pytest.approx(1.0)
+
+
+def test_coordinates_outside_wgs84_degrees_are_refused() -> None:
+    """covers: LLR-AIR-009"""
+    with pytest.raises(AnalysisError) as exc:
+        run(AirspaceParams(geometry={"type": "Point", "coordinates": [77.5, 95.0]}, grid=False), _ctx(None))
+    assert exc.value.code == "invalid_geometry"
+    assert exc.value.details["max_abs_lat"] == pytest.approx(95.0)
+
+
+def test_coverage_notes_name_each_missing_layer(tmp_path: Path) -> None:
+    """covers: LLR-AIR-010"""
+    root = tmp_path / "zonesonly"
+    root.mkdir()
+    (root / "zones.geojson").write_text('{"type": "FeatureCollection", "features": []}', encoding="utf-8")
+    write_manifest(root, DataPackManifest(name="zonesonly", bbox=[77.0, 12.5, 78.0, 13.5],
+                                          layers={"zones": LayerEntry(file="zones.geojson", source="test")}))
+    result = run(AirspaceParams(geometry=mapping(SURVEY), grid=False), _ctx(DataPack(root)))
+    codes = [i.code for i in result.issues]
+    assert {"layer_missing_aerodromes", "layer_missing_dem", "layer_missing_obstacles"} <= set(codes)
+    assert "layer_missing_zones" not in codes and "out_of_coverage" not in codes
+    assert codes.count("layer_missing_dem") == 1
+
+
+def test_off_aerodromes_and_unwindowed_timed_zones_are_noted() -> None:
+    """covers: LLR-AIR-017"""
+    timed = UserZone(name="Timed block", zone="yellow", geometry=mapping(box(77.485, 12.902, 77.495, 12.908)),
+                     valid_from="2026-01-01T00:00:00Z")
+    params = AirspaceParams(geometry=mapping(SURVEY), user_zones=[timed], aerodrome_operational={"VOBL": False},
+                            grid=False)
+    issues = {i.code: i for i in run(params, _ctx(None)).issues}
+    off = issues["aerodrome_not_operational"]
+    assert off.severity == Severity.WARNING and "VOBL" in off.message
+    assert issues["zone_window_not_checked"].severity == Severity.INFO

@@ -1,0 +1,991 @@
+[DOCUMENT]
+TITLE: AirBrief software high-level requirements
+UID: AB-HLR
+VERSION: Issue 1
+DATE: 2026-11-21
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Software high-level requirements (HLR): what each software item must do, observable at its interfaces. Written from `docs/SPEC.md` (the contract between the parts) and `docs/features/`; where SPEC.md holds the numbers the HLR points at its section instead of copying them (RS-12).
+
+Each HLR traces up to one system requirement (`docs/lifecycle/03-system/system-requirements.sdoc`). VERIFICATION_NOTE names the existing test file that appears to cover it: the match was made from file names and a search for function names, no test was run or edited, and it is confirmed only when trace tags are added to the tests (planned, `docs/lifecycle/00-project-record/gap-analysis.md`). Low-level requirements exist for ZON, HGT and GRK (`llr-zon.sdoc`, `llr-hgt.sdoc`, `llr-grk.sdoc`); the other areas are planned. Not machine-checked in this phase.
+<<<
+
+[[SECTION]]
+TITLE: ING: ingest and measurement
+
+[REQUIREMENT]
+UID: REQ-ING-001
+STATUS: Active
+STATEMENT: >>>
+The core reads Shapefile (zip), KML and KMZ, GeoJSON, GPX and CSV files into features; a file of another kind is refused with `unsupported_format`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_ingest.py, test_shapefile.py, test_kml.py, test_gpx.py; tests/api/test_files.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-001
+
+[REQUIREMENT]
+UID: REQ-ING-002
+STATUS: Active
+STATEMENT: >>>
+The core measures the area, perimeter and length of every feature in a local projection centred on it, and reports the method, the geodesic value and the deviation between the two (SPEC 2, measurement rules).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_measure.py, test_geo_frame.py; known answers in RUNBOOK.md section 6
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-001
+
+[REQUIREMENT]
+UID: REQ-ING-003
+STATUS: Active
+STATEMENT: >>>
+The dataset's coordinate reference comes from the file or an override and its origin is recorded; PROJ strings that name grid files, init files or pipelines are refused (SPEC 4, CRS input).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_crs.py; tests/api/test_security_controls.py (to confirm)
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-002
+
+[REQUIREMENT]
+UID: REQ-ING-004
+STATUS: Active
+STATEMENT: >>>
+Non-finite coordinates (NaN, infinity) are never accepted as positions; bad user input raises a coded error from `airbrief_core/errors.py`, never a bare exception.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_input_validation.py, test_geojson_messages.py; tests/api/test_error_messages.py
+ALLOCATION: core
+COMMENT: >>>
+`classify_points` gives a point with non-finite coordinates the default zone state instead of refusing it, relying on this requirement upstream (PR-003).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-002
+
+[REQUIREMENT]
+UID: REQ-ING-005
+STATUS: Active
+STATEMENT: >>>
+Typed coordinate text (at most 100 kB) is parsed into a point, line or polygon with its source notation and any issues (SPEC 4, geometry parsing).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geo_parse.py
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-001
+
+[REQUIREMENT]
+UID: REQ-ING-006
+STATUS: Active
+STATEMENT: >>>
+An upload is read as a zone file when it is ED-269 or ED-318; a file beyond 5,000 zones, 1,000,000 vertices, 32 nesting levels or a 500 km radius, or with a malformed zone, is refused with `invalid_params` and no zone is silently dropped (SPEC 3, ED-269 / ED-318).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_geozones.py, test_national_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-002
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: ZON: airspace and zones
+
+[REQUIREMENT]
+UID: REQ-ZON-001
+STATUS: Active
+STATEMENT: >>>
+Airspace, flight-audit and eVTOL runs classify zones under a named rule profile (`zone_profile`) or custom `zone_rules`, and the result names the profile used.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_country_rules.py, test_zones.py; tests/api/test_rule_profiles_api.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-003
+
+[REQUIREMENT]
+UID: REQ-ZON-002
+STATUS: Active
+STATEMENT: >>>
+Under `dgca_2021` the bands from the perimeter of an operational airport are: 0 to 5 km yellow, permission required, to verify on the official map; 5 to 8 km yellow, permission required; 8 to 12 km green up to 60 m AGL and yellow above; elsewhere green up to 120 m AGL and yellow above (SPEC 3, zones; `docs/rules/dgca.md`).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_country_rules.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-003
+
+[REQUIREMENT]
+UID: REQ-ZON-003
+STATUS: Active
+STATEMENT: >>>
+Band distance is measured from the aerodrome's boundary where the pack has it, else from the outline built from its runway ends, else from its reference point, and every band reports which (`distance_from`).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_approach_sectors.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-003
+
+[REQUIREMENT]
+UID: REQ-ZON-004
+STATUS: Active
+STATEMENT: >>>
+Where zones overlap at a point the most restrictive is reported: red, then yellow requiring permission, then the lowest ceiling, then green.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-004
+
+[REQUIREMENT]
+UID: REQ-ZON-005
+STATUS: Active
+STATEMENT: >>>
+With a planned window (both ends, end after start, at most 31 days, UTC) a user, dataset or pack zone applies only when one of its validity intervals overlaps the window; without a window every such zone applies. Zones that do not apply are listed as inactive with a reason.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_zones_followups.py; tests/api/test_zones_api.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-005
+
+[REQUIREMENT]
+UID: REQ-ZON-006
+STATUS: Active
+STATEMENT: >>>
+A zone with vertical limits applies where its lower limit is at or below the planned height above ground and its upper limit is at or above the ground; sea-level and ellipsoid limits are converted with the terrain and geoid at the point, and where the ground or the planned height is unknown the zone applies.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_geoid.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-005
+
+[REQUIREMENT]
+UID: REQ-ZON-007
+STATUS: Active
+STATEMENT: >>>
+A user, dataset or pack zone is: red, prohibited; yellow without a ceiling, permission required; yellow with a ceiling, free up to it unless its restriction is an authorisation code, then permission required from the ground; green, free up to its ceiling or the profile's default ceiling.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_zone_packs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-003
+
+[REQUIREMENT]
+UID: REQ-ZON-008
+STATUS: Active
+STATEMENT: >>>
+Outside every zone the profile's default zone applies up to its default ceiling and its "ceiling exceeded" zone above; the "exceeded" rule is not applied inside a band or zone that has a ceiling of its own.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-003
+
+[REQUIREMENT]
+UID: REQ-ZON-009
+STATUS: Active
+STATEMENT: >>>
+Without a data pack, with a pack that has no aerodromes layer, or with the geometry outside the pack, the airspace result has `assessment_complete = false` with the reason, and its verdict is at best caution.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py; tests/api/test_analyses.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-006
+
+[REQUIREMENT]
+UID: REQ-ZON-010
+STATUS: Active
+STATEMENT: >>>
+A band marked `verify_official_map` is reported as permission required with basis `verify_official_map`, with no free-flight ceiling, at any planned height.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zones.py, test_country_rules.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-007
+
+[REQUIREMENT]
+UID: REQ-ZON-011
+STATUS: Active
+STATEMENT: >>>
+The airspace verdict is fail when a red zone is touched or the ground reaches the flight level; caution when permission is required, a ceiling is below the planned height, an obstacle conflicts or the assessment is incomplete; otherwise pass (SPEC 3, verdicts).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-003
+
+[REQUIREMENT]
+UID: REQ-ZON-012
+STATUS: Active
+STATEMENT: >>>
+Zones from datasets are resolved by the server: any `dataset_zones` sent by the client is removed, at most 10 completed datasets and 5,000 zones are read, and a feature whose zone field is unmapped takes the mapping's default, red (SPEC 4, zones from datasets).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_zones_api.py, test_zones_followups_api.py
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-003
+
+[REQUIREMENT]
+UID: REQ-ZON-013
+STATUS: Active
+STATEMENT: >>>
+Obstacles within the area are reported with their clearance to the planned height; an obstacle without a height takes a default for its kind and is flagged as such.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_airspace.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-003
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: HGT: heights and terrain
+
+[REQUIREMENT]
+UID: REQ-HGT-001
+STATUS: Active
+STATEMENT: >>>
+A planned height is read in one of four references (`agl`, `takeoff`, `amsl`, `ellipsoid`) and converted to a flight level and a height above ground per sample by the formulas of SPEC 3 (height reference), using the pack's terrain and, for the ellipsoid, its geoid grid.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py, test_geoid.py; tests/api/test_heights_api.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-008
+
+[REQUIREMENT]
+UID: REQ-HGT-002
+STATUS: Active
+STATEMENT: >>>
+Stretches below the minimum height or above the ceiling are reported with start, end, length, peak and limit, each starting and ending at the linear crossing between samples.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-008
+
+[REQUIREMENT]
+UID: REQ-HGT-003
+STATUS: Active
+STATEMENT: >>>
+The take-off point is the one given, else the first vertex of a line, else a point inside the polygon; its elevation is the override, else the terrain there.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-008
+
+[REQUIREMENT]
+UID: REQ-HGT-004
+STATUS: Active
+STATEMENT: >>>
+Missing terrain adds the issues `heights_not_assessed`, `terrain_gaps` or `takeoff_elevation_unknown`; a sea-level plan without a geoid grid adds `vertical_reference_approximated`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py, test_terrain.py
+ALLOCATION: core
+COMMENT: >>>
+With an above-take-off plan and an unknown take-off elevation the code assumes flat ground at the planned height (PR-005).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-009
+
+[REQUIREMENT]
+UID: REQ-HGT-005
+STATUS: Active
+STATEMENT: >>>
+Results name the terrain model: Copernicus GLO-30 and GLO-90 as surface models that include roofs and canopy, the synthetic terrain as invented.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_heights.py (to confirm)
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-009
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: GRK: ground risk
+
+[REQUIREMENT]
+UID: REQ-GRK-001
+STATUS: Active
+STATEMENT: >>>
+With a `volume` the core builds the flight geography, the contingency volume and the ground risk buffer by the terms of SPEC 3 (ground risk, steps 1 to 4), reports every term with its value, and keeps flight geography inside contingency volume inside footprint.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-010
+
+[REQUIREMENT]
+UID: REQ-GRK-002
+STATUS: Active
+STATEMENT: >>>
+Population density is averaged on a square grid whose cell size follows SORA 2.5 Table 4 by height unless given, and the intrinsic ground-risk class is read from Table 2 by the aircraft's dimension and speed column and the density row, with the table and the row and column used in the result.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-010
+
+[REQUIREMENT]
+UID: REQ-GRK-003
+STATUS: Active
+STATEMENT: >>>
+The adjacent area reaches the distance flown in 180 s, held between 5 km and 35 km, from the contingency volume; its average density is reported with the share of the ring the population data covers.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-010
+
+[REQUIREMENT]
+UID: REQ-GRK-004
+STATUS: Active
+STATEMENT: >>>
+Assemblies from the pack and from the user (at most 100) within 1 km of the contingency volume are listed nearest first with a size band; one inside the footprint raises an issue.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-010
+
+[REQUIREMENT]
+UID: REQ-GRK-005
+STATUS: Active
+STATEMENT: >>>
+Landing candidates inside the contingency volume are scored 0 to 100 from slope, land cover and population with the weights and reasons shown, as contingency evidence and not as a SORA step.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_landing.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-010
+
+[REQUIREMENT]
+UID: REQ-GRK-006
+STATUS: Active
+STATEMENT: >>>
+Every ground-risk result carries the evidence label "SORA Step 2 / Step 8 evidence - not a GRC, ARC or SAIL" and the ground-risk disclaimer.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py; tests/api/test_ground_risk_api.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-018
+
+[REQUIREMENT]
+UID: REQ-GRK-007
+STATUS: Active
+STATEMENT: >>>
+A ground-risk run without a population layer is refused with `datapack_missing`; a footprint or adjacent area only partly covered adds an issue; an aircraft beyond the last table column, or a table cell without a value, gives no class and says "beyond table".
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-011
+
+[REQUIREMENT]
+UID: REQ-GRK-008
+STATUS: Active
+STATEMENT: >>>
+Without a `volume` the earlier footprint method still runs for stored analyses and older clients (SPEC 3, earlier footprint method); `assemblies` or `grid_m` without a `volume` is refused with `invalid_params`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_groundrisk.py; tests/api/test_ground_risk_api.py
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-010
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: ENV and LOS: environment and line of sight
+
+[REQUIREMENT]
+UID: REQ-ENV-001
+STATUS: Active
+STATEMENT: >>>
+Sun times use the NOAA solar equations in UT with sunrise and sunset at -0.833 degrees and civil twilight at -6 degrees; the planned window is judged against the chosen daylight profile and reported with issues such as `window_outside_profile`, `lighting_required`, `polar_day` and `polar_night` (SPEC 3, environment).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_environment.py; tests/api/test_environment_api.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-012
+
+[REQUIREMENT]
+UID: REQ-ENV-002
+STATUS: Active
+STATEMENT: >>>
+The magnetic field comes from WMM2025 at the ground plus the height; wind at height follows the power law from the reference wind with the margin to the rated limit as a number; power lines, substations and masts within the search radius are listed with distance (SPEC 3, environment).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_environment.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-012
+
+[REQUIREMENT]
+UID: REQ-LOS-001
+STATUS: Active
+STATEMENT: >>>
+For up to 10 observers the viewshed over terrain and obstacles is computed with earth curvature and refraction, and reported as the visible share, the hidden stretches of a route and the largest hidden patch (SPEC 3, line of sight). A run without terrain is refused with `datapack_missing`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_line_of_sight.py; tests/api/test_line_of_sight_api.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-013
+
+[REQUIREMENT]
+UID: REQ-LOS-002
+STATUS: Active
+STATEMENT: >>>
+The radio path from the ground station is sampled on the terrain and reported with the clearance of the direct line and of the first Fresnel zone; visual-line-of-sight distances are given as guidance labelled non-regulatory.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_line_of_sight.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-013
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: PLN, AUD, BAT: planning, flight audit, per-feature runs
+
+[REQUIREMENT]
+UID: REQ-PLN-001
+STATUS: Active
+STATEMENT: >>>
+Survey and spraying figures (ground resolution, footprint, line spacing, photos, flight time, blocks, batteries, tank loads) follow SPEC 3 (survey, steps 1 to 15), including the worked example given there.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_survey.py, test_survey_upgrades.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-014
+
+[REQUIREMENT]
+UID: REQ-PLN-002
+STATUS: Active
+STATEMENT: >>>
+A drone show is checked frame by frame for separation, geofence, ceiling, dynamics, pad spacing and audience distance (SPEC 3, shows); any conflict or violation is a fail; more than 500,000 pair-frames is refused with `too_many_conflicts`; tracks without heights are refused.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_shows.py
+ALLOCATION: core, native
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-014
+
+[REQUIREMENT]
+UID: REQ-PLN-003
+STATUS: Active
+STATEMENT: >>>
+eVTOL siting scores cells with water, steep slope and red zones excluded; the corridor is routed around red zones and obstacles above the clearance, and reports its height profile, zones and noise exposure (SPEC 3, eVTOL).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_evtol.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-014
+
+[REQUIREMENT]
+UID: REQ-AUD-001
+STATUS: Active
+STATEMENT: >>>
+A flight audit takes exactly one source, a FlightMD report or a timed track, converts its positions to `[lon, lat, alt]`, and states the altitude reference it used (`terrain_calibrated`, `terrain_raw`, `takeoff_relative`, or the track's own).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py, test_flightmd.py, test_flightmd_schema17.py, test_tracks.py; tests/api/test_tracks_api.py
+ALLOCATION: core, api
+COMMENT: >>>
+SPEC 3 lists report schemas 1.0, 1.2 and 1.5; a test file is named for schema 1.7 (PR-008).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-016
+
+[REQUIREMENT]
+UID: REQ-AUD-002
+STATUS: Active
+STATEMENT: >>>
+Runs beyond the height limit, outside the training area and beyond the distance from take-off are found by one rule (a run starts and ends at the linear crossing) and reported with time and peak; the limit at each fix is the lower of the ceiling and the zone ceiling on the ground; checks not asked for are null.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_flight_audit.py, test_zones_followups.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-016
+
+[REQUIREMENT]
+UID: REQ-BAT-001
+STATUS: Active
+STATEMENT: >>>
+Airspace, ground risk, survey, environment and line of sight run once per feature (at most 1,000; line of sight 500; none started after 600 s), with each feature's result, error or skip kept and counted.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_batch.py; tests/api/test_batch_api.py
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-015
+
+[REQUIREMENT]
+UID: REQ-BAT-002
+STATUS: Active
+STATEMENT: >>>
+In a per-feature airspace run a feature with a data gap is labelled "Not assessed" and never "Free".
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_batch.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-006
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: BRF: brief and exports
+
+[REQUIREMENT]
+UID: REQ-BRF-001
+STATUS: Active
+STATEMENT: >>>
+`build_brief` is stateless, orders its sources canonically (kind, finish time, id), and always writes every section in the same order, so the same analyses give the same brief and hash.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py; tests/api/test_briefs.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-017
+
+[REQUIREMENT]
+UID: REQ-BRF-002
+STATUS: Active
+STATEMENT: >>>
+The brief's provenance holds the versions and, per analysis, `params_sha256`, `result_sha256`, `input_sha256` and `datapack_sha256`, and per data pack its layers' source, licence, hash and source address.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_evidence_integrity.py; tests/core/test_brief.py
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-017
+
+[REQUIREMENT]
+UID: REQ-BRF-003
+STATUS: Active
+STATEMENT: >>>
+The brief warns with `datapack_changed` when the installed pack's content hash differs from the one an analysis recorded, and with cross-check warnings when analyses disagree on area, dataset, aircraft or date (SPEC 3, evidence brief).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py; tests/api/test_evidence_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-017
+
+[REQUIREMENT]
+UID: REQ-BRF-004
+STATUS: Active
+STATEMENT: >>>
+The brief states every non-default safety parameter of its analyses: pack zones excluded, zone rules that differ from every named profile, and the others listed in `docs/features/evidence-integrity.md`.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py; tests/api/test_evidence_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-028
+
+[REQUIREMENT]
+UID: REQ-BRF-005
+STATUS: Active
+STATEMENT: >>>
+A brief or export of an analysis that read a synthetic pack carries the watermark "SYNTHETIC DEMO DATA - not evidence".
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_brief.py; tests/api/test_analysis_exports.py
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-022
+
+[REQUIREMENT]
+UID: REQ-BRF-006
+STATUS: Active
+STATEMENT: >>>
+The brief bundle is a zip named by the first 12 hex digits of the brief hash; with a signing key configured it holds an Ed25519 signature over the bytes of `provenance.json`, and the verifier reports whether a bundle is intact.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_verify_bundle.py; tests/api/test_briefs.py
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-017
+
+[REQUIREMENT]
+UID: REQ-BRF-007
+STATUS: Active
+STATEMENT: >>>
+Analyses export as JSON, GeoJSON, KML and CSV, and airspace and flight-audit zones as ED-318; every format carries the evidence notice; CSV cells that would start a formula are quoted; the survey `lines` layer is never exported; an unfinished analysis answers 409.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_analysis_exports.py, test_jobs_and_exports.py; tests/core/test_kml_write.py
+ALLOCATION: api, core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-027
+
+[REQUIREMENT]
+UID: REQ-BRF-008
+STATUS: Active
+STATEMENT: >>>
+No module returns a go or no-go, a permission, a final GRC, ARC or SAIL, waypoints or a mission file; airspace, ground-risk and eVTOL results carry their disclaimer text.
+<<<
+VERIFICATION: Inspection, Test
+VERIFICATION_NOTE: Inspection of the result models; a test that asserts the disclaimers was not identified (to confirm in tests/core/test_airspace.py and test_groundrisk.py)
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-018
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: DPK: data packs
+
+[REQUIREMENT]
+UID: REQ-DPK-001
+STATUS: Active
+STATEMENT: >>>
+A pack manifest is valid only with a name of 1 to 64 characters, a bounding box with minimum below maximum inside the globe, and layer files given as relative paths inside the pack (no drive, root or `..`); hashes are 64 lower-case hex digits.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py, test_datapack_integrity.py
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-019
+
+[REQUIREMENT]
+UID: REQ-DPK-002
+STATUS: Active
+STATEMENT: >>>
+A pack's integrity is `verified` when every layer file matches its SHA-256 and the content hash matches; `mismatch` when a file is missing, unreadable or different, a sealed pack has a layer without a hash, or the content hash differs; `unverified` when it has no content hash and nothing failed.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack_integrity.py (appears to cover it through the pack class; `verify_pack` is not named in the tests)
+ALLOCATION: core
+COMMENT: >>>
+File hashes are cached by path, size and modification time (PR-006).
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-019
+
+[REQUIREMENT]
+UID: REQ-DPK-003
+STATUS: Active
+STATEMENT: >>>
+An analysis that reads a `mismatch` pack is refused with `datapack_integrity` (HTTP 503); one that reads an `unverified` pack carries the warning `datapack_unverified`; the result envelope records the pack's name, synthetic flag and content hash.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_orchestrator.py, test_datapack_integrity.py; tests/api/test_evidence_integrity.py
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-019
+
+[REQUIREMENT]
+UID: REQ-DPK-004
+STATUS: Active
+STATEMENT: >>>
+The pack builder writes, for every layer, its source, licence, the address that answered and its SHA-256, and the pack's attribution lines; the API returns the attribution with context layers.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_datapack.py, test_packfile.py; tests/api/test_context.py
+ALLOCATION: seed, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-020
+
+[REQUIREMENT]
+UID: REQ-DPK-005
+STATUS: Active
+STATEMENT: >>>
+The pack builder builds an area of at most 2 by 2 degrees from the sources of `DATA_LICENSES.md`, falls back to the mirror when the first Overpass instance fails, adds the national zone file for the countries it knows, and marks sources that may not be passed on as not redistributable.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_zone_packs.py, test_us_packs.py, test_uk_packs.py, test_national_zones.py; tests/api/test_pack_build_api.py
+ALLOCATION: seed
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-020
+
+[REQUIREMENT]
+UID: REQ-DPK-006
+STATUS: Active
+STATEMENT: >>>
+A layer's date is the issue date the manifest records for it (`published`, given for national zone files) or else the pack's build date, when its downloaded layers were fetched; an analysis of a real pack adds a warning when a layer it may read is older than its currency period, past its `valid_until` date, or undated, at the planned start (now when none is given), and when a layer records no source or licence.
+<<<
+VERIFICATION: Test
+ALLOCATION: seed, core
+COMMENT: >>>
+Built for PR-001 and PR-011. The builder records a per-layer issue date only for national zone files; other layers carry the fetch date. Currency periods are proposals until agreed.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-021
+
+[REQUIREMENT]
+UID: REQ-DPK-007
+STATUS: Active
+STATEMENT: >>>
+The core imports no web framework, database layer or `api` module and opens no network connection outside `airbrief_core/data/fetch.py`.
+<<<
+VERIFICATION: Analysis
+VERIFICATION_NOTE: Checked by ruff rule TID251 (banned imports in `pyproject.toml`; `api`, `seed`, `tools`, tests and `airbrief_core/data/fetch.py` exempt), run by `make lint` and in CI on every change; no test is needed
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-023
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: API, SEC: service, guards and access
+
+[REQUIREMENT]
+UID: REQ-API-001
+STATUS: Active
+STATEMENT: >>>
+The API offers the endpoints of SPEC 4 and returns every error as `{"error": {"code", "message", "details"}}` with the HTTP status of its code.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_error_messages.py, test_files.py, test_analyses.py, test_health.py
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-024
+
+[REQUIREMENT]
+UID: REQ-API-002
+STATUS: Active
+STATEMENT: >>>
+An analysis is a job claimed once by a compare-and-set on its status; it reports progress, can be cancelled, is failed with `job_timeout` past `JOB_TIMEOUT_S`, and is failed as `interrupted` when its heartbeat is older than 60 s.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_jobs_and_exports.py, test_analyses.py
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-024
+
+[REQUIREMENT]
+UID: REQ-API-003
+STATUS: Active
+STATEMENT: >>>
+The API stores the zone profile and the assessment choices explicitly with each analysis (`custom` when rules were sent, else the default), so a later change of defaults does not change a stored analysis.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_rule_profiles_api.py, test_choices_api.py
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-024
+
+[REQUIREMENT]
+UID: REQ-API-004
+STATUS: Active
+STATEMENT: >>>
+Context layers are served for a view of at most 2 degrees with at most 5,000 features and 100,000 vertices, saying when they were truncated; place search returns at most 25 matches.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_context.py, test_basemap_api.py
+ALLOCATION: api, core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-024
+
+[REQUIREMENT]
+UID: REQ-SEC-001
+STATUS: Active
+STATEMENT: >>>
+Before any route the request guard refuses, with a coded error and a security-log line: public clients in development mode, cross-site changes, bodies and uploads beyond the size and storage limits, and clients beyond the rate limit (SPEC 4, request guard).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_abuse_limits.py, test_ratelimit.py, test_security_controls.py
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-026
+
+[REQUIREMENT]
+UID: REQ-SEC-002
+STATUS: Active
+STATEMENT: >>>
+With owner tokens enforced, deleting or cancelling a dataset or analysis needs its own token, and listing without ids is refused when global listing is off.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_security.py, test_dataset_owner.py, test_listing_scope.py
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-026
+
+[REQUIREMENT]
+UID: REQ-SEC-003
+STATUS: Active
+STATEMENT: >>>
+Outbound fetches go only to `https` on port 443 at public addresses, with at most 3 redirects each checked, 5 MB, a timeout and 32 nesting levels; the configured report service is the one exception, for its report path only (SPEC 4, outbound fetch).
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_security.py, test_security_controls.py (to confirm which)
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-026
+
+[REQUIREMENT]
+UID: REQ-SEC-004
+STATUS: Active
+STATEMENT: >>>
+Analysis parameters are held to 32 nesting levels, the vertex limit and the list bounds of SPEC 4 (list bounds in parameter models); beyond them the request is refused with 422.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/api/test_abuse_limits.py; tests/core/test_input_validation.py
+ALLOCATION: api, core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-026
+
+[[/SECTION]]
+
+[[SECTION]]
+TITLE: MCP, WEB, NAT
+
+[REQUIREMENT]
+UID: REQ-MCP-001
+STATUS: Active
+STATEMENT: >>>
+The MCP server offers the tools `list_analyses`, `describe_analysis`, `list_datapacks`, `ingest_file`, `run_analysis`, `audit_flight`, `get_run` and `get_brief`, and returns the same results as the core functions they call.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-025
+
+[REQUIREMENT]
+UID: REQ-MCP-002
+STATUS: Active
+STATEMENT: >>>
+The MCP server reads files only under the folders given with `--files`; a path outside them, through `..` or a link, is refused; one analysis runs at most `--timeout` seconds.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_mcp_server.py
+ALLOCATION: mcp
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-025
+
+[REQUIREMENT]
+UID: REQ-WEB-001
+STATUS: Active
+STATEMENT: >>>
+The web application shows each result on the map and as a table, with the disclaimer, the incomplete-assessment notice and the synthetic watermark where they apply (SPEC 6).
+<<<
+VERIFICATION: Test, Inspection
+VERIFICATION_NOTE: Frontend unit and browser tests (`frontend/`, `testing/web-and-e2e.md`); the files were not read in this phase
+ALLOCATION: web
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-030
+
+[REQUIREMENT]
+UID: REQ-NAT-001
+STATUS: Active
+STATEMENT: >>>
+Each kernel function has a Python implementation that is used when the native module is absent, and both give the same result within the tolerance of the equivalence tests; `/health` reports which backend is in use.
+<<<
+VERIFICATION: Test
+VERIFICATION_NOTE: tests/core/test_native_fallback.py; `testing/cpp-native.md`
+ALLOCATION: native, core
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYS-029
+
+[[/SECTION]]

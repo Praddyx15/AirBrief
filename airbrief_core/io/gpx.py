@@ -276,6 +276,7 @@ def _document_name(root: Any) -> str | None:
     return _text(_child(root, "name"))
 
 
+# @relation(LLR-IO-007, scope=function)
 def parse_gpx(data: bytes, layer_prefix: str | None = None, *, max_bytes: int = MAX_GPX_BYTES) -> list[RawLayer]:
     """Up to three layers (waypoints, routes, tracks) from GPX bytes.
 

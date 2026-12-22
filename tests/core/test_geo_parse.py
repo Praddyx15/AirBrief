@@ -1,7 +1,13 @@
 """Typed and pasted locations: ``airbrief_core.geo.parse``.
 
-Reference values are hand-computed: D° M′ S″ = D + M/60 + S/3600 (e.g. 12°58′17.8″ =
+Typed coordinates are checked against ``tests/fixtures/coords.json``, the same table the browser's
+parser (``frontend/lib/coords.ts``) is tested with, so the two read every case alike. Its
+reference values are hand-computed: D° M′ S″ = D + M/60 + S/3600 (e.g. 12°58′17.8″ =
 12 + 0.966667 + 0.004944 = 12.971611°), southern and western hemispheres negative.
+
+covers: REQ-ING-005
+covers: LLR-IO-004
+covers: LLR-GEO-022, LLR-GEO-023, LLR-GEO-024, LLR-GEO-025, LLR-GEO-026, LLR-GEO-027, LLR-GEO-028
 """
 
 from __future__ import annotations
@@ -28,196 +34,36 @@ from airbrief_core.geo.parse import (
     parse_geometry_text,
 )
 
-
-def _one(text: str) -> tuple[float, float, set[str]]:
-    points, issues = parse_coordinates(text)
-    assert len(points) == 1
-    lon, lat = points[0]
-    return lon, lat, {i.code for i in issues}
+COORDS = json.loads((Path(__file__).parents[1] / "fixtures" / "coords.json").read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("text", ["12.9716, 77.5946", "12.9716 77.5946", "12.9716,77.5946", "(12.9716, 77.5946)"])
-def test_decimal_degrees_lat_lon(text: str) -> None:
-    lon, lat, codes = _one(text)
-    assert (lon, lat) == pytest.approx((77.5946, 12.9716))
-    # Both values are within ±90°, so the order is assumed and said so.
-    assert "ambiguous_order" in codes
+@pytest.mark.parametrize("case", COORDS["points"], ids=lambda case: case["text"])
+def test_typed_coordinates(case: dict) -> None:
+    points, issues = parse_coordinates(case["text"])
+    assert points == [pytest.approx(tuple(p), abs=1e-9) for p in case["points"]]
+    assert [i.code for i in issues] == case["notes"]
 
 
-def test_negative_decimal_degrees_and_unicode_minus() -> None:
-    lon, lat, codes = _one("-33.8688, 151.2093")
-    assert (lon, lat) == pytest.approx((151.2093, -33.8688))
-    assert "ambiguous_order" not in codes  # 151 can only be a longitude
-    lon, lat, _ = _one("−33.8688 151.2093")
-    assert lat == pytest.approx(-33.8688)
-
-
-def test_swapped_order_detected_by_range() -> None:
-    lon, lat, codes = _one("151.2093, -33.8688")
-    assert (lon, lat) == pytest.approx((151.2093, -33.8688))
-    assert "lonlat_order" in codes
-
-
-def test_square_brackets_are_geojson_order() -> None:
-    lon, lat, codes = _one("[77.5946, 12.9716]")
-    assert (lon, lat) == pytest.approx((77.5946, 12.9716))
-    assert "lonlat_order" in codes and "ambiguous_order" not in codes
-
-
-@pytest.mark.parametrize("text", ["12,9716 77,5946", "12,9716, 77,5946", "12,9716 / 77,5946"])
-def test_decimal_comma(text: str) -> None:
-    lon, lat, codes = _one(text)
-    assert (lon, lat) == pytest.approx((77.5946, 12.9716))
-    assert "decimal_comma" in codes
-
-
-def test_comma_between_integers_is_a_separator() -> None:
-    lon, lat, codes = _one("12,77")
-    assert (lon, lat) == (77.0, 12.0)
-    assert "decimal_comma" not in codes
-
-
-def test_decimal_commas_without_spaces() -> None:
-    # Four numbers joined by commas can only be two decimal-comma values.
-    lon, lat, codes = _one("12,9716,77,5946")
-    assert (lon, lat) == pytest.approx((77.5946, 12.9716))
-    assert "decimal_comma" in codes
-    # "12,5, 77": the comma followed by a space separates; the other is a decimal comma.
-    assert _one("12,5, 77")[:2] == (77.0, 12.5)
-    assert _one("12, 5,77")[:2] == pytest.approx((5.77, 12.0))
-
-
-def test_three_numbers_joined_by_commas_are_refused() -> None:
-    # 12.5, 77 or 12, 5.77: either reading is possible, so neither is guessed.
+@pytest.mark.parametrize("case", COORDS["errors"], ids=lambda case: case["text"])
+def test_invalid_coordinates(case: dict) -> None:
     with pytest.raises(AnalysisError) as err:
-        parse_coordinates("12,5,77")
+        parse_coordinates(case["text"])
     assert err.value.code == "invalid_coordinates"
-    assert "read two ways" in err.value.message
-
-
-def test_only_ascii_digits_are_numbers() -> None:
-    # The browser's parser (frontend/lib/coords.ts) reads ASCII digits only; so does the API.
-    with pytest.raises(AnalysisError) as err:
-        parse_coordinates("١٢.٩٧, ٧٧.٥٩")  # Arabic-Indic digits
-    assert err.value.code == "invalid_coordinates"
-
-
-def test_line_breaks_number_the_lines() -> None:
-    points, _ = parse_coordinates("13.1, 77.1\r\n13.2, 77.2\u202813.3, 77.3")
-    assert len(points) == 3
-    with pytest.raises(AnalysisError) as err:
-        parse_coordinates("13.1, 77.1\r\n13.2, 77.2\r\n95, 200")
-    assert err.value.details["line"] == 3
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "12.9716 N, 77.5946 E",
-        "12.9716N 77.5946E",
-        "N12.9716 E77.5946",
-        "N 12.9716, E 77.5946",
-        "77.5946 E 12.9716 N",  # letters decide, whatever the order
-        "12.9716° N, 77.5946° E",
-        "12.9716 N 77.5946 E",  # the narrow no-break space AirBrief itself writes
-        "12.9716 n 77.5946 e",
-    ],
-)
-def test_hemisphere_letters(text: str) -> None:
-    lon, lat, codes = _one(text)
-    assert (lon, lat) == pytest.approx((77.5946, 12.9716))
-    assert not codes & {"ambiguous_order", "lonlat_order"}
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "12°58'17.8\"N 77°35'40.6\"E",
-        "12°58′17.8″N 77°35′40.6″E",
-        "12° 58' 17.8\" N, 77° 35' 40.6\" E",
-        "12 58 17.8 N 77 35 40.6 E",
-        "N 12 58 17.8 E 77 35 40.6",
-        "12°58'17.8''N 77°35'40.6''E",
-    ],
-)
-def test_degrees_minutes_seconds(text: str) -> None:
-    lon, lat, _ = _one(text)
-    assert lat == pytest.approx(12 + 58 / 60 + 17.8 / 3600, abs=1e-9)  # 12.971611°
-    assert lon == pytest.approx(77 + 35 / 60 + 40.6 / 3600, abs=1e-9)  # 77.594611°
-
-
-def test_degrees_decimal_minutes() -> None:
-    lon, lat, _ = _one("N 12° 58.297' E 77° 35.677'")
-    assert lat == pytest.approx(12 + 58.297 / 60, abs=1e-9)
-    assert lon == pytest.approx(77 + 35.677 / 60, abs=1e-9)
-
-
-def test_southern_and_western_hemispheres() -> None:
-    lon, lat, _ = _one("33°52'07.7\"S 151°12'33.5\"E")  # Sydney
-    assert (lat, lon) == pytest.approx((-(33 + 52 / 60 + 7.7 / 3600), 151 + 12 / 60 + 33.5 / 3600))
-    lon, lat, _ = _one("40°42'46\"N 74°00'22\"W")  # New York
-    assert (lat, lon) == pytest.approx((40.712778, -74.006111), abs=1e-6)
-
-
-def test_one_hemisphere_letter_decides_the_other_axis() -> None:
-    lon, lat, codes = _one("77.5946 E, 12.9716")
-    assert (lon, lat) == pytest.approx((77.5946, 12.9716))
-    assert "ambiguous_order" not in codes
-
-
-def test_points_on_lines_and_semicolons() -> None:
-    points, issues = parse_coordinates("13.1979, 77.7063; 13.20, 77.71\n\n13.21 77.70\n")
-    assert points == [(77.7063, 13.1979), (77.71, 13.2), (77.7, 13.21)]
-    assert [i.code for i in issues].count("ambiguous_order") == 1
-
-
-def test_one_proven_order_applies_to_every_point() -> None:
-    points, issues = parse_coordinates("151.2093, -33.8688\n151.0, -33.0")
-    assert points == [(151.2093, -33.8688), (151.0, -33.0)]
-    assert {i.code for i in issues} == {"lonlat_order"}
-    # The second line alone would be ambiguous; the first proves longitude-first for both.
-    points, _ = parse_coordinates("100.5, 12.9\n77.59, 12.97")
-    assert points == [(100.5, 12.9), (77.59, 12.97)]
-
-
-def test_mixed_orders_are_refused() -> None:
-    with pytest.raises(AnalysisError) as err:
-        parse_coordinates("12.9, 100.5\n100.5, 12.9")
-    assert err.value.code == "invalid_coordinates"
-    assert "mix the two orders" in err.value.message
-
-
-@pytest.mark.parametrize(
-    ("text", "fragment"),
-    [
-        ("95, 200", "can be a latitude"),
-        ("91 N 10 E", "latitude 91"),
-        ("10 N 181 E", "longitude 181"),
-        ("12.97", "exactly two values"),
-        ("12.97 77.59 100.0", "exactly two values"),
-        ("12.97 N 77.59 N", "two latitudes"),
-        ("-12 S 77 E", "either a minus sign"),
-        ("12 61 0 N 77 0 0 E", "below 60"),
-        ("hello 12 77", "unexpected text"),
-        ("", "at least one point"),
-    ],
-)
-def test_invalid_coordinates(text: str, fragment: str) -> None:
-    with pytest.raises(AnalysisError) as err:
-        parse_coordinates(text)
-    assert err.value.code == "invalid_coordinates"
-    assert fragment in err.value.message
+    assert case["message"] in err.value.message
+    if "line" in case:
+        assert err.value.details["line"] == case["line"]
 
 
 def test_too_many_points() -> None:
+    assert MAX_VERTICES == COORDS["max_points"]  # the browser's MAX_TYPED_POINTS is held to it too
     with pytest.raises(AnalysisError) as err:
         parse_coordinates("1, 1\n" * (MAX_VERTICES + 1))
     assert err.value.code == "too_complex"
 
 
-def test_format_lat_lon() -> None:
-    assert format_lat_lon(77.5946, 12.9716) == "12.97160° N, 77.59460° E"
-    assert format_lat_lon(-74.006, -33.86, decimals=2) == "33.86° S, 74.01° W"
+@pytest.mark.parametrize("case", COORDS["formatted"], ids=lambda case: case["text"])
+def test_format_lat_lon(case: dict) -> None:
+    assert format_lat_lon(case["lon"], case["lat"], case.get("decimals", 5)) == case["text"]
 
 
 def _geom(text: str, shape_: str = "auto") -> tuple[dict, set[str]]:
@@ -401,12 +247,6 @@ def test_whitespace_runs_cannot_make_the_parser_backtrack(text: str) -> None:
         _geom(text)
     assert time.perf_counter() - started < 1.0
     assert err.value.code == "invalid_coordinates"
-
-
-def test_whitespace_runs_still_read_like_one_space() -> None:
-    assert _one("12.9716 ,   77.5946")[:2] == pytest.approx((77.5946, 12.9716))
-    assert _one("12,9716  \t  77,5946")[:2] == pytest.approx((77.5946, 12.9716))
-    assert _one("N   12°  58′   17.8″    E   77°  35′  40.6″")[:2] == pytest.approx((77.594611, 12.971611), abs=1e-6)
 
 
 @pytest.mark.parametrize(

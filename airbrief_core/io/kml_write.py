@@ -44,6 +44,7 @@ def _k(tag: str) -> str:
     return f"{{{KML_NS}}}{tag}"
 
 
+# @relation(LLR-IO-015, scope=function)
 def xml_text(text: str) -> str:
     """``text`` without characters XML 1.0 cannot hold."""
     return _XML_ILLEGAL.sub("", text)

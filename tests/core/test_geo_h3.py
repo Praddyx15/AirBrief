@@ -1,4 +1,7 @@
-"""Tests for the H3 grid helpers."""
+"""Tests for the H3 grid helpers.
+
+covers: LLR-GEO-020, LLR-GEO-021
+"""
 
 from __future__ import annotations
 

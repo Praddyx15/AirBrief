@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Database, FileText, Loader2, OctagonAlert, Trash2, Upload } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -47,11 +48,12 @@ export function FileStatusBadge({
   file?: Pick<FileInfo, "status" | "crs" | "feature_count" | "totals">;
   className?: string;
 }) {
+  const t = useTranslations("upload.status");
   if (file && needsCrs(file)) {
     return (
       <Badge variant="warn" className={className}>
         <AlertTriangle aria-hidden />
-        Needs CRS
+        {t("needsCrs")}
       </Badge>
     );
   }
@@ -60,34 +62,35 @@ export function FileStatusBadge({
       return (
         <Badge variant="ok" className={className}>
           <CheckCircle2 aria-hidden />
-          Ready
+          {t("COMPLETED")}
         </Badge>
       );
     case "FAILED":
       return (
         <Badge variant="danger" className={className}>
           <OctagonAlert aria-hidden />
-          Failed
+          {t("FAILED")}
         </Badge>
       );
     case "PROCESSING":
       return (
         <Badge variant="info" className={className}>
           <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
-          Processing
+          {t("PROCESSING")}
         </Badge>
       );
     default:
       return (
         <Badge variant="info" className={className}>
           <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
-          Queued
+          {t("PENDING")}
         </Badge>
       );
   }
 }
 
 function DatasetRow({ file, onDelete }: { file: FileInfo; onDelete: (file: FileInfo) => void }) {
+  const t = useTranslations("upload.recent");
   const canDelete = useCanModify(file.id);
   const href = workspaceHref({ datasetId: file.id });
   const type = fileTypeLabel(file.file_type);
@@ -104,12 +107,10 @@ function DatasetRow({ file, onDelete }: { file: FileInfo; onDelete: (file: FileI
             {file.filename}
           </Link>
           <FileStatusBadge status={file.status} file={file} />
-          {file.sample ? <Badge variant="outline">Sample</Badge> : null}
+          {file.sample ? <Badge variant="outline">{t("sample")}</Badge> : null}
         </div>
         <p className="num mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-fg-muted">
-          <span>
-            {formatNumber(file.feature_count)} {file.feature_count === 1 ? "feature" : "features"}
-          </span>
+          <span>{t("features", { count: file.feature_count })}</span>
           {type ? <span>{type}</span> : null}
           <span>{formatBytes(file.size_bytes)}</span>
           {file.crs ? <span>{file.crs}</span> : null}
@@ -124,28 +125,32 @@ function DatasetRow({ file, onDelete }: { file: FileInfo; onDelete: (file: FileI
             <span className="text-fg-muted">{file.error.message}</span>
           </p>
         ) : needsCrs(file) ? (
-          <p className="mt-1 text-xs text-fg-muted">
-            No coordinate system found, so nothing was measured or drawn. Upload the file again with a CRS override
-            (Advanced options, under the upload box).
-          </p>
+          <p className="mt-1 text-xs text-fg-muted">{t("noCrs")}</p>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <Button size="sm" variant="secondary" asChild>
           <Link href={href} data-row-open="">
-            Open<span className="sr-only"> {file.filename}</span>
+            {t("open")}
+            <span className="sr-only"> {file.filename}</span>
           </Link>
         </Button>
         {file.status === "COMPLETED" ? (
           <Button size="sm" variant="ghost" asChild>
             <Link href={workspaceHref({ datasetId: file.id }, "/w/report")}>
               <FileText aria-hidden />
-              Report<span className="sr-only"> for {file.filename}</span>
+              {t("report")}
+              <span className="sr-only"> {t("reportFor", { name: file.filename })}</span>
             </Link>
           </Button>
         ) : null}
         {canDelete ? (
-          <IconButton label={`Delete ${file.filename}`} icon={<Trash2 />} size="icon-sm" onClick={() => onDelete(file)} />
+          <IconButton
+            label={t("delete", { name: file.filename })}
+            icon={<Trash2 />}
+            size="icon-sm"
+            onClick={() => onDelete(file)}
+          />
         ) : null}
       </div>
     </li>
@@ -153,6 +158,7 @@ function DatasetRow({ file, onDelete }: { file: FileInfo; onDelete: (file: FileI
 }
 
 export function RecentDatasets({ className }: { className?: string }) {
+  const t = useTranslations("upload.recent");
   const [limit, setLimit] = useState(RECENT_PAGE);
   // Public instances refuse to list every upload: then only this browser's own datasets are shown.
   const files = useRecentFiles(limit);
@@ -197,7 +203,7 @@ export function RecentDatasets({ className }: { className?: string }) {
     if (!target) return;
     remove.mutate(target.id, {
       onSuccess: () => {
-        toast.success(`Deleted ${target.filename}`);
+        toast.success(t("deleted", { name: target.filename }));
         setConfirming(null);
       },
       onError: (error) => {
@@ -211,18 +217,18 @@ export function RecentDatasets({ className }: { className?: string }) {
     <section aria-labelledby="recent-title" className={cn("space-y-3", className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 id="recent-title" className="text-base font-semibold">
-          Recent datasets
+          {t("title")}
         </h2>
         <div className="flex items-baseline gap-3">
           <a
             href="#samples"
             className="sr-only text-xs font-medium text-accent-text underline underline-offset-4 focus:not-sr-only"
           >
-            Skip to samples
+            {t("skip")}
           </a>
           {total > 0 ? (
             <p className="num text-xs text-fg-muted">
-              {formatNumber(Math.min(items.length, total))} of {formatNumber(total)}
+              {t("shownOf", { shown: formatNumber(Math.min(items.length, total)), total: formatNumber(total) })}
             </p>
           ) : null}
         </div>
@@ -231,7 +237,7 @@ export function RecentDatasets({ className }: { className?: string }) {
       {files.isPending ? (
         <div className="rounded border border-border bg-surface" aria-busy="true">
           <span className="sr-only" role="status">
-            Loading datasets…
+            {t("loading")}
           </span>
           {/* Same box model as DatasetRow (two text lines, then the actions). */}
           {Array.from({ length: skeletonRows }, (_, i) => (
@@ -254,14 +260,14 @@ export function RecentDatasets({ className }: { className?: string }) {
         <div className="rounded border border-border bg-surface">
           <EmptyState
             icon={<Database />}
-            title="No datasets yet"
-            description="Upload a Shapefile, KML, GeoJSON or CSV above, or open one of the samples. Your datasets will be listed here."
+            title={t("emptyTitle")}
+            description={t("emptyBody")}
             headingLevel="h3"
             action={
               <Button size="sm" variant="secondary" asChild>
                 <a href="#samples">
                   <Upload aria-hidden />
-                  Browse samples
+                  {t("browse")}
                 </a>
               </Button>
             }
@@ -269,7 +275,7 @@ export function RecentDatasets({ className }: { className?: string }) {
         </div>
       ) : (
         <>
-          <ul ref={listRef} className="rounded border border-border bg-surface" aria-label="Recent datasets">
+          <ul ref={listRef} className="rounded border border-border bg-surface" aria-label={t("title")}>
             {items.map((f) => (
               <DatasetRow key={f.id} file={f} onDelete={setConfirming} />
             ))}
@@ -284,8 +290,8 @@ export function RecentDatasets({ className }: { className?: string }) {
               className="aria-disabled:cursor-progress aria-disabled:opacity-70"
             >
               {loadingMore ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : null}
-              Show more
-              <span className="sr-only"> datasets</span>
+              {t("showMore")}
+              <span className="sr-only"> {t("showMoreSr")}</span>
             </Button>
           ) : null}
         </>
@@ -294,25 +300,25 @@ export function RecentDatasets({ className }: { className?: string }) {
       <Dialog open={confirming !== null} onOpenChange={(open) => (!open && !remove.isPending ? setConfirming(null) : undefined)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete this dataset?</DialogTitle>
+            <DialogTitle>{t("confirmTitle")}</DialogTitle>
             <DialogDescription>
-              {confirming ? (
-                <>
-                  <span className="font-medium text-fg">{confirming.filename}</span> and every analysis run on it will
-                  be deleted. This cannot be undone.
-                </>
-              ) : null}
+              {confirming
+                ? t.rich("confirmBody", {
+                    name: confirming.filename,
+                    strong: (chunks) => <span className="font-medium text-fg">{chunks}</span>,
+                  })
+                : null}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="secondary" disabled={remove.isPending}>
-                Keep it
+                {t("keep")}
               </Button>
             </DialogClose>
             <Button variant="destructive" onClick={confirmDelete} disabled={remove.isPending} aria-busy={remove.isPending || undefined}>
               {remove.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : <Trash2 aria-hidden />}
-              Delete
+              {t("confirm")}
             </Button>
           </DialogFooter>
         </DialogContent>

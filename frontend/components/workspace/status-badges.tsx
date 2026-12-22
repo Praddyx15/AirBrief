@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { AlertTriangle, Ban, CheckCircle2, Clock, Info, Loader2, MinusCircle, OctagonAlert, Users, type LucideIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   MEASUREMENT_STATUS_LABEL,
   toneForAnalysisStatus,
@@ -11,6 +12,7 @@ import {
 } from "@/lib/colors";
 import type { AnalysisStatus, FileStatus, MeasurementStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import workspaceMessages from "@/messages/en/workspace.json";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 
@@ -80,12 +82,7 @@ export function MeasurementStatusBadge({
   );
 }
 
-const FILE_STATUS_LABEL: Record<FileStatus, string> = {
-  PENDING: "Queued",
-  PROCESSING: "Processing",
-  COMPLETED: "Ready",
-  FAILED: "Failed",
-};
+const FILE_STATUS_LABEL: Record<FileStatus, string> = workspaceMessages.fileStatus;
 
 export function FileStatusBadge({ status, className }: { status: FileStatus; className?: string }) {
   const active = status === "PENDING" || status === "PROCESSING";
@@ -100,13 +97,7 @@ export function FileStatusBadge({ status, className }: { status: FileStatus; cla
   );
 }
 
-export const ANALYSIS_STATUS_LABEL: Record<AnalysisStatus, string> = {
-  PENDING: "Queued",
-  RUNNING: "Running",
-  COMPLETED: "Completed",
-  FAILED: "Failed",
-  CANCELLED: "Cancelled",
-};
+export const ANALYSIS_STATUS_LABEL: Record<AnalysisStatus, string> = workspaceMessages.analysisStatus;
 
 export function AnalysisStatusBadge({ status, className }: { status: AnalysisStatus; className?: string }) {
   return (
@@ -122,5 +113,6 @@ export function AnalysisStatusBadge({ status, className }: { status: AnalysisSta
 
 /** An analysis someone else ran on this dataset, without its owner token (`useAddedByVisitor`). */
 export function VisitorBadge({ className }: { className?: string }) {
-  return <ToneBadge tone="warn" icon={Users} label="Added by another visitor" className={className} />;
+  const t = useTranslations("workspace");
+  return <ToneBadge tone="warn" icon={Users} label={t("visitor")} className={className} />;
 }

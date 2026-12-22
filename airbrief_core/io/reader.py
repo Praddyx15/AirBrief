@@ -185,6 +185,7 @@ class _VertexBudget:
 _VERTEX_BUDGET: ContextVar[_VertexBudget | None] = ContextVar("airbrief_vertex_budget", default=None)
 
 
+# @relation(LLR-IO-004, scope=function)
 def charge_vertices(geometry: BaseGeometry | None) -> None:
     """Count a just-built geometry against the vertex limit of the current :func:`read_staged`.
 
@@ -205,6 +206,7 @@ def charge_vertices(geometry: BaseGeometry | None) -> None:
         )
 
 
+# @relation(LLR-IO-004, LLR-IO-016, scope=function)
 def read_staged(
     staged: StagedSource,
     crs_override: str | None,

@@ -9,6 +9,7 @@ import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutationState, useQueries } from "@tanstack/react-query";
 import { ChevronDown, Crosshair, Info, Loader2, Mountain, PlaneTakeoff, Play, Table2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   Area,
   CartesianGrid,
@@ -36,6 +37,7 @@ import {
 } from "@/lib/format";
 import { HEIGHT_REFERENCE_HINT, HEIGHT_REFERENCE_LABEL } from "@/lib/labels";
 import { cancelMapPick, cancelMapPickToStart, startMapPick, useMapPick } from "@/lib/map-pick";
+import { tr } from "@/lib/messages";
 import { moduleForKind } from "@/lib/modules";
 import { usePlan } from "@/lib/plan-store";
 import { CREATE_ANALYSIS_MUTATION_KEY, analysisQueryOptions } from "@/lib/queries";
@@ -114,30 +116,30 @@ const VERDICT_VARIANT: Record<Verdict, "ok" | "warn" | "danger"> = { pass: "ok",
  * by the API (in metres) is shown in the user's units, like the tiles next to it.
  */
 export function VerdictBanner({ verdict, title, summary }: { verdict: Verdict; title?: string; summary?: React.ReactNode }) {
+  const t = useTranslations("modules");
   const units = useUnits();
   const shown = typeof summary === "string" ? localizeUnits(summary, units) : summary;
   return (
     <Alert variant={VERDICT_VARIANT[verdict]} role="status">
       <AlertTitle>
-        {title ?? "Verdict"}: {VERDICT_LABEL[verdict]}
+        {title ?? t("verdict")}: {VERDICT_LABEL[verdict]}
       </AlertTitle>
       {shown ? <AlertDescription>{shown}</AlertDescription> : null}
     </Alert>
   );
 }
 
-const SEVERITY_LABEL: Record<Issue["severity"], string> = { info: "Info", warning: "Warning", critical: "Critical" };
-
 /** The API's notes for a result; quantities in the messages follow the user's units. */
-export function IssueList({ issues, title = "Notes" }: { issues: readonly Issue[]; title?: string }) {
+export function IssueList({ issues, title }: { issues: readonly Issue[]; title?: string }) {
+  const t = useTranslations("modules");
   const units = useUnits();
   if (issues.length === 0) return null;
   return (
-    <ModuleSection title={`${title} (${issues.length})`}>
+    <ModuleSection title={`${title ?? t("notes")} (${issues.length})`}>
       <ul className="space-y-1.5 text-sm">
         {issues.map((issue, i) => (
           <li key={`${issue.code}-${i}`} className="flex items-start gap-2">
-            <ToneBadge tone={toneForSeverity(issue.severity)} label={SEVERITY_LABEL[issue.severity]} />
+            <ToneBadge tone={toneForSeverity(issue.severity)} label={t(`severity.${issue.severity}`)} />
             <span className="min-w-0 flex-1">{localizeUnits(issue.message, units)}</span>
           </li>
         ))}
@@ -151,12 +153,9 @@ export function Disclaimer({ text }: { text: string }) {
 }
 
 export function SyntheticNote({ synthetic }: { synthetic: boolean }) {
+  const t = useTranslations("modules");
   if (!synthetic) return null;
-  return (
-    <p className="text-xs text-warn">
-      Computed with the synthetic demo data pack: terrain, population and obstacles are invented for testing.
-    </p>
-  );
+  return <p className="text-xs text-warn">{t("synthetic")}</p>;
 }
 
 export interface NumFieldProps {
@@ -207,11 +206,11 @@ export function rangeError(
     shownMax?: number;
   },
 ): string | null {
-  if (value === null || !Number.isFinite(value)) return opts.optional ? null : `Enter ${opts.label.toLowerCase()}.`;
-  if (opts.integer && !Number.isInteger(value)) return "Must be a whole number.";
+  if (value === null || !Number.isFinite(value)) return opts.optional ? null : tr("modules.range.enter", { label: opts.label.toLowerCase() });
+  if (opts.integer && !Number.isInteger(value)) return tr("modules.range.whole");
   const u = opts.unit ? ` ${opts.unit}` : "";
-  if (opts.min !== undefined && value < opts.min) return `Must be at least ${formatNumber(opts.shownMin ?? opts.min)}${u}.`;
-  if (opts.max !== undefined && value > opts.max) return `Must be at most ${formatNumber(opts.shownMax ?? opts.max)}${u}.`;
+  if (opts.min !== undefined && value < opts.min) return tr("modules.range.atLeast", { bound: `${formatNumber(opts.shownMin ?? opts.min)}${u}` });
+  if (opts.max !== undefined && value > opts.max) return tr("modules.range.atMost", { bound: `${formatNumber(opts.shownMax ?? opts.max)}${u}` });
   return null;
 }
 
@@ -251,6 +250,7 @@ export function NumField({
   integer,
   presets,
 }: NumFieldProps) {
+  const t = useTranslations("modules");
   const id = React.useId();
   const units = useUnits();
   const [touched, setTouched] = React.useState(false);
@@ -341,7 +341,7 @@ export function NumField({
     <div className="space-y-2">
       <ToggleGroup
         type="single"
-        aria-label={presets?.label ?? `${label} presets`}
+        aria-label={presets?.label ?? t("presets", { label })}
         value={current ? String(current.shown) : ""}
         onValueChange={(v) => {
           const picked = presetItems.find((p) => String(p.shown) === v);
@@ -462,7 +462,8 @@ export function SwitchField({
  * tab order and the accessibility tree) so its fields keep reporting validation errors. After a
  * failed Run it opens by itself when one of the invalid fields is inside it.
  */
-export function Advanced({ children, label = "Advanced", form }: { children: React.ReactNode; label?: string; form?: FormErrors }) {
+export function Advanced({ children, label, form }: { children: React.ReactNode; label?: string; form?: FormErrors }) {
+  const t = useTranslations("modules");
   const [open, setOpen] = React.useState(false);
   const contentId = React.useId();
   const contentRef = React.useRef<HTMLDivElement>(null);
@@ -490,7 +491,7 @@ export function Advanced({ children, label = "Advanced", form }: { children: Rea
         aria-controls={contentId}
         onClick={() => setOpen((v) => !v)}
       >
-        {label}
+        {label ?? t("advanced")}
         <ChevronDown aria-hidden className={cn("size-4 transition-transform duration-200", open && "rotate-180")} />
       </Button>
       <div id={contentId} ref={contentRef} hidden={!open} className="space-y-3 pt-2">
@@ -539,22 +540,21 @@ export function RunButton({
   onRun,
   pending,
   disabledReason,
-  label = "Run",
+  label,
 }: {
   onRun: () => void;
   pending: boolean;
   disabledReason?: string | null;
   label?: string;
 }) {
-  const reason = DEMO_MODE ? "The public demo is read-only. Run AirBrief yourself to analyse new inputs." : disabledReason ?? null;
+  const t = useTranslations("modules");
+  const reason = DEMO_MODE ? t("run.demo") : disabledReason ?? null;
   const reasonId = React.useId();
   const running = useModuleAnalysisRunning();
   const busy = pending || running;
   const note =
     reason ??
-    (running && !pending
-      ? "An analysis of this module is running. Wait for it to finish, or cancel it in the results drawer, to start another."
-      : null);
+    (running && !pending ? t("run.busy") : null);
   return (
     <div className="space-y-1.5">
       <Button
@@ -570,7 +570,7 @@ export function RunButton({
         aria-describedby={note ? reasonId : undefined}
       >
         {busy ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Play aria-hidden />}
-        {pending ? "Starting…" : running ? "Running…" : label}
+        {pending ? t("run.starting") : running ? t("run.running") : (label ?? t("run.label"))}
       </Button>
       {note ? (
         <p id={reasonId} className="text-xs text-fg-muted">
@@ -663,6 +663,7 @@ function bandLabelSlots(
 
 /** Line/area profile along a path, with a dashed limit line, shaded bands and a table toggle. */
 export function ProfileChart({ points, series, units, limit, bands = [], title, height = 220 }: ProfileChartProps) {
+  const t = useTranslations("modules");
   const [asTable, setAsTable] = React.useState(false);
   // the plot's width: until the chart is measured, about what the results drawer gives it
   const [plotPx, setPlotPx] = React.useState(400);
@@ -696,7 +697,7 @@ export function ProfileChart({ points, series, units, limit, bands = [], title, 
   const metresPerPx = points.length > 1 ? (points[points.length - 1].distance_m - points[0].distance_m) / plotPx : 0;
   // every band keeps room for " (selected)": selecting a row neither moves a label nor overlaps one
   const labelSlots = bandLabelSlots(
-    bands.map((b) => ({ start: b.start, end: b.end, text: `${b.label} (selected)` })),
+    bands.map((b) => ({ start: b.start, end: b.end, text: t("chart.selected", { label: b.label }) })),
     metresPerPx,
   );
 
@@ -707,7 +708,7 @@ export function ProfileChart({ points, series, units, limit, bands = [], title, 
       <div className="flex items-center justify-between gap-2">
         <figcaption className="text-xs font-medium uppercase tracking-wide text-fg-muted">{title}</figcaption>
         <Button type="button" variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)} aria-pressed={asTable}>
-          <Table2 aria-hidden /> {asTable ? "Show chart" : "Show table"}
+          <Table2 aria-hidden /> {asTable ? t("chart.showChart") : t("chart.showTable")}
         </Button>
       </div>
       {asTable ? (
@@ -717,7 +718,7 @@ export function ProfileChart({ points, series, units, limit, bands = [], title, 
             <caption id={captionId} className="sr-only">{title}</caption>
             <thead className="sticky top-0 bg-surface">
               <tr>
-                <th scope="col" className="px-2 py-1 text-right font-medium">Distance</th>
+                <th scope="col" className="px-2 py-1 text-right font-medium">{t("chart.distance")}</th>
                 {series.map((s) => (
                   <th key={s.key} scope="col" className="px-2 py-1 text-right font-medium">
                     {s.label}
@@ -760,7 +761,7 @@ export function ProfileChart({ points, series, units, limit, bands = [], title, 
                 tickFormatter={(v: number) => formatNumber(v, { maximumFractionDigits: xAxis.decimals })}
                 stroke="var(--text-muted)"
                 fontSize={11}
-                label={{ value: `Distance (${xUnit})`, position: "insideBottomRight", offset: -2, fontSize: 11, fill: "var(--text-muted)" }}
+                label={{ value: t("chart.distanceAxis", { unit: xUnit }), position: "insideBottomRight", offset: -2, fontSize: 11, fill: "var(--text-muted)" }}
               />
               <YAxis
                 stroke="var(--text-muted)"
@@ -791,7 +792,7 @@ export function ProfileChart({ points, series, units, limit, bands = [], title, 
                     stroke={color}
                     strokeWidth={b.active ? 2 : 1}
                     strokeDasharray={b.active ? undefined : "4 3"}
-                    label={{ value: b.active ? `${b.label} (selected)` : b.label, position: labelSlots[i], fontSize: 10, fontWeight: b.active ? 600 : 400, fill: color }}
+                    label={{ value: b.active ? t("chart.selected", { label: b.label }) : b.label, position: labelSlots[i], fontSize: 10, fontWeight: b.active ? 600 : 400, fill: color }}
                   />
                 );
               })}
@@ -835,7 +836,7 @@ export function ProfileChart({ points, series, units, limit, bands = [], title, 
           </ResponsiveContainer>
         </div>
       )}
-      <ul className="flex flex-wrap gap-3 text-xs text-fg-muted" aria-label="Chart legend">
+      <ul className="flex flex-wrap gap-3 text-xs text-fg-muted" aria-label={t("chart.legend")}>
         {series.map((s) => (
           <li key={s.key} className="flex items-center gap-1.5">
             <span
@@ -912,7 +913,7 @@ export function currentUnits(): Units {
 }
 
 export function featureName(p: { _index: number; _name: string | null }) {
-  return p._name ?? `Feature ${p._index}`;
+  return p._name ?? tr("modules.featureName", { index: p._index });
 }
 
 export { ToneBadge };
@@ -933,7 +934,7 @@ export const DEFAULT_HEIGHT_REFERENCE: HeightReferenceState = Object.freeze({
   takeoffElevation: null,
 });
 
-const HEIGHT_REFERENCES: readonly HeightReference[] = ["agl", "takeoff", "amsl"];
+const HEIGHT_REFERENCES: readonly HeightReference[] = ["agl", "takeoff", "amsl", "ellipsoid"];
 
 function finiteOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -987,7 +988,7 @@ function useTakeoffPickLifecycle(pickId: string) {
       e.preventDefault();
       e.stopPropagation();
       cancelMapPickToStart();
-      announce("Picking the take-off point cancelled.");
+      announce(tr("modules.takeoff.pickCancelled"));
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -1026,11 +1027,13 @@ export function TakeoffFields({
   fieldsKey = 0,
   position = true,
   elevation = true,
-  defaultTakeoff = "the module's default point",
-  elevationLabel = "Take-off ground elevation",
+  defaultTakeoff: defaultTakeoffProp,
+  elevationLabel,
   pickId,
   disabled,
 }: TakeoffFieldsProps) {
+  const t = useTranslations("modules");
+  const defaultTakeoff = defaultTakeoffProp ?? t("takeoff.defaultPoint");
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const picking = useTakeoffPickLifecycle(pickId);
   const valueRef = React.useRef(value);
@@ -1039,39 +1042,39 @@ export function TakeoffFields({
   onChangeRef.current = onChange;
   const set = (patch: Partial<HeightReferenceState>) => onChange({ ...value, ...patch });
   const half = (value.takeoffLat === null) !== (value.takeoffLon === null);
-  const pairError = (v: number | null) => (half && v === null ? "Enter both latitude and longitude, or leave both empty." : null);
+  const pairError = (v: number | null) => (half && v === null ? t("takeoff.pairError") : null);
   const hasPoint = value.takeoffLat !== null && value.takeoffLon !== null;
 
   const togglePick = () => {
     if (picking) {
       cancelMapPick();
-      announce("Picking the take-off point cancelled.");
+      announce(t("takeoff.pickCancelled"));
       return;
     }
     usePlan.getState().cancelDrawing();
     startMapPick({
       id: pickId,
-      label: "Take-off",
+      label: t("takeoff.title"),
       onPick: ([lon, lat]) => {
         onChangeRef.current({ ...valueRef.current, takeoffLon: lon, takeoffLat: lat });
-        announce(`Take-off placed at ${formatCoord(lon, lat)}.`);
+        announce(t("takeoff.placed", { coord: formatCoord(lon, lat) }));
       },
       returnFocus: buttonRef.current,
     });
-    announce("Click the map to place the take-off point, or press Space to place it at the centre of the focused map. Escape cancels.");
+    announce(t("takeoff.pickPrompt"));
   };
 
   return (
-    <div role="group" aria-label="Take-off" className="space-y-3 rounded border border-border p-3">
+    <div role="group" aria-label={t("takeoff.title")} className="space-y-3 rounded border border-border p-3">
       <p className="flex items-center gap-1.5 text-sm font-medium">
         <PlaneTakeoff aria-hidden className="size-3.5 text-accent" />
-        Take-off
+        {t("takeoff.title")}
       </p>
       {position ? (
         <>
           <div key={fieldsKey} className="grid grid-cols-2 gap-2">
             <NumField
-              label="Take-off latitude"
+              label={t("takeoff.latitude")}
               unit="°"
               value={value.takeoffLat}
               onChange={(v) => set({ takeoffLat: v })}
@@ -1084,7 +1087,7 @@ export function TakeoffFields({
               disabled={disabled}
             />
             <NumField
-              label="Take-off longitude"
+              label={t("takeoff.longitude")}
               unit="°"
               value={value.takeoffLon}
               onChange={(v) => set({ takeoffLon: v })}
@@ -1098,7 +1101,7 @@ export function TakeoffFields({
             />
           </div>
           <p className="text-xs text-fg-muted">
-            {hasPoint ? `Take-off at ${formatCoord(value.takeoffLon, value.takeoffLat)}.` : `Empty: ${defaultTakeoff}.`}
+            {hasPoint ? t("takeoff.at", { coord: formatCoord(value.takeoffLon, value.takeoffLat) }) : t("takeoff.empty", { fallback: defaultTakeoff })}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -1111,7 +1114,7 @@ export function TakeoffFields({
               disabled={disabled}
             >
               <Crosshair aria-hidden />
-              {picking ? "Click the map… (Esc cancels)" : "Pick take-off on map"}
+              {picking ? t("takeoff.picking") : t("takeoff.pick")}
             </Button>
             {hasPoint || half ? (
               <Button
@@ -1120,11 +1123,11 @@ export function TakeoffFields({
                 size="sm"
                 onClick={() => {
                   onChange({ ...value, takeoffLat: null, takeoffLon: null });
-                  announce(`Take-off point cleared: ${defaultTakeoff} is used.`);
+                  announce(t("takeoff.cleared", { fallback: defaultTakeoff }));
                 }}
                 disabled={disabled}
               >
-                Use the default
+                {t("takeoff.useDefault")}
               </Button>
             ) : null}
           </div>
@@ -1133,14 +1136,14 @@ export function TakeoffFields({
       {elevation ? (
         <NumField
           key={`elevation-${fieldsKey}`}
-          label={elevationLabel}
+          label={elevationLabel ?? t("takeoff.elevation")}
           unit="m"
           value={value.takeoffElevation}
           onChange={(v) => set({ takeoffElevation: v })}
           min={-500}
           max={9000}
           optional
-          hint="Above mean sea level. Empty: read from the terrain model at the take-off point; type it when you know it better."
+          hint={t("takeoff.elevationHint")}
           form={form}
           disabled={disabled}
         />
@@ -1164,6 +1167,7 @@ export interface HeightReferenceFieldProps extends Omit<TakeoffFieldsProps, "ele
  * planned value into a level and the level into heights above the ground along the flight.
  */
 export function HeightReferenceField({ references = HEIGHT_REFERENCES, takeoffAlways = false, hints, ...takeoff }: HeightReferenceFieldProps) {
+  const t = useTranslations("modules");
   const { value, onChange, disabled } = takeoff;
   const labelId = React.useId();
   const hintId = React.useId();
@@ -1173,7 +1177,7 @@ export function HeightReferenceField({ references = HEIGHT_REFERENCES, takeoffAl
     <div className="space-y-3">
       <div className="space-y-1.5">
         <p id={labelId} className="text-sm font-medium">
-          Height reference
+          {t("heightReference")}
         </p>
         <ToggleGroup
           type="single"
@@ -1202,9 +1206,9 @@ export function HeightReferenceField({ references = HEIGHT_REFERENCES, takeoffAl
 }
 
 function demChipLabel(dem: DemInfo): string {
-  if (dem.synthetic) return "Synthetic terrain";
-  if (dem.surface_model) return "Surface model (DSM)";
-  return "Terrain model";
+  if (dem.synthetic) return tr("modules.dem.synthetic");
+  if (dem.surface_model) return tr("modules.dem.surfaceModel");
+  return tr("modules.dem.terrain");
 }
 
 /**

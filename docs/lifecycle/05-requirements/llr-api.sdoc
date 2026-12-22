@@ -1,0 +1,351 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: API service, guards and access
+UID: AB-LLR-API
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of the API (`api/`), written from the code as built on 2026-11-22: the outbound-fetch guard (`security.py`), client addresses and the security log (`clients.py`), the request guard and budgets (`ratelimit.py`), storage limits (`storage.py`), owner tokens (`ownership.py`), listing scope (`routers/__init__.py`), settings (`config.py`), errors (`errors.py`), the job runner (`jobs.py`), analyses and exports (`services/analyses.py`, `services/exports.py`), brief bundles (`services/briefs.py`), uploads (`services/datasets.py`) and response headers (`headers.py`). Design: `docs/lifecycle/06-design/lld-api.md`. The numbers (limits, statuses) are those of `docs/SPEC.md` section 4 and `docs/features/abuse-limits.md`, which the tests named check.
+<<<
+
+[REQUIREMENT]
+UID: LLR-API-001
+STATUS: Active
+STATEMENT: >>>
+`check_url(url, ...)` accepts only `https` URLs on port 443 whose host resolves to public addresses, without user name or password; for a configured trusted host (the FlightMD API) it also accepts plain http and non-public addresses, but only for the path `{prefix}/report/{id}` without a query. Any other URL raises `url_not_allowed` (422); a host that does not resolve raises `fetch_failed`.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-003
+
+[REQUIREMENT]
+UID: LLR-API-002
+STATUS: Active
+STATEMENT: >>>
+`is_public_address(ip)` is true only for globally routable unicast addresses; an IPv6 address that stands for an IPv4 one (IPv4-mapped, 6to4, NAT64 `64:ff9b::/96`, IPv4-compatible) is judged by that IPv4 address (`embedded_ipv4`).
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-003
+
+[REQUIREMENT]
+UID: LLR-API-003
+STATUS: Active
+STATEMENT: >>>
+`fetch_json(url, ...)` follows at most 3 redirects, each target checked again by `check_url` (a redirect to a private address is refused), reads at most the byte limit, parses JSON held to 32 nesting levels, and on failure raises an error whose message names only the failed stage, never the address or the body.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-003
+
+[REQUIREMENT]
+UID: LLR-API-004
+STATUS: Active
+STATEMENT: >>>
+`_http_get` connects to the first reachable address of the checked URL (the addresses `check_url` resolved, not a second lookup), with the timeout, and stops reading past `max_bytes`; a failure names only its stage.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-003
+
+[REQUIREMENT]
+UID: LLR-API-005
+STATUS: Active
+STATEMENT: >>>
+`resolve_flightmd_url` maps a FlightMD share link `.../report/{id}` to `{FLIGHTMD_API_URL}/report/{id}` and returns every other URL unchanged; `fetch_flightmd_report` fetches through `fetch_json` and accepts only a JSON object that parses as a FlightMD report (the nesting limit applies).
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-003
+
+[REQUIREMENT]
+UID: LLR-API-006
+STATUS: Active
+STATEMENT: >>>
+In development mode (`local_only`) the request guard refuses every request from a public client address with 403 `development_mode_local_only`; in production public clients pass. The client address is the one `client_ip` returns, so a forged `X-Forwarded-For` without trusted proxies does not change it. Log lines carry `client_key`, a short salted hash of the address, not the address.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-001
+
+[REQUIREMENT]
+UID: LLR-API-007
+STATUS: Active
+STATEMENT: >>>
+With allowed origins set, the guard refuses a `POST`, `PUT`, `PATCH` or `DELETE` under `/api/` whose `Origin` header is present and not in the list (403 `cross_site_request`); a request without `Origin`, or from an allowed origin, passes.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-001
+
+[REQUIREMENT]
+UID: LLR-API-008
+STATUS: Active
+STATEMENT: >>>
+The guard refuses a request body over its limit with 413, from `Content-Length` before reading and by counting the bytes received for chunked bodies; uploads may be `max_upload_bytes` plus multipart framing, other bodies `max_body_bytes` (10 MiB by default).
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-001
+
+[REQUIREMENT]
+UID: LLR-API-009
+STATUS: Active
+STATEMENT: >>>
+`RateLimiter` keeps a sliding one-hour window per client key (IPv6 grouped by /64, IPv4-mapped addresses unwrapped), evicts the least recently used keys past its table size, and treats a limit of 0 as unlimited. `POST` and `DELETE` under `/api/`, the context and place reads, and the other reads each have their own budget; past it the guard answers 429.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-001
+
+[REQUIREMENT]
+UID: LLR-API-010
+STATUS: Active
+STATEMENT: >>>
+`ByteBudget` counts upload bytes per client per day in hourly buckets; an upload past the day's budget is refused with 429 `upload_budget_exceeded`, an upload without `Content-Length` with 411, and the bytes of an upload refused for another reason are not counted.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-001
+
+[REQUIREMENT]
+UID: LLR-API-011
+STATUS: Active
+STATEMENT: >>>
+`check_space` raises 507 `storage_full` when the incoming bytes would break the storage quota or the free-space floor, reserving them in the same step so parallel uploads cannot both pass; `save_upload` streams to disk and raises 413 `file_too_large` as soon as the received bytes pass `max_bytes`.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-001
+
+[REQUIREMENT]
+UID: LLR-API-012
+STATUS: Active
+STATEMENT: >>>
+`client_ip` uses the peer address, or with `proxy_hops` = n > 0 the n-th `X-Forwarded-For` entry from the right; entries further left are never used. `log_refusal` writes one security-log line per refusal with the code, the method, the path without its query (control characters removed, so it stays on one line) and the client key, never the address.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-001
+
+[REQUIREMENT]
+UID: LLR-API-013
+STATUS: Active
+STATEMENT: >>>
+Every dataset and analysis gets a random owner token at creation, returned once in the creation response; only its SHA-256 is stored. With owner tokens enforced (`REQUIRE_OWNER_TOKEN`, default on in production) DELETE and cancel without the matching `X-Owner-Token` are refused; in development by default they are not required.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-002
+
+[REQUIREMENT]
+UID: LLR-API-014
+STATUS: Active
+STATEMENT: >>>
+`parse_ids` reads `?ids=a,b,c` and refuses more than `MAX_LIST_IDS`; `require_scope` refuses a listing without ids or dataset when global listing is disabled (default in production); with owner tokens enforced a dataset lists only its owner's analyses plus those named in `ids`.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-002
+
+[REQUIREMENT]
+UID: LLR-API-015
+STATUS: Active
+STATEMENT: >>>
+`Settings` refuses to start in production without explicit `CORS_ORIGINS` (no `*`) or with a PostgreSQL server on the internet without TLS, and in production turns on its safe defaults when they are left empty: owner tokens, no global listing, no pack builds, no API docs pages, upload retention, and the per-hour and storage limits.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-001
+
+[REQUIREMENT]
+UID: LLR-API-016
+STATUS: Active
+STATEMENT: >>>
+Every error leaves the API as `{"error": {"code", "message", "details"}}` with the status of its code (`ApiError` may set one explicitly; codes not listed are 422); request validation failures are 422 `invalid_params`, an unknown id 404 `not_found`; refusals are also written to the security log.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-001
+
+[REQUIREMENT]
+UID: LLR-API-017
+STATUS: Active
+STATEMENT: >>>
+`claim_dataset` and `claim_analysis` move a job from `PENDING` to `PROCESSING` or `RUNNING` by a compare-and-set on its status and return true only for the one worker that won.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[REQUIREMENT]
+UID: LLR-API-018
+STATUS: Active
+STATEMENT: >>>
+`run_analysis_job` stores the result or the error of a claimed analysis; past `JOB_TIMEOUT_S` it sets the cancel event and records `FAILED` with `job_timeout`; a run stopped by the runner's shutdown is recorded as interrupted, not cancelled; an unexpected module error is stored as `internal_error` with its details kept in the log only.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[REQUIREMENT]
+UID: LLR-API-019
+STATUS: Active
+STATEMENT: >>>
+`heartbeat` refreshes the heartbeat of the jobs this process runs, and only those; `mark_interrupted` fails datasets left `PROCESSING` and analyses left `RUNNING` with code `interrupted` only when their heartbeat is missing or older than `stale_after_s`.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[REQUIREMENT]
+UID: LLR-API-020
+STATUS: Active
+STATEMENT: >>>
+`create_analysis` refuses an unknown kind or invalid parameters (422 `invalid_params`), a missing or not yet processed dataset, and bad references; it replaces any `dataset_zones` the request sent with the zones of `zone_dataset_ids`, chooses the data pack, marks the analysis as the dataset owner's only when `X-Owner-Token` matches the dataset's token, and queues it as `PENDING`.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[REQUIREMENT]
+UID: LLR-API-021
+STATUS: Active
+STATEMENT: >>>
+`export_analysis` exports only a completed analysis, as `json` (the envelope), `geojson` (every result layer, capped, the cut recorded), `kml` (the evidence layers), `csv` (one table; a kind without tables is a clear error) or `ed318` (zones and bands with the notice and watermark); survey coverage lines are never exported.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-007
+
+[REQUIREMENT]
+UID: LLR-API-022
+STATUS: Active
+STATEMENT: >>>
+In every CSV export a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, and an empty value is written as an empty cell.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-007
+
+[REQUIREMENT]
+UID: LLR-API-023
+STATUS: Active
+STATEMENT: >>>
+A brief request names 1 to `MAX_BRIEF_ANALYSES` analyses; `build_bundle` refuses unknown or unfinished analyses with a coded error, writes CSV tables of at most `MAX_TABLE_ROWS` (100,000) rows, and stops with an error when the bundle would pass `MAX_BUNDLE_BYTES` (200 MiB).
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-006
+
+[REQUIREMENT]
+UID: LLR-API-024
+STATUS: Active
+STATEMENT: >>>
+`SecurityHeadersMiddleware` adds its common security headers to every HTTP response, and the API-only ones to responses under `/api/` and `/health`, without overwriting a header already set; `Strict-Transport-Security` is added only when HSTS is on (production).
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-001
+
+[REQUIREMENT]
+UID: LLR-API-025
+STATUS: Active
+STATEMENT: >>>
+`create_from_upload` processes a small upload inline in development (up to `INLINE_PROCESS_MAX_MB`) and queues every upload for the worker in production.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[REQUIREMENT]
+UID: LLR-API-026
+STATUS: Active
+STATEMENT: >>>
+`cancel_analysis` cancels a `PENDING` analysis at once and asks a `RUNNING` one to stop at its next checkpoint; a finished analysis is not changed.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[REQUIREMENT]
+UID: LLR-API-027
+STATUS: Active
+STATEMENT: >>>
+`check_context_bbox` refuses a view wider or taller than `MAX_CONTEXT_SPAN_DEG` (2 degrees) with `area_too_large` and a box that is not valid WGS84 with `invalid_params`; `build_context` returns the context layers of the pack for the view, with the aerodrome rings drawn under the given rule profile, at most the feature and vertex limits per request, and says when it cut a layer.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-004
+
+[REQUIREMENT]
+UID: LLR-API-028
+STATUS: Active
+STATEMENT: >>>
+`search_places` returns the pack's aerodromes matching the query case-insensitively, best match first, ties broken by aerodrome size and then name, at most `limit` (1 to `SEARCH_LIMIT_MAX`).
+<<<
+VERIFICATION: Test
+ALLOCATION: core, api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-004

@@ -11,6 +11,7 @@
 
 import type { Layer, PickingInfo } from "@deck.gl/core";
 import { cssVarRef, withAlpha, type RGBA } from "@/lib/colors";
+import { tr } from "@/lib/messages";
 import type { LegendSpec } from "@/lib/modules";
 import type { DatasetFeatureCollection, DatasetFeatureProperties, Feature, Geometry } from "@/lib/types";
 import { boundsCenter, drawableFeatures, geoJsonLayer, geometryBounds, mapPalette, textLabelLayer } from "./common";
@@ -35,7 +36,7 @@ function isMeasuredOk(p: DatasetFeatureProperties): boolean {
 
 export function datasetFeatureLabel(p: Pick<DatasetFeatureProperties, "_name" | "_index">): string {
   const name = typeof p._name === "string" ? p._name.trim() : "";
-  return name || `Feature ${p._index}`;
+  return name || tr("map.dataset.featureN", { index: p._index });
 }
 
 /** Layers for the dataset, ids `dataset:features`, `dataset:features/focus`, `dataset:features/labels`. */
@@ -131,14 +132,14 @@ export function datasetLayers(o: DatasetLayerOptions): Layer[] {
 export function datasetLegend(): LegendSpec {
   return {
     id: DATASET_LAYER_ID,
-    title: "Dataset",
+    title: tr("map.dataset.title"),
     kind: "categorical",
     layerId: DATASET_LAYER_ID,
     items: [
-      { label: "Feature", color: cssVarRef("accent"), shape: "fill" },
-      { label: "Selected (thick outline + label)", color: cssVarRef("text"), shape: "line" },
-      { label: "Not measured", color: cssVarRef("warn"), shape: "line" },
-      { label: "Keyboard focus", color: cssVarRef("warn"), shape: "dashed-line" },
+      { label: tr("map.dataset.feature"), color: cssVarRef("accent"), shape: "fill" },
+      { label: tr("map.dataset.selected"), color: cssVarRef("text"), shape: "line" },
+      { label: tr("map.dataset.notMeasured"), color: cssVarRef("warn"), shape: "line" },
+      { label: tr("map.dataset.focus"), color: cssVarRef("warn"), shape: "dashed-line" },
     ],
   };
 }

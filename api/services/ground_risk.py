@@ -6,7 +6,8 @@
 * :func:`ground_risk_csv` — one CSV holding several tables, each row naming its table in the
   first column: ``volume`` (one row of sizes and Step #8 figures), ``volume_term`` (every
   contingency-volume, buffer and adjacent-area term with its formula and source), ``grid_cell``
-  (the averaged density cells) and ``assembly`` (outdoor assemblies within 1 km).
+  (the averaged density cells), ``assembly`` (outdoor assemblies within 1 km) and
+  ``landing_candidate`` (landing candidates in the contingency volume, reasons joined by spaces).
 
 Results of the footprint method (no ``volume``) keep their single H3 ``cells`` table.
 """
@@ -42,6 +43,11 @@ VOLUME_TABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("size_band", "band_label"), ("distance_m", "distance_m"), ("lon", "lon"), ("lat", "lat"),
         ("start_utc", "start_utc"), ("end_utc", "end_utc"), ("note", "note"),
     )),
+    ("landing_candidate", (
+        ("rank", "rank"), ("cell_id", "id"), ("lon", "lon"), ("lat", "lat"), ("score", "score"),
+        ("slope_deg", "slope_deg"), ("land_cover", "land_cover"), ("land_cover_tag", "land_cover_tag"),
+        ("density_per_km2", "density_per_km2"), ("density_band", "density_band"), ("reasons", "reasons"),
+    )),
 )
 """(``table`` value, ((CSV column, result field), ...)) for the list tables of the CSV.
 Columns shared by several tables (``lon``/``lat``) mean the same thing in each."""
@@ -57,9 +63,15 @@ def _rows_of(result: dict[str, Any], table: str) -> list[dict[str, Any]]:
         node: Any = (result.get("volume") or {}).get("terms")
     elif table == "grid_cell":
         node = (result.get("density_grid") or {}).get("cells") if isinstance(result.get("density_grid"), dict) else None
+    elif table == "landing_candidate":
+        node = (result.get("landing") or {}).get("candidates") if isinstance(result.get("landing"), dict) else None
     else:
         node = result.get("assemblies")
     return [row for row in node if isinstance(row, dict)] if isinstance(node, list) else []
+
+
+def _cell(value: Any) -> Any:
+    return " ".join(str(v) for v in value) if isinstance(value, list) else value
 
 
 def ground_risk_csv(result: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
@@ -74,7 +86,7 @@ def ground_risk_csv(result: dict[str, Any]) -> tuple[list[dict[str, Any]], list[
     for table, mapping in VOLUME_TABLES:
         columns += [column for column, _field in mapping if column not in columns]
         for row in _rows_of(result, table):
-            rows.append({"table": table, **{column: row.get(field) for column, field in mapping}})
+            rows.append({"table": table, **{column: _cell(row.get(field)) for column, field in mapping}})
     return rows, columns
 
 

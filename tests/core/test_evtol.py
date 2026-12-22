@@ -1,4 +1,8 @@
-"""Tests for eVTOL vertiport siting and corridor routing on the synthetic data pack."""
+"""Tests for eVTOL vertiport siting and corridor routing on the synthetic data pack.
+
+covers: REQ-PLN-003
+covers: LLR-EVT-001, LLR-EVT-002, LLR-EVT-003, LLR-EVT-004, LLR-EVT-005, LLR-EVT-006, LLR-EVT-007, LLR-EVT-008, LLR-EVT-009, LLR-EVT-010, LLR-EVT-011, LLR-EVT-012, LLR-EVT-013, LLR-EVT-014, LLR-EVT-015
+"""
 
 from __future__ import annotations
 
@@ -27,7 +31,9 @@ from airbrief_core.geo.geodesic import distance_m
 from airbrief_core.geo.h3grid import cell_polygon
 from airbrief_core.models.analyses import (
     EvtolCorridorParams,
+    EvtolCorridorResult,
     EvtolSitingParams,
+    EvtolSitingResult,
     SitingWeights,
 )
 
@@ -42,14 +48,14 @@ SITING_AREA = {
 
 
 @pytest.fixture(scope="module")
-def siting_result(synthetic_pack: DataPack):  # type: ignore[no-untyped-def]
+def siting_result(synthetic_pack: DataPack) -> EvtolSitingResult:
     params = EvtolSitingParams(
         geometry=SITING_AREA, h3_resolution=9, top_n=5, min_separation_km=2.0
     )
     return run_siting(params, AnalysisContext(datapack=synthetic_pack))
 
 
-def test_siting_top_n_and_separation(siting_result) -> None:  # type: ignore[no-untyped-def]
+def test_siting_top_n_and_separation(siting_result: EvtolSitingResult) -> None:
     candidates = siting_result.candidates
     assert 1 <= len(candidates) <= 5
     assert [c.rank for c in candidates] == list(range(1, len(candidates) + 1))
@@ -63,7 +69,7 @@ def test_siting_top_n_and_separation(siting_result) -> None:  # type: ignore[no-
         assert all(0.0 <= v <= 1.0 for v in c.breakdown.values())
 
 
-def test_siting_excludes_water_and_red(siting_result, synthetic_pack: DataPack) -> None:  # type: ignore[no-untyped-def]
+def test_siting_excludes_water_and_red(siting_result: EvtolSitingResult, synthetic_pack: DataPack) -> None:
     water = synthetic_pack.water()
     for c in siting_result.candidates:
         assert c.zone != "red"
@@ -80,7 +86,7 @@ def test_siting_excludes_water_and_red(siting_result, synthetic_pack: DataPack) 
     assert not chosen & {cell.h3 for cell in excluded}
 
 
-def test_siting_layers_and_metadata(siting_result) -> None:  # type: ignore[no-untyped-def]
+def test_siting_layers_and_metadata(siting_result: EvtolSitingResult) -> None:
     assert set(siting_result.layers) == {"input", "candidates"}
     feats = siting_result.layers["candidates"]["features"]
     assert len(feats) == len(siting_result.candidates)
@@ -107,7 +113,7 @@ DESTINATION = (77.6120, 12.9795)  # east of it; the straight line crosses the zo
 
 
 @pytest.fixture(scope="module")
-def corridor_result(synthetic_pack: DataPack):  # type: ignore[no-untyped-def]
+def corridor_result(synthetic_pack: DataPack) -> EvtolCorridorResult:
     params = EvtolCorridorParams(
         origin=ORIGIN,
         destination=DESTINATION,
@@ -119,7 +125,7 @@ def corridor_result(synthetic_pack: DataPack):  # type: ignore[no-untyped-def]
     return run_corridor(params, AnalysisContext(datapack=synthetic_pack))
 
 
-def test_corridor_avoids_red_zone(corridor_result) -> None:  # type: ignore[no-untyped-def]
+def test_corridor_avoids_red_zone(corridor_result: EvtolCorridorResult) -> None:
     straight = shape({"type": "LineString", "coordinates": [list(ORIGIN), list(DESTINATION)]})
     assert straight.intersects(RED_ZONE)  # sanity: the direct line would cross it
     route = shape(corridor_result.route)
@@ -130,7 +136,7 @@ def test_corridor_avoids_red_zone(corridor_result) -> None:  # type: ignore[no-u
     assert coords[-1] == pytest.approx(DESTINATION, abs=1e-7)
 
 
-def test_corridor_metrics(corridor_result) -> None:  # type: ignore[no-untyped-def]
+def test_corridor_metrics(corridor_result: EvtolCorridorResult) -> None:
     r = corridor_result
     assert r.detour_pct >= 0.0
     assert r.length_km >= r.straight_km - 1e-3
@@ -149,7 +155,7 @@ def test_corridor_metrics(corridor_result) -> None:  # type: ignore[no-untyped-d
     assert r.disclaimer
 
 
-def test_corridor_noise_half_width(corridor_result) -> None:  # type: ignore[no-untyped-def]
+def test_corridor_noise_half_width(corridor_result: EvtolCorridorResult) -> None:
     # Defaults: 75 dB at 100 m, threshold 55 dB, cruise 300 m AGL -> r_t = 1000 m.
     expected = math.sqrt(1000.0**2 - 300.0**2)
     assert corridor_result.noise.footprint_half_width_m == pytest.approx(expected, abs=0.1)

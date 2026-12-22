@@ -8,7 +8,7 @@
  *   node record.mjs --story teaser [--draft]   → out/teaser.mp4 (or out/teaser-draft.mp4)
  */
 
-import { kpi, mapCanvas, modules, openWorkspace, startRun, steady, view } from "./scenes.mjs";
+import { ending, kpi, mapCanvas, modules, openWorkspace, startRun, steady, view } from "./scenes.mjs";
 
 export const FIXTURES = {
   survey: "bengaluru_survey",
@@ -146,25 +146,6 @@ export function buildScenes({ cta, dataNote }) {
         await s.spotlight(notice, "Evidence, not authorisation");
       },
     },
-    {
-      id: "end",
-      say: "AirBrief is free and open source. Find it on GitHub.",
-      speak: "Air Brief is free and open source. Find it on GitHub.",
-      tail: 1.1,
-      prepare: async ({ s }) => {
-        await s.goto("/");
-        await s.card({});
-      },
-      run: async ({ s }) => {
-        await s.card({
-          wordmark: "AirBrief",
-          title: "Free and open source",
-          subtitle: "MIT licence. Runs on your own machine, offline, with no account.",
-          chips: ["Pairs with FlightMD"],
-          cta,
-          footnote: `${dataNote} Results are indicative and do not replace official authorisation.`,
-        });
-      },
-    },
+    ending({ cta, dataNote }),
   ];
 }

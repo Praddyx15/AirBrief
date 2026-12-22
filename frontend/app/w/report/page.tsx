@@ -2,19 +2,19 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SkeletonText } from "@/components/ui/skeleton";
+import { tr } from "@/lib/messages";
 import { ReportView } from "./report-view";
 
 export const metadata: Metadata = {
-  title: "Report",
-  description:
-    "Print-friendly report of a dataset and its analysis, with exports, and the one-page operation evidence brief with its bundle.",
+  title: tr("pages.report.title"),
+  description: tr("pages.report.description"),
 };
 
 function ReportFallback() {
   return (
     <div aria-busy="true" className="space-y-6">
       <span className="sr-only" role="status">
-        Loading the report…
+        {tr("pages.report.loading")}
       </span>
       <SkeletonText lines={2} className="max-w-md" />
       <SkeletonText lines={6} />

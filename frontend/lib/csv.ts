@@ -3,6 +3,7 @@
 import type { MeasurementItem } from "./types";
 
 /** One CSV cell: quoted when needed, and never a spreadsheet formula. */
+// @relation(LLR-WEB-002, scope=function)
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
   let s = String(value);
@@ -13,6 +14,7 @@ export function csvCell(value: unknown): string {
 }
 
 /** CSV of measurement items (SI units), used when the API export is not available (demo). */
+// @relation(LLR-WEB-002, scope=function)
 export function measurementsToCsv(items: readonly MeasurementItem[]): string {
   const header = [
     "feature_index",

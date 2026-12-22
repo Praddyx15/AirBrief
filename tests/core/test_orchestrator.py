@@ -1,4 +1,7 @@
-"""Orchestrator: parameter validation, envelope fields, cancellation and end-to-end runs."""
+"""Orchestrator: parameter validation, envelope fields, cancellation and end-to-end runs.
+
+covers: REQ-DPK-003
+"""
 
 from __future__ import annotations
 
@@ -27,6 +30,7 @@ def _parse_utc(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
+# covers: LLR-AIR-003
 def test_registry_covers_every_kind() -> None:
     assert set(REGISTRY) == set(ANALYSIS_KINDS)
     for kind, spec in REGISTRY.items():
@@ -43,7 +47,7 @@ def test_registry_covers_every_kind() -> None:
 
 
 def test_package_exports() -> None:
-    assert airbrief_core.__version__ == "0.1.0"
+    assert airbrief_core.__version__ == "1.2.0"
     assert airbrief_core.SCHEMA_VERSION == SCHEMA_VERSION
     assert airbrief_core.run_analysis_sync is run_analysis_sync
     assert airbrief_core.run_analysis is run_analysis
@@ -52,6 +56,7 @@ def test_package_exports() -> None:
     assert airbrief_core.errors.AnalysisError is AnalysisError
 
 
+# covers: LLR-AIR-004
 @pytest.mark.parametrize(
     "params",
     [
@@ -69,6 +74,7 @@ def test_invalid_params(params: dict) -> None:
     assert errors and {"loc", "msg", "type"} <= set(errors[0])
 
 
+# covers: LLR-AIR-004
 def test_unknown_kind() -> None:
     with pytest.raises(AnalysisError) as exc:
         run_analysis_sync("teleport", {})
@@ -76,11 +82,13 @@ def test_unknown_kind() -> None:
     assert "survey" in exc.value.details["known"]
 
 
+# covers: LLR-AIR-004
 def test_validate_params_accepts_model() -> None:
     model = SurveyParams(geometry=SURVEY_AREA)
     assert validate_params("survey", model) is model
 
 
+# covers: LLR-AIR-001, LLR-AIR-007
 def test_survey_end_to_end_envelope() -> None:
     stages: list[tuple[str, float]] = []
     envelope = run_analysis_sync(
@@ -111,6 +119,7 @@ def test_survey_end_to_end_envelope() -> None:
     assert all(0.0 <= f <= 1.0 for f in fractions)
 
 
+# covers: LLR-AIR-007
 def test_envelope_records_datapack(synthetic_pack: DataPack) -> None:
     envelope = run_analysis_sync("ground_risk", {"geometry": CITY}, datapack=synthetic_pack)
     assert envelope.datapack == synthetic_pack.name
@@ -119,12 +128,14 @@ def test_envelope_records_datapack(synthetic_pack: DataPack) -> None:
     assert result.igrc is not None
 
 
+# covers: LLR-AIR-002
 def test_missing_datapack_propagates() -> None:
     with pytest.raises(AnalysisError) as exc:
         run_analysis_sync("ground_risk", {"geometry": CITY})
     assert exc.value.code == "datapack_missing"
 
 
+# covers: LLR-AIR-006
 def test_cancel_event_set_before_start() -> None:
     event = threading.Event()
     event.set()
@@ -133,6 +144,7 @@ def test_cancel_event_set_before_start() -> None:
     assert exc.value.code == "cancelled"
 
 
+# covers: LLR-AIR-001, LLR-AIR-006
 def test_cancel_during_run() -> None:
     event = threading.Event()
 
@@ -143,12 +155,14 @@ def test_cancel_during_run() -> None:
         run_analysis_sync("survey", {"geometry": SURVEY_AREA}, progress=progress, cancel_event=event)
 
 
+# covers: LLR-AIR-008
 def test_async_run_analysis() -> None:
     envelope = asyncio.run(run_analysis("survey", {"geometry": SURVEY_AREA}))
     assert envelope.kind == "survey"
     assert envelope.result["batteries"] >= 1
 
 
+# covers: LLR-AIR-004
 def test_async_invalid_params() -> None:
     with pytest.raises(AnalysisError) as exc:
         asyncio.run(run_analysis("survey", {"geometry": SURVEY_AREA, "speed_ms": -1}))

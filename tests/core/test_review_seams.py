@@ -199,6 +199,7 @@ def test_environment_wind_note_names_a_gust_above_the_rated_limit() -> None:
     assert "gusts 12.8" in fact.note and "above the 10" in fact.note
 
 
+# covers: LLR-AIR-011, LLR-AIR-018
 def test_airspace_partly_outside_the_pack_is_not_a_pass(synthetic_pack: DataPack) -> None:
     # The flight audit's rule: aerodrome zones outside the pack were not checked there.
     edge = box(77.90, 13.25, 78.00, 13.35)
@@ -335,6 +336,7 @@ def test_registry_ignores_the_folders_of_a_pack_swap(tmp_path: Path, synthetic_p
     assert packs[0].root == tmp_path / "demo" and packs[0].manifest.version != "stale"
 
 
+# covers: LLR-SRV-011
 def test_corridor_survey_with_millions_of_line_pieces_is_refused_quickly() -> None:
     # 80 km × 5 km at 0.5 cm/px: about 600 lines cut into 2,000 battery pieces (1.2 million line
     # pieces, gigabytes of geometry). Refused up front instead of running for many minutes.
@@ -347,6 +349,7 @@ def test_corridor_survey_with_millions_of_line_pieces_is_refused_quickly() -> No
     assert time.perf_counter() - started < 30.0
 
 
+# covers: LLR-SRV-009
 def test_area_survey_with_thousands_of_battery_blocks_is_refused_quickly(synthetic_pack: DataPack) -> None:
     # About 6,700 lines of 5.5 km at 0.3 cm/px, each longer than a battery at 1 m/s: one block per
     # line, each with its own polygon and DEM statistics (many minutes). Refused before the blocks

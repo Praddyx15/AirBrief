@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { useReturnFocus } from "./use-return-focus";
 
@@ -39,6 +40,7 @@ export interface DialogContentProps extends React.ComponentPropsWithoutRef<typeo
 export const DialogContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, DialogContentProps>(
   ({ className, children, hideClose = false, onOpenAutoFocus, onCloseAutoFocus, onInteractOutside, ...props }, ref) => {
     const focusHandlers = useReturnFocus({ onOpenAutoFocus, onCloseAutoFocus, onInteractOutside }, { afterOutsideInteraction: true });
+    const t = useTranslations("ui");
     return (
       <DialogPortal>
         <DialogOverlay />
@@ -57,7 +59,7 @@ export const DialogContent = React.forwardRef<React.ElementRef<typeof DialogPrim
           {hideClose ? null : (
             <DialogPrimitive.Close
               className="absolute right-3 top-3 inline-flex size-8 cursor-pointer items-center justify-center rounded text-fg-muted transition-colors hover:bg-elevated hover:text-fg pointer-coarse:size-11"
-              aria-label="Close"
+              aria-label={t("close")}
             >
               <X className="size-4" aria-hidden />
             </DialogPrimitive.Close>

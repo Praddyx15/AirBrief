@@ -1,0 +1,219 @@
+[DOCUMENT]
+TITLE: AirBrief low-level requirements: file readers and writers
+UID: AB-LLR-IO
+VERSION: Issue 1
+DATE: 2026-11-22
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+Low-level requirements of `airbrief_core/io/` (ingest, reader, shapefile, kml, kml_write, gpx, geojson, geozones, aixm) and `airbrief_core/processing.py`, written from the code as built on 2026-11-22. Track CSV reading (`io/tracks.py`) is in `llr-aud.sdoc`. Design: `docs/lifecycle/06-design/lld-io.md`. The numeric caps are those of `docs/SPEC.md` section 4 (upload limits).
+<<<
+
+[REQUIREMENT]
+UID: LLR-IO-001
+STATUS: Active
+STATEMENT: >>>
+`detect_kind(filename, head)` takes the kind from the extension, corrected by the magic bytes: a zip signature with `.kml` or `.kmz` is `kmz`, with `.zip` or no extension `shapefile`; a `.zip` or `.kmz` without a zip signature raises `corrupt_file`; an extension of no supported kind raises `unsupported_format`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-IO-002
+STATUS: Active
+STATEMENT: >>>
+`safe_extract_zip(zip_path, dest)` validates every member before writing anything: a member whose path leaves `dest`, an archive over the size, member-count or compression-ratio limits is refused with its guard code (`unsafe_archive`, `archive_too_large`, `too_many_files`); `__MACOSX` and directory entries are left out.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-IO-003
+STATUS: Active
+STATEMENT: >>>
+`stage_upload` refuses an empty file (`empty_file`), a file over the size limit (`file_too_large`) and an unsupported one, copies plain files to `source/` and extracts zips and KMZs with `safe_extract_zip` into `extracted/` inside the work folder.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-IO-004
+STATUS: Active
+STATEMENT: >>>
+While `read_staged` runs, every geometry a reader builds is counted with `charge_vertices`; the read stops with `too_complex` as soon as the total passes `max_coordinates`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-SEC-004
+
+[REQUIREMENT]
+UID: LLR-IO-005
+STATUS: Active
+STATEMENT: >>>
+`read_shapefile` reads one layer from `.shp`, `.shx` and `.dbf` (optional `.prj` and `.cpg`); a missing `.shx` or `.dbf` raises `missing_component`, an unreadable header `corrupt_file`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-IO-006
+STATUS: Active
+STATEMENT: >>>
+`parse_kml` gives one layer per Document or Folder that directly holds placemarks and raises `corrupt_file` for malformed XML, entity declarations or a root that is not KML.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-IO-007
+STATUS: Active
+STATEMENT: >>>
+`parse_gpx` gives up to three layers (waypoints, routes, tracks), named from the prefix, else the document's name, else "GPX"; it raises `file_too_large` above its byte limit and `corrupt_file` for malformed XML or entity declarations.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-IO-008
+STATUS: Active
+STATEMENT: >>>
+`read_geojson` gives one layer from GeoJSON bytes; invalid JSON or a document that is not GeoJSON raises `corrupt_file`, and a FlightMD report raises `flightmd_report`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-IO-009
+STATUS: Active
+STATEMENT: >>>
+`detect_geozone_format` returns `ed269`, `ed318` or None from the first features; `parse_geozones` parses an ED-269 or ED-318 document into zones with their limits, references and schedules, and raises `invalid_params` for a document that is neither.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-006
+
+[REQUIREMENT]
+UID: LLR-IO-010
+STATUS: Active
+STATEMENT: >>>
+A zone file is refused when it passes the caps `upload_limits` returns (5,000 zones, 1,000,000 vertices, 32 nesting levels, a 500 km radius) or holds a malformed limit.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-006
+
+[REQUIREMENT]
+UID: LLR-IO-011
+STATUS: Active
+STATEMENT: >>>
+`to_ed318(zones)` writes an ED-318 FeatureCollection that `parse_ed318` reads back unchanged; a zone from the ground has lower 0 AGL and an unlimited one no upper limit.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-007
+
+[REQUIREMENT]
+UID: LLR-IO-012
+STATUS: Active
+STATEMENT: >>>
+`read_prj` returns `(crs, problem)`; a `.prj` that is unreadable or names a grid file, an init file or a pipeline gives no CRS and a problem, so the layer's CRS stays unknown.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-003
+
+[REQUIREMENT]
+UID: LLR-IO-013
+STATUS: Active
+STATEMENT: >>>
+`aixm_to_ed269(data, published)` returns the ED-269 document of the UAS restrictions in an AIXM 5.1 message, with `published` as `datasetMetadata.issued`; a file that is not an AIXM message, or a boundary that cannot be read, raises `ValueError`.
+<<<
+VERIFICATION: Test
+ALLOCATION: core, seed
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DPK-005
+
+[REQUIREMENT]
+UID: LLR-IO-014
+STATUS: Active
+STATEMENT: >>>
+`process_file` stages, reads and measures one upload end to end (crs override for shapefile and GeoJSON layers, origin for local CSV tracks), returns the dataset result with its layers and issues, and removes its temporary work folder when it made one.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-IO-015
+STATUS: Active
+STATEMENT: >>>
+`xml_text(text)` removes the characters XML 1.0 cannot hold before text is written to KML.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-BRF-007
+
+[REQUIREMENT]
+UID: LLR-IO-016
+STATUS: Active
+STATEMENT: >>>
+`read_staged` returns the layers in a stable order (archive order for zips) and a placeholder layer marked `skipped` with an issue for each component it could not read.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-001
+
+[REQUIREMENT]
+UID: LLR-IO-017
+STATUS: Active
+STATEMENT: >>>
+A GeoJSON file's legacy `crs` member that names an init file, a grid file or a pipeline is not used: the layer is read as if the member were absent.
+<<<
+VERIFICATION: Test
+ALLOCATION: core
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-ING-003

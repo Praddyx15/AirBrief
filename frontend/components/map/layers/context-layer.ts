@@ -1,8 +1,9 @@
 /**
  * Context layers (`GET /api/context/`): reference data from the data pack shown before, or
  * under, any analysis — aerodromes, their indicative zone rings, the pack's zones, obstacles,
- * water and the pack's coverage. Drawn below the dataset and module layers, never pickable for
- * selection (hover shows a tooltip only), each with a legend and a table ("Layers as table").
+ * power lines, water and the pack's coverage. Drawn below the dataset and module layers, never
+ * pickable for selection (hover shows a tooltip only), each with a legend and a table ("Layers as
+ * table").
  *
  * Layer ids are `context:<key>` (sub-layers `context:<key>/...`). Zones use the same hatch and
  * colours as the airspace module (`hatchZoneLayer`), so a ring looks the same before and after a
@@ -13,10 +14,12 @@ import type { Layer, PickingInfo } from "@deck.gl/core";
 import { CATEGORICAL, ZONE_LABEL, categorical, type HatchAtlas, type RGBA } from "@/lib/colors";
 import { formatHeight } from "@/lib/format";
 import { ZONE_PROFILE_LABEL } from "@/lib/labels";
+import { tr } from "@/lib/messages";
 import type { LegendSpec } from "@/lib/modules";
 import type { ContextLayerData } from "@/lib/queries";
 import type { Units } from "@/lib/store";
 import type { ContextLayerKey, FeatureCollection, Geometry, ZoneKind } from "@/lib/types";
+import mapMessages from "@/messages/en/map.json";
 import { derived, geoJsonLayer, hatchZoneLayer, mapPalette, pointLayer, textLabelLayer, zoneLegend } from "./common";
 
 export const CONTEXT_LAYER_PREFIX = "context:";
@@ -29,29 +32,19 @@ export function isContextLayerId(id: string): boolean {
   return id.startsWith(CONTEXT_LAYER_PREFIX);
 }
 
-export const CONTEXT_LAYER_LABEL: Record<ContextLayerKey, string> = {
-  aerodromes: "Aerodromes",
-  rings: "Aerodrome zone rings",
-  zones: "Data-pack zones",
-  obstacles: "Obstacles",
-  water: "Water",
-  coverage: "Data-pack coverage",
-};
+export const CONTEXT_LAYER_LABEL: Record<ContextLayerKey, string> = mapMessages.context.label;
 
 /** One line under each switch in the Layers panel. */
-export const CONTEXT_LAYER_HINT: Record<ContextLayerKey, string> = {
-  aerodromes: "Reference points with ICAO code",
-  rings: "Indicative bands of the open panel's Rules (DGCA 2021 by default)",
-  zones: "Zones shipped with the data pack",
-  obstacles: "Masts, towers and buildings with heights",
-  water: "Lakes and rivers",
-  coverage: "Where the data pack has data",
-};
+export const CONTEXT_LAYER_HINT: Record<ContextLayerKey, string> = mapMessages.context.hint;
 
 /** Bottom (first) to top. */
-const DRAW_ORDER: readonly ContextLayerKey[] = ["coverage", "water", "zones", "rings", "obstacles", "aerodromes"];
+const DRAW_ORDER: readonly ContextLayerKey[] = ["coverage", "water", "zones", "rings", "power", "obstacles", "aerodromes"];
 
 const WATER_COLOR = CATEGORICAL[0] as string;
+const POWER_COLOR = CATEGORICAL[1] as string;
+
+/** `kind` of the pack's power layer (seed/datapack.py). */
+const POWER_KIND_LABEL: Record<string, string> = mapMessages.context.powerKind;
 
 /** Zone classes in legend order. */
 const ZONE_KINDS: readonly ZoneKind[] = ["green", "yellow", "red"];
@@ -79,6 +72,12 @@ interface ObstacleProps {
   kind?: string;
   name?: string | null;
   height_m?: number | null;
+}
+
+interface PowerProps {
+  kind?: string;
+  name?: string | null;
+  voltage_kv?: number | null;
 }
 
 interface PointDatum<P> {
@@ -116,7 +115,12 @@ export function contextLayers(data: readonly ContextLayerData[], ctx: ContextLay
     // An empty layer draws nothing and gets no legend (the Layers panel says "0 features").
     if (!entry || !fc || fc.features.length === 0) continue;
     const id = contextLayerId(key);
-    const cut = entry.truncated ? `First ${fc.features.length.toLocaleString("en-US")} of ${entry.count.toLocaleString("en-US")} shown.` : undefined;
+    const cut = entry.truncated
+      ? tr("map.context.truncated", {
+          shown: fc.features.length.toLocaleString("en-US"),
+          total: entry.count.toLocaleString("en-US"),
+        })
+      : undefined;
     switch (key) {
       case "coverage":
         layers.push(
@@ -136,8 +140,14 @@ export function contextLayers(data: readonly ContextLayerData[], ctx: ContextLay
           title: CONTEXT_LAYER_LABEL.coverage,
           kind: "categorical",
           layerId: id,
-          items: [{ label: entry.synthetic ? "Synthetic demo data" : "Data available", color: "var(--text-muted)", shape: "dashed-line" }],
-          note: "Outside the box, checks have no aerodrome, terrain or population data.",
+          items: [
+            {
+              label: entry.synthetic ? tr("map.context.synthetic") : tr("map.context.available"),
+              color: "var(--text-muted)",
+              shape: "dashed-line",
+            },
+          ],
+          note: tr("map.context.coverageNote"),
         });
         break;
       case "water":
@@ -151,7 +161,36 @@ export function contextLayers(data: readonly ContextLayerData[], ctx: ContextLay
             updateTriggers: triggers,
           }),
         );
-        legends.push({ id, title: CONTEXT_LAYER_LABEL.water, kind: "categorical", layerId: id, items: [{ label: "Water", color: WATER_COLOR }], note: cut });
+        legends.push({
+          id,
+          title: CONTEXT_LAYER_LABEL.water,
+          kind: "categorical",
+          layerId: id,
+          items: [{ label: tr("map.context.water"), color: WATER_COLOR }],
+          note: cut,
+        });
+        break;
+      case "power":
+        layers.push(
+          geoJsonLayer<PowerProps>({
+            id,
+            data: fc as unknown as FeatureCollection<Geometry | null, PowerProps>,
+            fillColor: categorical(1, 60),
+            lineColor: categorical(1, 220),
+            // high-voltage lines drawn thicker
+            lineWidth: (p) => ((p.voltage_kv ?? 0) >= 100 ? 2.5 : 1.5),
+            pointRadius: 4,
+            updateTriggers: triggers,
+          }),
+        );
+        legends.push({
+          id,
+          title: CONTEXT_LAYER_LABEL.power,
+          kind: "categorical",
+          layerId: id,
+          items: [{ label: tr("map.context.power"), color: POWER_COLOR, shape: "line" }],
+          note: [tr("map.context.powerNote"), cut].filter(Boolean).join(" "),
+        });
         break;
       case "zones":
       case "rings":
@@ -174,7 +213,9 @@ export function contextLayers(data: readonly ContextLayerData[], ctx: ContextLay
             zones: ZONE_KINDS.filter((z) => fc.features.some((f) => (f.properties as ZoneProps | null)?.zone === z)),
             note:
               key === "rings"
-                ? `Indicative bands of the ${ZONE_PROFILE_LABEL[entry.profile ?? "dgca_2021"]} rules, not an official airspace map. ${cut ?? ""}`.trim()
+                ? [tr("map.context.ringsNote", { profile: ZONE_PROFILE_LABEL[entry.profile ?? "dgca_2021"] }), cut]
+                    .filter(Boolean)
+                    .join(" ")
                 : cut,
           }),
         );
@@ -199,7 +240,7 @@ export function contextLayers(data: readonly ContextLayerData[], ctx: ContextLay
           title: CONTEXT_LAYER_LABEL.obstacles,
           kind: "categorical",
           layerId: id,
-          items: [{ label: "Obstacle (size shows height)", color: "var(--warn)", shape: "point" }],
+          items: [{ label: tr("map.context.obstacle"), color: "var(--warn)", shape: "point" }],
           note: cut,
         });
         break;
@@ -233,7 +274,7 @@ export function contextLayers(data: readonly ContextLayerData[], ctx: ContextLay
           title: CONTEXT_LAYER_LABEL.aerodromes,
           kind: "categorical",
           layerId: id,
-          items: [{ label: "Aerodrome reference point (ICAO code)", color: "var(--accent-text)", shape: "point" }],
+          items: [{ label: tr("map.context.aerodrome"), color: "var(--accent-text)", shape: "point" }],
           note: cut,
         });
         break;
@@ -253,28 +294,39 @@ export function describeContextPick(info: PickingInfo, units: Units): string | n
   switch (key) {
     case "aerodromes": {
       const a = p as AerodromeProps;
-      return [a.ident, a.name, a.type_label, a.iata ? `IATA ${a.iata}` : null].filter(Boolean).join(" · ");
+      return [a.ident, a.name, a.type_label, a.iata ? tr("map.context.iata", { code: a.iata }) : null]
+        .filter(Boolean)
+        .join(" · ");
     }
     case "obstacles": {
       const o = p as ObstacleProps;
-      const h = typeof o.height_m === "number" ? formatHeight(o.height_m, units) : "height unknown";
-      return `${o.name ?? o.kind ?? "Obstacle"}: ${h} above ground`;
+      const h = typeof o.height_m === "number" ? formatHeight(o.height_m, units) : tr("map.context.heightUnknown");
+      return tr("map.context.aboveGround", { name: o.name ?? o.kind ?? tr("map.context.obstacleName"), height: h });
     }
     case "rings":
     case "zones": {
       const z = p as ZoneProps;
       const ceiling =
         z.permission_required || z.zone === "red"
-          ? "permission required"
+          ? tr("map.context.permission")
           : typeof z.ceiling_agl_m === "number"
-            ? `up to ${formatHeight(z.ceiling_agl_m, units)} AGL`
+            ? tr("map.context.upTo", { height: formatHeight(z.ceiling_agl_m, units) })
             : null;
       return [z.name, z.label ?? z.ring, z.zone ? ZONE_LABEL[z.zone] : null, ceiling].filter(Boolean).join(" · ");
     }
+    case "power": {
+      const w = p as PowerProps;
+      const kind = POWER_KIND_LABEL[w.kind ?? ""] ?? tr("map.context.powerFeature");
+      const kv =
+        typeof w.voltage_kv === "number"
+          ? tr("map.context.voltage", { voltage: w.voltage_kv.toLocaleString("en-US") })
+          : tr("map.context.noVoltage");
+      return [w.name ? tr("map.context.named", { kind, name: w.name }) : kind, kv].join(" · ");
+    }
     case "water":
-      return `Water${typeof p.name === "string" && p.name ? `: ${p.name}` : ""}`;
+      return typeof p.name === "string" && p.name ? tr("map.context.waterNamed", { name: p.name }) : tr("map.context.water");
     case "coverage":
-      return `Data pack "${String(p.name ?? "")}"${p.synthetic ? " (synthetic)" : ""}`;
+      return tr(p.synthetic ? "map.context.packSynthetic" : "map.context.pack", { name: String(p.name ?? "") });
     default:
       return null;
   }

@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
   Sun,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useThemeMode, type ThemeMode } from "@/components/layout/theme-toggle";
 import { API_URL, DEMO_MODE } from "@/lib/api";
 import { formatCoord, formatNumber } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import {
   BAND_CEILINGS,
   BAND_CEILING_HINT,
@@ -56,7 +58,7 @@ import {
   type ReduceMotionPref,
   type Units,
 } from "@/lib/store";
-import { SCHEMA_VERSION, type DatapackIntegrity } from "@/lib/types";
+import { SCHEMA_VERSION, type DatapackIntegrity, type ZoneFileInfo } from "@/lib/types";
 import { validateFlightmdUrl } from "@/lib/urls";
 import { useAreaUnits } from "@/lib/area-units";
 import { ChoicesQuestionnaire } from "./choices-questionnaire";
@@ -126,14 +128,11 @@ function DisplaySection() {
   const systemReduced = useSystemPrefersReducedMotion();
   const effectiveReduced = resolveReducedMotion(reduceMotion, systemReduced);
   const theme = useThemeMode();
+  const t = useTranslations("settings.display");
 
   return (
-    <Section id={`${ids}-display`} title="Display" icon={<Palette />} description="Stored in this browser only.">
-      <SettingRow
-        labelId={`${ids}-units`}
-        label="Units"
-        hint="Changes the units used in forms and results. The API and exports always use metric (SI) units."
-      >
+    <Section id={`${ids}-display`} title={t("title")} icon={<Palette />} description={t("description")}>
+      <SettingRow labelId={`${ids}-units`} label={t("units")} hint={t("unitsHint")}>
         <ToggleGroup
           type="single"
           aria-labelledby={`${ids}-units`}
@@ -143,18 +142,14 @@ function DisplaySection() {
             if (v) setUnits(v as Units);
           }}
         >
-          <ToggleGroupItem value="metric">Metric (m, km²)</ToggleGroupItem>
-          <ToggleGroupItem value="imperial">Imperial (ft, mi²)</ToggleGroupItem>
+          <ToggleGroupItem value="metric">{t("metric")}</ToggleGroupItem>
+          <ToggleGroupItem value="imperial">{t("imperial")}</ToggleGroupItem>
         </ToggleGroup>
       </SettingRow>
 
       <LocalAreaUnitSetting />
 
-      <SettingRow
-        labelId={`${ids}-theme`}
-        label="Theme"
-        hint="Dark suits map work indoors; light is easier to read in daylight. System follows your device."
-      >
+      <SettingRow labelId={`${ids}-theme`} label={t("theme")} hint={t("themeHint")}>
         <ToggleGroup
           type="single"
           aria-labelledby={`${ids}-theme`}
@@ -166,29 +161,27 @@ function DisplaySection() {
         >
           <ToggleGroupItem value="dark">
             <Moon aria-hidden />
-            Dark
+            {t("dark")}
           </ToggleGroupItem>
           <ToggleGroupItem value="light">
             <Sun aria-hidden />
-            Light
+            {t("light")}
           </ToggleGroupItem>
           <ToggleGroupItem value="system">
             <Monitor aria-hidden />
-            System
+            {t("system")}
           </ToggleGroupItem>
         </ToggleGroup>
       </SettingRow>
 
       <SettingRow
         labelId={`${ids}-motion`}
-        label="Reduce motion"
-        hint={
-          <>
-            When on: no map fly-to (the map jumps), no sliding panels, and show playback never autoplays. Your device
-            setting is <span className="font-medium text-fg">{systemReduced ? "reduce" : "no preference"}</span>; motion
-            is currently <span className="font-medium text-fg">{effectiveReduced ? "reduced" : "full"}</span>.
-          </>
-        }
+        label={t("reduceMotion")}
+        hint={t.rich("reduceMotionHint", {
+          device: systemReduced ? "reduce" : "none",
+          motion: effectiveReduced ? "reduced" : "full",
+          b: (chunks) => <span className="font-medium text-fg">{chunks}</span>,
+        })}
       >
         <ToggleGroup
           type="single"
@@ -199,17 +192,13 @@ function DisplaySection() {
             if (v) setReduceMotion(v as ReduceMotionPref);
           }}
         >
-          <ToggleGroupItem value="system">System</ToggleGroupItem>
-          <ToggleGroupItem value="on">On</ToggleGroupItem>
-          <ToggleGroupItem value="off">Off</ToggleGroupItem>
+          <ToggleGroupItem value="system">{t("system")}</ToggleGroupItem>
+          <ToggleGroupItem value="on">{t("on")}</ToggleGroupItem>
+          <ToggleGroupItem value="off">{t("off")}</ToggleGroupItem>
         </ToggleGroup>
       </SettingRow>
 
-      <SettingRow
-        labelId={`${ids}-basemap`}
-        label="Basemap"
-        hint="OpenFreeMap vector tiles need internet access and no key. None shows your data on a plain background (works offline)."
-      >
+      <SettingRow labelId={`${ids}-basemap`} label={t("basemap")} hint={t("basemapHint")}>
         <ToggleGroup
           type="single"
           aria-labelledby={`${ids}-basemap`}
@@ -219,8 +208,9 @@ function DisplaySection() {
             if (v) setBasemap(v as BasemapId);
           }}
         >
-          <ToggleGroupItem value="openfreemap">OpenFreeMap</ToggleGroupItem>
-          <ToggleGroupItem value="none">None</ToggleGroupItem>
+          <ToggleGroupItem value="openfreemap">{t("openFreeMap")}</ToggleGroupItem>
+          <ToggleGroupItem value="pmtiles">{t("offline")}</ToggleGroupItem>
+          <ToggleGroupItem value="none">{t("none")}</ToggleGroupItem>
         </ToggleGroup>
       </SettingRow>
     </Section>
@@ -235,6 +225,7 @@ function ChoicesSection() {
   const setChoices = useSettings((s) => s.setChoices);
   const [asking, setAsking] = useState(false);
   const helpRef = useRef<HTMLButtonElement>(null);
+  const t = useTranslations("settings.choices");
   // until the saved choices are read, no option shows: the defaults would flash as if chosen
 
   useEffect(() => {
@@ -247,29 +238,29 @@ function ChoicesSection() {
   return (
     <Section
       id="assessment-choices"
-      title="Assessment choices"
+      title={t("title")}
       icon={<SlidersHorizontal />}
-      description="Three judgement calls the published rules leave open. Every option stays conservative: a band to verify, or a zone flown through, never counts as a pass or as free. Stored in this browser; new runs and exports start from them, and each run records its own."
+      description={t("description")}
     >
       <RadioGroup
-        legend="Flight audit: flying above a band's free-flight ceiling"
-        hint="The DGCA 8–12 km band is green up to 60 m and yellow above it; open airspace is green up to 120 m. Your own height limit and red zones always fail."
+        legend={t("bandCeiling")}
+        hint={t("bandCeilingHint")}
         options={BAND_CEILINGS.map((c) => ({ value: c, label: BAND_CEILING_LABEL[c], description: BAND_CEILING_HINT[c] }))}
         value={hydrated ? bandCeiling : null}
         onChange={(v) => setChoices({ bandCeiling: v })}
         disabled={!hydrated}
       />
       <RadioGroup
-        legend="eVTOL siting and corridors: within 5 km of an airport"
-        hint="The published DGCA rule does not say what this band is (verify on Digital Sky). Rules without such a band, like the conservative ones, are not changed by it."
+        legend={t("unverifiedBand")}
+        hint={t("unverifiedBandHint")}
         options={UNVERIFIED_BANDS.map((c) => ({ value: c, label: UNVERIFIED_BAND_LABEL[c], description: UNVERIFIED_BAND_HINT[c] }))}
         value={hydrated ? unverifiedBand : null}
         onChange={(v) => setChoices({ unverifiedBand: v })}
         disabled={!hydrated}
       />
       <RadioGroup
-        legend="ED-318 zone exports: where the vertical limits go"
-        hint="For the Zones (ED-318) export of an analysis or a dataset. A brief bundle's zone file always has them in the geometry."
+        legend={t("ed318Limits")}
+        hint={t("ed318LimitsHint")}
         options={ED318_LAYOUTS.map((c) => ({ value: c, label: ED318_LIMITS_LABEL[c], description: ED318_LIMITS_HINT[c] }))}
         value={hydrated ? ed318Limits : null}
         onChange={(v) => setChoices({ ed318Limits: v })}
@@ -278,9 +269,9 @@ function ChoicesSection() {
       <div className="flex flex-wrap items-center gap-3">
         <Button id="help-me-choose" ref={helpRef} variant="secondary" size="sm" onClick={() => setAsking(true)}>
           <ListChecks aria-hidden />
-          Help me choose
+          {t("helpMeChoose")}
         </Button>
-        <p className="text-xs text-fg-muted">Three or four questions about how you use AirBrief, with a reason for each choice.</p>
+        <p className="text-xs text-fg-muted">{t("helpMeChooseHint")}</p>
       </div>
       <ChoicesQuestionnaire open={asking} onOpenChange={setAsking} />
     </Section>
@@ -295,6 +286,7 @@ function FlightmdSection() {
   const meta = useMeta();
   const [draft, setDraft] = useState(saved);
   const [error, setError] = useState<string | null>(null);
+  const t = useTranslations("settings.flightmd");
 
   useEffect(() => {
     if (hydrated) setDraft(saved);
@@ -308,7 +300,7 @@ function FlightmdSection() {
       return;
     }
     setFlightmdUrl(draft);
-    toast.success(draft.trim() ? "FlightMD URL saved" : "FlightMD URL cleared");
+    toast.success(draft.trim() ? t("saved") : t("cleared"));
   };
 
   const insecure = !error && draft.trim().startsWith("http://") && !isLocalHost(draft.trim());
@@ -317,9 +309,9 @@ function FlightmdSection() {
   return (
     <Section
       id={`${ids}-flightmd`}
-      title="FlightMD"
+      title={t("title")}
       icon={<Link2 />}
-      description="Used for the Open in FlightMD links and for fetching reports by URL in the flight audit."
+      description={t("description")}
     >
       <form
         noValidate
@@ -331,12 +323,8 @@ function FlightmdSection() {
       >
         <Field
           id={`${ids}-url`}
-          label="FlightMD URL"
-          hint={
-            serverDefault?.configured && serverDefault.url
-              ? `Leave empty to use the server default: ${serverDefault.url}`
-              : "The base address of your FlightMD web app, e.g. https://flightmd.example.org."
-          }
+          label={t("url")}
+          hint={serverDefault?.configured && serverDefault.url ? t("serverDefault", { url: serverDefault.url }) : t("hint")}
           error={error}
         >
           {(p) => (
@@ -346,7 +334,7 @@ function FlightmdSection() {
               inputMode="url"
               autoComplete="url"
               spellCheck={false}
-              placeholder="https://flightmd.example.org"
+              placeholder={t("placeholder")}
               value={draft}
               disabled={!hydrated}
               onChange={(e) => setDraft(e.target.value)}
@@ -356,15 +344,13 @@ function FlightmdSection() {
         </Field>
         {insecure ? (
           <Alert variant="warn">
-            <AlertTitle>Not encrypted</AlertTitle>
-            <AlertDescription>
-              Report fetching by URL only accepts https. Use an https address unless FlightMD runs on this machine.
-            </AlertDescription>
+            <AlertTitle>{t("insecureTitle")}</AlertTitle>
+            <AlertDescription>{t("insecure")}</AlertDescription>
           </Alert>
         ) : null}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" size="sm" disabled={!hydrated || draft.trim().replace(/\/+$/, "") === saved}>
-            Save
+            {t("save")}
           </Button>
           {saved ? (
             <Button
@@ -374,10 +360,10 @@ function FlightmdSection() {
                 setDraft("");
                 setError(null);
                 setFlightmdUrl("");
-                toast.success("FlightMD URL cleared");
+                toast.success(t("cleared"));
               }}
             >
-              Clear
+              {t("clear")}
             </Button>
           ) : null}
         </div>
@@ -393,22 +379,22 @@ function formatBbox(b: readonly number[]): string {
 
 /** Written labels for the server limits of `/api/meta/` (the unit goes with the value, not the label). */
 const LIMIT_LABELS: Readonly<Record<string, string>> = {
-  max_upload_mb: "Largest upload",
-  max_unzipped_mb: "Largest unzipped archive",
-  max_archive_files: "Files per archive",
-  max_features: "Features per dataset",
-  inline_process_max_mb: "Processed at once up to",
-  rate_limit_per_hour: "Requests per hour per address",
-  upload_ttl_hours: "Uploads kept for",
-  flightmd_max_mb: "Largest FlightMD report",
-  flightmd_fetch_timeout_s: "FlightMD fetch timeout",
+  max_upload_mb: tr("settings.limits.maxUpload"),
+  max_unzipped_mb: tr("settings.limits.maxUnzipped"),
+  max_archive_files: tr("settings.limits.maxArchiveFiles"),
+  max_features: tr("settings.limits.maxFeatures"),
+  inline_process_max_mb: tr("settings.limits.inlineProcessMax"),
+  rate_limit_per_hour: tr("settings.limits.rateLimitPerHour"),
+  upload_ttl_hours: tr("settings.limits.uploadTtl"),
+  flightmd_max_mb: tr("settings.limits.flightmdMax"),
+  flightmd_fetch_timeout_s: tr("settings.limits.flightmdFetchTimeout"),
 };
 
 /** Limits where 0 switches the limit off, and what 0 means then. */
 const LIMIT_OFF: Readonly<Record<string, string>> = {
-  rate_limit_per_hour: "No limit",
-  upload_ttl_hours: "Until deleted",
-  inline_process_max_mb: "None, every upload is queued",
+  rate_limit_per_hour: tr("settings.limits.noLimit"),
+  upload_ttl_hours: tr("settings.limits.untilDeleted"),
+  inline_process_max_mb: tr("settings.limits.allQueued"),
 };
 
 const UNIT_SUFFIXES: readonly (readonly [string, string])[] = [
@@ -431,31 +417,33 @@ function limitLabel(key: string): string {
 function limitValue(key: string, value: number): string {
   const off = LIMIT_OFF[key];
   if (off && value === 0) return off;
-  if (key.endsWith("_hours") && value >= 48 && value % 24 === 0) return `${formatNumber(value / 24)} days`;
+  if (key.endsWith("_hours") && value >= 48 && value % 24 === 0) return tr("settings.limits.days", { days: formatNumber(value / 24) });
   const unit = UNIT_SUFFIXES.find(([s]) => key.endsWith(s))?.[1];
   return unit ? `${formatNumber(value)} ${unit}` : formatNumber(value);
 }
 
 function SourceBadge({ synthetic }: { synthetic: boolean }) {
+  const t = useTranslations("settings.data");
   return synthetic ? (
     <Badge variant="warn">
       <AlertTriangle aria-hidden />
-      Synthetic
+      {t("synthetic")}
     </Badge>
   ) : (
     <Badge variant="ok">
       <CheckCircle2 aria-hidden />
-      Real data
+      {t("realData")}
     </Badge>
   );
 }
 
 function IntegrityBadge({ integrity }: { integrity?: DatapackIntegrity }) {
+  const t = useTranslations("settings.data");
   if (integrity === "verified") {
     return (
       <Badge variant="ok">
         <ShieldCheck aria-hidden />
-        Files match their hashes
+        {t("hashesMatch")}
       </Badge>
     );
   }
@@ -463,7 +451,7 @@ function IntegrityBadge({ integrity }: { integrity?: DatapackIntegrity }) {
     return (
       <Badge variant="danger">
         <ShieldAlert aria-hidden />
-        Files changed: not used
+        {t("hashesChanged")}
       </Badge>
     );
   }
@@ -471,7 +459,7 @@ function IntegrityBadge({ integrity }: { integrity?: DatapackIntegrity }) {
     return (
       <Badge variant="secondary">
         <ShieldQuestion aria-hidden />
-        No hashes to check
+        {t("noHashes")}
       </Badge>
     );
   }
@@ -479,8 +467,9 @@ function IntegrityBadge({ integrity }: { integrity?: DatapackIntegrity }) {
 }
 
 function LayerBadges({ pack, layers }: { pack: string; layers: readonly string[] }) {
+  const t = useTranslations("settings.data");
   return (
-    <ul className="flex flex-wrap gap-1" aria-label={`Layers in ${pack}`}>
+    <ul className="flex flex-wrap gap-1" aria-label={t("layersIn", { pack })}>
       {layers.map((l) => (
         <li key={l}>
           <Badge variant="secondary">{datapackLayerLabel(l)}</Badge>
@@ -490,23 +479,42 @@ function LayerBadges({ pack, layers }: { pack: string; layers: readonly string[]
   );
 }
 
+/** Where the pack's zones came from: the publisher's file, its date and whether the pack may be passed on. */
+function ZoneFileNote({ file }: { file: ZoneFileInfo | null | undefined }) {
+  const t = useTranslations("settings.zoneFile");
+  if (!file) return null;
+  const kept = typeof file.feature_count === "number" && typeof file.zones_in_file === "number"
+    ? t("kept", { shown: formatNumber(file.feature_count), total: formatNumber(file.zones_in_file) })
+    : t("allZones");
+  const from = file.provider || file.licence || file.file_name || (file.url ? file.url.replace(/^https?:\/\//, "").split("/")[0] : t("aZoneFile"));
+  return (
+    <p className="mt-1.5 text-xs text-fg-muted">
+      {t("note", {
+        kept,
+        from,
+        source: file.source,
+        dated: file.published ? "yes" : "no",
+        published: file.published ?? "",
+        redistributable: file.redistributable ? "yes" : "no",
+      })}
+    </p>
+  );
+}
+
 function DataSection() {
   const ids = useId().replace(/:/g, "");
   const meta = useMeta();
   // null = the server doesnt sign; the static demo makes no bundles, so it says nothing
   const signing = DEMO_MODE ? undefined : meta.data?.signing;
+  const t = useTranslations("settings.data");
+  const code = (chunks: ReactNode) => <code className="font-mono text-fg">{chunks}</code>;
 
   return (
-    <Section
-      id={`${ids}-data`}
-      title="Data packs and limits"
-      icon={<Database />}
-      description="Data packs hold the terrain, population, aerodromes and OpenStreetMap layers the modules use."
-    >
+    <Section id={`${ids}-data`} title={t("title")} icon={<Database />} description={t("description")}>
       {meta.isPending ? (
         <div aria-busy="true">
           <span className="sr-only" role="status">
-            Loading data packs…
+            {t("loading")}
           </span>
           <SkeletonText lines={4} />
         </div>
@@ -516,17 +524,13 @@ function DataSection() {
         <>
           {meta.data.datapacks.length === 0 ? (
             <Alert variant="warn">
-              <AlertTitle>No data pack installed</AlertTitle>
-              <AlertDescription>
-                Measuring works without one, but the modules need data. Run{" "}
-                <code className="font-mono text-fg">python -m seed.datapack --synthetic --name demo</code> for an
-                offline demo pack.
-              </AlertDescription>
+              <AlertTitle>{t("noneTitle")}</AlertTitle>
+              <AlertDescription>{t.rich("none", { code })}</AlertDescription>
             </Alert>
           ) : (
             <>
               {/* Below 768 px: one card per pack (PLAN: tables become cards). */}
-              <ul className="space-y-2 md:hidden" aria-label="Installed data packs">
+              <ul className="space-y-2 md:hidden" aria-label={t("installed")}>
                 {meta.data.datapacks.map((p) => (
                   <li key={p.name} className="rounded border border-border p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -538,13 +542,14 @@ function DataSection() {
                     </div>
                     <dl className="mt-2 space-y-2 text-xs">
                       <div>
-                        <dt className="text-fg-muted">Coverage (south-west → north-east)</dt>
+                        <dt className="text-fg-muted">{t("coverage")}</dt>
                         <dd className="num mt-0.5 break-words text-fg">{formatBbox(p.bbox)}</dd>
                       </div>
                       <div>
-                        <dt className="text-fg-muted">Layers</dt>
+                        <dt className="text-fg-muted">{t("layers")}</dt>
                         <dd className="mt-1">
                           <LayerBadges pack={p.name} layers={p.layers} />
+                          <ZoneFileNote file={p.zone_file} />
                         </dd>
                       </div>
                     </dl>
@@ -552,13 +557,13 @@ function DataSection() {
                 ))}
               </ul>
               <Table containerClassName="hidden md:block">
-                <caption className="sr-only">Installed data packs</caption>
+                <caption className="sr-only">{t("installed")}</caption>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Source</TableHead>
-                    <TableHead>Coverage (south-west → north-east)</TableHead>
-                    <TableHead>Layers</TableHead>
+                    <TableHead>{t("name")}</TableHead>
+                    <TableHead>{t("source")}</TableHead>
+                    <TableHead>{t("coverage")}</TableHead>
+                    <TableHead>{t("layers")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -576,6 +581,7 @@ function DataSection() {
                       <TableCell className="num text-xs">{formatBbox(p.bbox)}</TableCell>
                       <TableCell>
                         <LayerBadges pack={p.name} layers={p.layers} />
+                        <ZoneFileNote file={p.zone_file} />
                       </TableCell>
                     </TableRow>
                   ))}
@@ -587,40 +593,40 @@ function DataSection() {
             .filter((p) => p.integrity === "mismatch")
             .map((p) => (
               <Alert key={`integrity-${p.name}`} variant="danger">
-                <AlertTitle>Data pack {p.name} failed its integrity check</AlertTitle>
-                <AlertDescription>
-                  Its files no longer match the SHA-256 values in its manifest, so analyses that read it stop with an error. Rebuild
-                  the pack, or after an intended edit record the new hashes with{" "}
-                  <code className="font-mono text-fg">python -m seed.datapack --seal &lt;pack folder&gt;</code>.
-                </AlertDescription>
+                <AlertTitle>{t("mismatchTitle", { name: p.name })}</AlertTitle>
+                <AlertDescription>{t.rich("mismatch", { code })}</AlertDescription>
               </Alert>
             ))}
           {signing ? (
             <p className="flex items-start gap-1.5 text-xs text-fg-muted">
               <ShieldCheck className="mt-px size-3.5 shrink-0 text-ok" aria-hidden />
               <span>
-                Brief bundles from this server are signed ({signing.algorithm}, key{" "}
-                <code className="font-mono text-fg">{signing.key_id}</code>). Public key for recipients:{" "}
-                <code className="break-all font-mono text-fg">{signing.public_key}</code>
+                {t.rich("signed", {
+                  algorithm: signing.algorithm,
+                  keyId: signing.key_id,
+                  key: signing.public_key,
+                  code,
+                  publicKey: (chunks) => <code className="break-all font-mono text-fg">{chunks}</code>,
+                })}
               </span>
             </p>
           ) : signing === null ? (
             <p className="flex items-start gap-1.5 text-xs text-fg-muted">
               <ShieldQuestion className="mt-px size-3.5 shrink-0" aria-hidden />
-              Brief bundles from this server are not signed: their SHA-256 values detect accidental corruption, not deliberate edits.
+              {t("unsigned")}
             </p>
           ) : null}
           {meta.data.datapacks.some((p) => p.synthetic) ? (
             <p className="flex items-start gap-1.5 text-xs text-fg-muted">
               <AlertTriangle className="mt-px size-3.5 shrink-0 text-warn" aria-hidden />
-              Synthetic packs are generated for demos and tests. Results computed with them are not real-world evidence.
+              {t("syntheticNote")}
             </p>
           ) : null}
 
           <div>
             <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
               <Gauge className="size-4 text-accent" aria-hidden />
-              Server limits
+              {t("serverLimits")}
             </h3>
             <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
               {Object.entries(meta.data.limits).map(([key, value]) => (
@@ -641,13 +647,19 @@ function HealthSection() {
   const ids = useId().replace(/:/g, "");
   const health = useHealth();
   const meta = useMeta();
+  const t = useTranslations("settings.health");
 
   return (
-    <Section id={`${ids}-health`} title="Server health" icon={<Activity />} description={<span className="break-all">API: {DEMO_MODE ? "static demo files" : API_URL}</span>}>
+    <Section
+      id={`${ids}-health`}
+      title={t("title")}
+      icon={<Activity />}
+      description={<span className="break-all">{t("api", { url: DEMO_MODE ? t("staticDemo") : API_URL })}</span>}
+    >
       {health.isPending ? (
         <div aria-busy="true" className="grid gap-2 sm:grid-cols-3">
           <span className="sr-only" role="status">
-            Checking the server…
+            {t("checking")}
           </span>
           <Skeleton className="h-14" />
           <Skeleton className="h-14" />
@@ -661,7 +673,7 @@ function HealthSection() {
             {health.data.status === "ok" ? (
               <Badge variant="ok">
                 <CheckCircle2 aria-hidden />
-                Online
+                {t("online")}
               </Badge>
             ) : (
               <Badge variant="warn">
@@ -670,41 +682,38 @@ function HealthSection() {
               </Badge>
             )}
             <span className="text-fg-muted">
-              Database: <span className="text-fg">{health.data.db}</span>
+              {t.rich("database", { db: health.data.db, b: (chunks) => <span className="text-fg">{chunks}</span> })}
             </span>
           </p>
           <dl className="grid gap-2 sm:grid-cols-3">
             <div className="rounded border border-border p-3">
-              <dt className="text-xs text-fg-muted">Version</dt>
+              <dt className="text-xs text-fg-muted">{t("version")}</dt>
               <dd className="num mt-1 text-sm">{health.data.version}</dd>
             </div>
             <div className="rounded border border-border p-3">
-              <dt className="text-xs text-fg-muted">Schema</dt>
+              <dt className="text-xs text-fg-muted">{t("schema")}</dt>
               <dd className="num mt-1 text-sm">{health.data.schema_version}</dd>
             </div>
             <div className="rounded border border-border p-3">
               <dt className="flex items-center gap-1 text-xs text-fg-muted">
                 <Cpu className="size-3.5" aria-hidden />
-                Compute backend
+                {t("backend")}
               </dt>
-              <dd className="mt-1 text-sm">
-                {health.data.native_backend === "cpp" ? "Native C++ kernel" : "Python (NumPy)"}
-              </dd>
+              <dd className="mt-1 text-sm">{health.data.native_backend === "cpp" ? t("nativeBackend") : t("pythonBackend")}</dd>
             </div>
           </dl>
           {health.data.schema_version !== SCHEMA_VERSION ? (
             <Alert variant="warn">
-              <AlertTitle>Schema mismatch</AlertTitle>
+              <AlertTitle>{t("schemaMismatchTitle")}</AlertTitle>
               <AlertDescription>
-                The server uses schema {health.data.schema_version}; this web app expects {SCHEMA_VERSION}. Update the
-                web app or the API so they match.
+                {t("schemaMismatch", { server: health.data.schema_version, expected: SCHEMA_VERSION })}
               </AlertDescription>
             </Alert>
           ) : null}
           {meta.data && meta.data.version !== health.data.version ? (
             <p className="flex items-center gap-1.5 text-xs text-fg-muted">
               <OctagonAlert className="size-3.5 text-warn" aria-hidden />
-              Metadata reports version {meta.data.version}. Reload the page if you just upgraded the server.
+              {t("metaVersion", { version: meta.data.version })}
             </p>
           ) : null}
         </div>
@@ -719,6 +728,7 @@ const DEFAULT_THEME_MODE: ThemeMode = "dark";
 export function SettingsView() {
   const resetSettings = useSettings((s) => s.resetSettings);
   const theme = useThemeMode();
+  const t = useTranslations("settings.reset");
 
   // Resets everything on this page that is stored in the browser, theme included, with Undo
   // (it also clears a saved FlightMD URL).
@@ -730,15 +740,15 @@ export function SettingsView() {
     resetSettings();
     useAreaUnits.getState().reset();
     setMode(DEFAULT_THEME_MODE);
-    toast.success("Settings reset to the defaults", {
-      description: "Units, land area unit and bigha size, theme, reduce motion, basemap, the assessment choices and the FlightMD URL.",
+    toast.success(t("done"), {
+      description: t("doneDescription"),
       action: {
-        label: "Undo",
+        label: t("undo"),
         onClick: () => {
           useSettings.setState({ units, reduceMotion, basemap, flightmdUrl, bandCeiling, unverifiedBand, ed318Limits, choicesSet });
           useAreaUnits.setState({ unit: areaUnit, bighaM2 });
           if (previousMode) setMode(previousMode);
-          toast.success("Settings restored");
+          toast.success(t("restored"));
         },
       },
     });
@@ -754,7 +764,7 @@ export function SettingsView() {
       <div className="flex justify-end">
         <Button variant="ghost" size="sm" onClick={reset}>
           <RotateCcw aria-hidden />
-          Reset settings
+          {t("button")}
         </Button>
       </div>
     </div>

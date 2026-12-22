@@ -92,10 +92,12 @@ enum AltitudeReference {
   ALTITUDE_REFERENCE_TERRAIN_RAW = 2;
   // No DEM available: heights are relative to takeoff.
   ALTITUDE_REFERENCE_TAKEOFF_RELATIVE = 3;
-  // Planned heights: above the take-off point, or above mean sea level (Python
-  // height_reference "takeoff" / "amsl"; "agl" maps to ALTITUDE_REFERENCE_TERRAIN_RAW).
+  // Planned heights: above the take-off point, above mean sea level, or above the WGS84
+  // ellipsoid (Python height_reference "takeoff" / "amsl" / "ellipsoid"; "agl" maps to
+  // ALTITUDE_REFERENCE_TERRAIN_RAW).
   ALTITUDE_REFERENCE_ABOVE_TAKEOFF = 4;
   ALTITUDE_REFERENCE_AMSL = 5;
+  ALTITUDE_REFERENCE_ELLIPSOID = 6;
 }
 
 // ============================================================================================
@@ -223,8 +225,8 @@ message AirspaceAssessment {
   optional bool heights_assessed = 32;
   // How the data-pack DEM is described (e.g. "Copernicus GLO-30 surface model — includes roofs and canopy").
   optional string dem_caveat = 33;
-  // Zone engine v2: the rule set ("dgca_2021", "conservative_illustrative", "custom"; absent:
-  // stored before profiles), the aerodrome bands reached and the zones that did not apply.
+  // Zone engine v2: the rule set ("dgca_2021", "conservative_illustrative", "eu_open", "faa_part107", "custom";
+  // absent: stored before profiles), the aerodrome bands reached and the zones that did not apply.
   optional string zone_profile = 34;
   repeated BandEvidence band_evidence = 35;
   repeated ZoneHit inactive_zones = 36;

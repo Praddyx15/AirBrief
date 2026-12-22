@@ -25,6 +25,7 @@ from shapely.geometry.base import BaseGeometry
 
 from airbrief_core.errors import AirBriefError, AnalysisError
 from airbrief_core.geo.transform import geojson_to_geometry, geometry_to_geojson
+from airbrief_core.inputs import line_of_sight_bounds as line_of_sight_bounds
 
 __all__ = [
     "LOS_CSV_COLUMNS",
@@ -145,26 +146,6 @@ def resolve_line_of_sight(
             details={"kind": "line_of_sight"},
         )
     resolved["geometry"] = geometry_to_geojson(geom, decimals=8)
-
-
-def line_of_sight_bounds(data: dict[str, Any]) -> tuple[float, float, float, float] | None:
-    """WGS84 bounds of the geometry, the observers and the radio target (pack selection)."""
-    lons: list[float] = []
-    lats: list[float] = []
-    geometry = data.get("geometry")
-    if geometry:
-        geom = geojson_to_geometry(geometry)
-        if not geom.is_empty:
-            min_lon, min_lat, max_lon, max_lat = geom.bounds
-            lons += [float(min_lon), float(max_lon)]
-            lats += [float(min_lat), float(max_lat)]
-    for point in [*(data.get("observers") or []), data.get("radio_target")]:
-        if isinstance(point, dict) and point.get("lon") is not None and point.get("lat") is not None:
-            lons.append(float(point["lon"]))
-            lats.append(float(point["lat"]))
-    if not lons:
-        return None
-    return min(lons), min(lats), max(lons), max(lats)
 
 
 LOS_CSV_COLUMNS: list[str] = [

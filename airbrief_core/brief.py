@@ -6,10 +6,12 @@ and the operation (:class:`~airbrief_core.models.brief.OperationMeta`) into a
 
 * **Sections** — always every topic of :data:`~airbrief_core.models.brief.SECTION_ORDER`, in that
   order: operation, airspace, heights and terrain, obstacles, ground risk, environment, line of
-  sight, survey and spray effort, flight audit, drone show, eVTOL. Each analysis contributes a
-  :class:`~airbrief_core.models.brief.BriefPart` (key numbers, the main tables cut to
-  :data:`BRIEF_TABLE_ROWS` rows, notes, disclaimer) to the sections it informs; a topic no analysis
-  covers is ``not_assessed`` with the reason, never left out or blank. A per-feature run gives
+  sight, containment and contingency, survey and spray effort, flight audit, drone show, eVTOL.
+  Each analysis contributes a :class:`~airbrief_core.models.brief.BriefPart` (key numbers, the
+  main tables cut to :data:`BRIEF_TABLE_ROWS` rows, notes, disclaimer) to the sections it informs
+  (containment takes the contingency volume, ground risk buffer and landing candidates of a
+  ground-risk analysis and the visual line of sight of a line-of-sight analysis); a topic no
+  analysis covers is ``not_assessed`` with the reason, never left out or blank. A per-feature run gives
   its kind's section the count of each result and a feature table. Data gaps inside an analysis
   (no data pack or a geometry beyond it, no DEM or DEM gaps, a 2D track, no power or obstacle
   layer for interference, population outside the pack) make its part ``partial`` with a banner.
@@ -70,7 +72,7 @@ from .models.brief import (
     signed_note,
 )
 from .models.common import SCHEMA_VERSION, Issue, Severity, Verdict
-from .models.ground_risk_volume import ASSEMBLY_BAND_LABELS
+from .models.ground_risk_volume import ASSEMBLY_BAND_LABELS, LAND_COVER_LABELS
 from .models.presets import SORA_EVIDENCE_LABEL, UAS_PRESETS, ZONE_PROFILE_LABELS, ZONE_RULE_PROFILES
 
 __all__ = [
@@ -127,9 +129,11 @@ ALTITUDE_REFERENCE_TEXT = {
     "takeoff_relative": "Height above take-off (no terrain data for this area).",
     "recorded_agl": "Heights as recorded above ground (the track's altitude mode).",
 }
-HEIGHT_REFERENCE_LABEL = {"agl": "above ground (AGL)", "takeoff": "above take-off", "amsl": "above mean sea level (AMSL)"}
+HEIGHT_REFERENCE_LABEL = {"agl": "above ground (AGL)", "takeoff": "above take-off", "amsl": "above mean sea level (AMSL)",
+                          "ellipsoid": "above the WGS84 ellipsoid"}
 
 
+# @relation(LLR-BRF-001, scope=function)
 def canonical_json(value: Any) -> bytes:
     """``value`` as canonical JSON bytes: keys sorted, no whitespace, UTF-8, no NaN/Infinity.
 
@@ -157,6 +161,7 @@ def pack_reading_kinds() -> frozenset[str]:
     return frozenset(kind for kind, spec in REGISTRY.items() if spec.requires or spec.optional)
 
 
+# @relation(LLR-BRF-007, scope=function)
 def reads_synthetic_data(kind: str, datapack_synthetic: bool) -> bool:
     """True when an analysis of ``kind`` was computed with a synthetic pack whose data it reads."""
     return bool(datapack_synthetic) and kind in pack_reading_kinds()
@@ -449,6 +454,7 @@ def _looser_settings(kind: str, p: Mapping[str, Any]) -> list[str]:
 _PRESET_RULES_JSON = frozenset(canonical_json(r.model_dump(mode="json")) for r in ZONE_RULE_PROFILES.values())
 
 
+# @relation(LLR-BRF-008, scope=function)
 def _non_default_params(kind: str, p: Mapping[str, Any]) -> list[str]:
     """Safety-relevant zone and airspace parameters that differ from the defaults, each named with
     its parameter, e.g. ``"data-pack zones left out (include_datapack_zones: false)"``."""
@@ -466,12 +472,12 @@ def _non_default_params(kind: str, p: Mapping[str, Any]) -> list[str]:
     if p.get("band_ceiling") == "permission":
         out.append("flying above a band's free-flight ceiling counted as permission required, not as an exceedance "
                    "(band_ceiling: permission)")
-    if kind != "airspace":
-        return out
     dataset_zones = _dicts(p.get("dataset_zones"))
     if p.get("zone_dataset_ids"):
         out.append(f"{_plural(len(dataset_zones), 'zone')} from {_plural(len(p['zone_dataset_ids']), 'dataset')} "
                    "chosen by the user (zone_dataset_ids)")
+    if kind != "airspace":
+        return out
     off = sorted(str(k) for k, v in (p.get("aerodrome_operational") or {}).items() if v is False)
     if off:
         out.append(f"{', '.join(off)} marked not operational, so {'its' if len(off) == 1 else 'their'} bands were "
@@ -904,7 +910,7 @@ def _ground_risk(src: _Source) -> Contribution:
         for issue in _dicts(r.get("issues"))
         if issue.get("code") == "partial_coverage" and isinstance(issue.get("message"), str)
     ]
-    return {
+    parts = {
         "ground_risk": src.part(
             status="partial" if banners else "assessed",
             banners=banners,
@@ -915,6 +921,63 @@ def _ground_risk(src: _Source) -> Contribution:
             disclaimer=r.get("disclaimer") if isinstance(r.get("disclaimer"), str) else None,
         )
     }
+    if volume:
+        parts["containment"] = _ground_risk_containment(src, volume)
+    return parts
+
+
+def _land_cover_text(c: Mapping[str, Any]) -> str:
+    cover = c.get("land_cover")
+    if cover is None:
+        return "Unknown"
+    return LAND_COVER_LABELS.get(str(cover), str(cover)) + ("" if c.get("land_cover_tag") else " (not mapped)")
+
+
+def _ground_risk_containment(src: _Source, volume: Mapping[str, Any]) -> BriefPart:
+    """The contingency volume, ground risk buffer and landing candidates of a ground-risk run."""
+    r = src.result
+    landing = _dict(r.get("landing"))
+    candidates = _dicts(landing.get("candidates"))
+    facts = [
+        _fact("Contingency volume", fmt_length(volume.get("s_cv_m")), _finite(volume.get("s_cv_m")), "m",
+              note=f"Around the flight geography; ceiling {fmt_height(volume.get('h_cv_m'))} AGL"),
+        _fact("Ground risk buffer", fmt_length(volume.get("grb_m")), _finite(volume.get("grb_m")), "m",
+              note=f"Beyond the contingency volume ({GRB_RULE_LABEL.get(str(volume.get('grb_rule')), str(volume.get('grb_rule')))})"),
+    ]
+    banners: list[str] = []
+    tables: list[BriefTable] = []
+    if not landing:
+        reason = _issue_message(r, "landing_not_assessed")
+        banners.append(f"Landing candidates not assessed: {reason}" if reason else
+                       "Landing candidates not assessed: the analysis ran before they were added. Run it again.")
+    else:
+        best = candidates[0] if candidates else None
+        facts.append(_fact(
+            "Landing candidates", fmt_number(len(candidates), decimals=0), len(candidates),
+            note=(f"Highest score {fmt_number(best.get('score'), max_decimals=1)} of 100: {_land_cover_text(best).lower()}, "
+                  f"{'slope unknown' if best.get('slope_deg') is None else fmt_number(best.get('slope_deg'), max_decimals=1) + '°'}"
+                  if best else "None: the contingency volume is water or assembly venues"),
+            tone="neutral" if candidates else "warn",
+            tone_label=None if candidates else "None found",
+        ))
+        tables.append(_table(
+            "Landing candidates in the contingency volume (for the pilot to judge)",
+            [("#", True), ("Location", False), ("Score", True), ("Slope", True), ("Land cover", False), ("Density", True)],
+            [[str(c.get("rank")), fmt_coord(c.get("lon"), c.get("lat")), fmt_number(c.get("score"), max_decimals=1),
+              "—" if c.get("slope_deg") is None else f"{fmt_number(c.get('slope_deg'), max_decimals=1)}°",
+              _land_cover_text(c), "—" if c.get("density_per_km2") is None else fmt_density(c.get("density_per_km2"))]
+             for c in candidates],
+        ))
+    codes = {"landing_slope_unknown", "landcover_layer_missing", "no_landing_candidates"}
+    return src.part(
+        status="partial" if banners else "assessed",
+        banners=banners,
+        summary=("Where the aircraft may be in a contingency and places in it to land on, scored by slope, land cover "
+                 "and population: candidates for the pilot to judge on site, never cleared landing sites."),
+        facts=facts,
+        tables=tables,
+        notes=[i for i in _issues(r) if i.code in codes],
+    )
 
 
 def _environment(src: _Source) -> Contribution:
@@ -1117,6 +1180,7 @@ def _line_of_sight(src: _Source) -> Contribution:
     # DEM gaps: those cells are left out of the percentages (a data gap, as in the other sections).
     gap = _issue_message(r, "dem_nodata")
     banners = [f"Line of sight only partly assessed: {gap}"] if gap else []
+    sight = [f for f in facts if f.label in ("Area in visual line of sight", "Largest hidden patch", "Route in visual line of sight")]
     return {
         "line_of_sight": src.part(
             status="partial" if banners else "assessed",
@@ -1126,7 +1190,13 @@ def _line_of_sight(src: _Source) -> Contribution:
             tables=tables,
             notes=_issues(r),
             disclaimer=r.get("disclaimer") if isinstance(r.get("disclaimer"), str) else None,
-        )
+        ),
+        "containment": src.part(
+            status="partial" if banners else "assessed",
+            banners=banners,
+            summary="Whether the pilot and observers can see the aircraft to steer it clear or bring it down.",
+            facts=sight,
+        ),
     }
 
 
@@ -1165,7 +1235,7 @@ def _survey(src: _Source) -> Contribution:
     # altitude_agl_m is the height the layout uses: above ground, or above the take-off ground for
     # an above-take-off or AMSL plan (an AMSL plan's level is the take-off ground + that height).
     height_note = _cap(HEIGHT_REFERENCE_LABEL.get(reference, "above ground"))
-    if reference == "amsl":
+    if reference in ("amsl", "ellipsoid"):
         level = _finite(r.get("flight_level_amsl_m"))
         height_note = "Above the take-off ground" + (f"; flight level {fmt_height(level)} AMSL" if level is not None else "")
     facts.append(_fact("Height", fmt_height(alt), alt, "m", note=height_note,
@@ -1746,6 +1816,8 @@ _NOT_ASSESSED_REASON: dict[str, str] = {
     "ground_risk": "No ground-risk analysis in this brief: population density and the SORA iGRC evidence were not assessed.",
     "environment": "No environment analysis in this brief: daylight, magnetic declination, wind and interference were not assessed.",
     "line_of_sight": "No line-of-sight analysis in this brief: visual and radio line of sight were not assessed.",
+    "containment": ("No ground-risk analysis with an operational volume and no line-of-sight analysis in this brief: "
+                    "the contingency volume, landing candidates and line of sight were not pulled together."),
     "survey": "No survey or spray effort estimate in this brief.",
     "flight_audit": "No flight audit in this brief (it applies to a flown track).",
     "show": "No drone-show check in this brief.",
@@ -1830,6 +1902,7 @@ def _overlap(a: Sequence[float], b: Sequence[float]) -> bool:
     return not (b[0] > a[2] or b[2] < a[0] or b[1] > a[3] or b[3] < a[1])
 
 
+# @relation(LLR-BRF-009, LLR-BRF-010, scope=function)
 def _cross_checks(
     sources: list[_Source], op: OperationSummary, synthetic: bool, packs: Mapping[str, DataPackManifest]
 ) -> list[Issue]:
@@ -1914,6 +1987,11 @@ def _area_groups(sources: list[_Source]) -> list[list[_Source]]:
     return sorted(groups.values(), key=lambda g: boxed.index(g[0]))
 
 
+def _published(entry: Any) -> str | None:
+    published = (entry.model_extra or {}).get("published")
+    return published if isinstance(published, str) else None
+
+
 def _layer_users(kinds: Iterable[str]) -> dict[str, list[str]]:
     users: dict[str, list[str]] = {}
     for kind in sorted(set(kinds), key=_kind_rank):
@@ -1925,6 +2003,7 @@ def _layer_users(kinds: Iterable[str]) -> dict[str, list[str]]:
     return users
 
 
+# @relation(LLR-BRF-006, scope=function)
 def _pack_provenance(name: str, manifest: DataPackManifest | None, synthetic: bool, kinds: list[str]) -> PackProvenance:
     if manifest is None:
         return PackProvenance(name=name, installed=False, synthetic=synthetic)
@@ -1932,7 +2011,8 @@ def _pack_provenance(name: str, manifest: DataPackManifest | None, synthetic: bo
     order = {key: i for i, key in enumerate(LAYER_KEYS)}
     layers = [
         PackLayerProvenance(key=key, file=entry.file, source=entry.source, licence=entry.licence, used_by=users.get(key, []),
-                            sha256=entry.sha256, source_url=entry.source_url)
+                            sha256=entry.sha256, source_url=entry.source_url,
+                            published=_published(entry) if key == "zones" else None)
         for key, entry in sorted(manifest.layers.items(), key=lambda kv: (order.get(kv[0], len(order)), kv[0]))
     ]
     return PackProvenance(
@@ -1946,6 +2026,7 @@ def _pack_provenance(name: str, manifest: DataPackManifest | None, synthetic: bo
     )
 
 
+# @relation(LLR-BRF-005, scope=function)
 def _analysis_provenance(src: _Source) -> BriefAnalysisProvenance:
     env = src.raw.envelope
     dataset = src.raw.dataset
@@ -1976,6 +2057,7 @@ def _analysis_provenance(src: _Source) -> BriefAnalysisProvenance:
     )
 
 
+# @relation(LLR-BRF-004, scope=function)
 def brief_digest(brief: Brief) -> str:
     """SHA-256 of the canonical brief JSON without ``provenance.generated_utc`` and
     ``provenance.brief_sha256`` (see :class:`~airbrief_core.models.brief.BriefProvenance`)."""
@@ -1990,6 +2072,7 @@ def _worst(verdicts: Iterable[Verdict | None]) -> Verdict | None:
     return max(known, key=lambda v: _VERDICT_ORDER[v]) if known else None
 
 
+# @relation(LLR-BRF-002, LLR-BRF-003, LLR-BRF-011, scope=function)
 def build_brief(
     sources: Sequence[BriefSource],
     operation: OperationMeta | None = None,

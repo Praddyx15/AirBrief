@@ -3,15 +3,18 @@
 /**
  * The map part of the workspace. It subscribes to the fast-changing UI state (hover, keyboard
  * focus, playback time, hidden layers) itself so that only the map re-renders on every
- * pointer move or animation frame, not the whole workspace.
+ * pointer move or animation frame, not the whole workspace. The plan preview, which follows the
+ * pointer while drawing, reaches the map as live layers (`usePlanPreview`), so drawing re-renders
+ * neither the workspace nor the map.
  */
 
 import * as React from "react";
 import { useTheme } from "next-themes";
 import type { PickingInfo } from "@deck.gl/core";
 import { Crosshair } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { createHatchAtlas, type HatchAtlas } from "@/lib/colors";
-import { formatArea, formatLength, plural } from "@/lib/format";
+import { formatArea, formatLength } from "@/lib/format";
 import { consumeMapPick, useMapPick, useMapPickKeyboard } from "@/lib/map-pick";
 import type { LegendSpec, ModuleDefinition, ModuleLayerContext, ModuleLayerOutput } from "@/lib/modules";
 import { usePrefersReducedMotion } from "@/lib/motion";
@@ -30,10 +33,9 @@ import { MapControls } from "@/components/map/map-controls";
 import { MapLoader, MapSkeleton, type MapFocusTarget, type MapViewHandle, type PointerModifiers } from "@/components/map/map-loader";
 import { ShortcutsDialog } from "@/components/map/shortcuts-dialog";
 import { contextLayers, describeContextPick, isContextLayerId } from "@/components/map/layers/context-layer";
-import { planLayers } from "@/components/map/layers/plan-layer";
 import { usePlan } from "@/lib/plan-store";
 import { OperationInput } from "./operation-input";
-import { useContextData, usePlanMapInteractions } from "./plan-map";
+import { useContextData, usePlanMapInteractions, usePlanPreview } from "./plan-map";
 
 const EMPTY_OUTPUT: ModuleLayerOutput = { layers: [], legends: [] };
 
@@ -77,6 +79,7 @@ export function WorkspaceMap({
   onViewTable,
   compact = false,
 }: WorkspaceMapProps) {
+  const t = useTranslations("workspace.map");
   const hydrated = useSettingsHydrated();
   const basemap = useSettings((s) => s.basemap);
   const units = useUnits();
@@ -109,6 +112,7 @@ export function WorkspaceMap({
   const datasetHidden = hiddenSet.has(DATASET_LAYER_ID);
 
   usePlanMapInteractions(mapRef);
+  const planPreview = usePlanPreview(theme);
   const drawing = usePlan((s) => s.drawing);
   // A panel waiting for a map point ("Place on map"): crosshair, the map takes the focus, and
   // Space/Enter on the focused map places it at the map centre (lib/map-pick.ts).
@@ -120,19 +124,10 @@ export function WorkspaceMap({
     }, [mapRef]),
     React.useCallback(() => mapRef.current?.focus(), [mapRef]),
   );
-  const planVertices = usePlan((s) => s.vertices);
-  const planCursor = usePlan((s) => s.cursor);
-  const planDraft = usePlan((s) => s.draft);
-  const pinRadiusM = usePlan((s) => s.pinRadiusM);
-  const goTo = usePlan((s) => s.goTo);
   const context = useContextData();
   const contextOutput = React.useMemo(
     () => contextLayers(context.data, { hatch, theme, units }),
     [context.data, hatch, theme, units],
-  );
-  const planOutput = React.useMemo(
-    () => planLayers({ drawing, vertices: planVertices, cursor: planCursor, draft: planDraft, pinRadiusM, goTo }, theme),
-    [drawing, planVertices, planCursor, planDraft, pinRadiusM, goTo, theme],
   );
 
   // Features of source layers the user switched off are neither drawn nor reachable with N.
@@ -177,10 +172,11 @@ export function WorkspaceMap({
   }, [completed, analysis, ownerModule, features, hiddenSet, hovered, selected, time, resultHighlight, reducedMotion, units, hatch, theme, view3d]);
 
   // Context layers under everything, then the dataset, so module results (zones, cells, routes)
-  // stay visible above it; the plan preview (drawing, draft, "Go to" target) on top.
+  // stay visible above it; the plan preview (drawing, draft, "Go to" target) goes on top of
+  // these as `liveLayers`.
   const layers = React.useMemo(
-    () => [...contextOutput.layers, ...dataLayers, ...filterHiddenLayers(moduleOutput.layers, hiddenSet), ...planOutput],
-    [contextOutput.layers, dataLayers, moduleOutput.layers, hiddenSet, planOutput],
+    () => [...contextOutput.layers, ...dataLayers, ...filterHiddenLayers(moduleOutput.layers, hiddenSet)],
+    [contextOutput.layers, dataLayers, moduleOutput.layers, hiddenSet],
   );
 
   const legends = React.useMemo<LegendSpec[]>(() => {
@@ -266,8 +262,9 @@ export function WorkspaceMap({
       <MapLoader
         ref={mapRef}
         id="map"
-        ariaLabel={features ? `Map of the dataset with ${plural(features.features.length, "feature")}` : "Map"}
+        ariaLabel={features ? t("labelFeatures", { count: features.features.length }) : t("label")}
         layers={layers}
+        liveLayers={planPreview}
         bbox={fitBbox ?? bbox}
         fitKey={fitKey}
         basemap={basemap}

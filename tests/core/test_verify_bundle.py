@@ -4,6 +4,8 @@ Bundles are built here by hand (the API builds real ones in tests/api/test_evide
 a signed bundle verifies with the right key and fails with a wrong key, an edited file, an edited
 provenance or a stripped signature; an unsigned bundle passes the hash check with a clear "not
 signed" line; unsafe archives are refused without extracting anything.
+
+covers: REQ-BRF-006
 """
 
 from __future__ import annotations
@@ -58,12 +60,14 @@ def _signed(path: Path, signer: BriefSigner, files: dict[str, bytes] = FILES) ->
     return _write(path, files, provenance, signer.sign(provenance))
 
 
+# covers: LLR-BRF-017, LLR-BRF-018
 def test_signed_bundle_verifies_with_the_instance_key(tmp_path: Path, signer: BriefSigner) -> None:
     report = verify_bundle(_signed(tmp_path / "b.zip", signer), signer.public_key)
     assert report.ok and report.files == 3 and report.signature == "valid" and report.key_id == signer.key_id
     assert signer.key_id == hashlib.sha256(signer.public_key).hexdigest()[:16] == key_id(signer.public_key)
 
 
+# covers: LLR-BRF-016
 def test_edited_file_fails(tmp_path: Path, signer: BriefSigner) -> None:
     provenance = _provenance(FILES)
     edited = {**FILES, "brief.html": b"<!doctype html><p>Zones touched: 0</p>"}
@@ -72,6 +76,7 @@ def test_edited_file_fails(tmp_path: Path, signer: BriefSigner) -> None:
     assert any(p.startswith("brief.html: content differs") for p in report.problems)
 
 
+# covers: LLR-BRF-017
 def test_edited_file_with_recomputed_hashes_fails_the_signature(tmp_path: Path, signer: BriefSigner) -> None:
     # The attack the signature exists for: change a file and fix its hash in provenance.json.
     original = _provenance(FILES)
@@ -85,6 +90,7 @@ def test_edited_file_with_recomputed_hashes_fails_the_signature(tmp_path: Path, 
     assert unchecked.ok and unchecked.signature == "not_checked"
 
 
+# covers: LLR-BRF-017
 def test_wrong_key_fails(tmp_path: Path, signer: BriefSigner) -> None:
     other = write_new_key(tmp_path / "other.pem")
     report = verify_bundle(_signed(tmp_path / "b.zip", signer), other.public_key)
@@ -97,6 +103,7 @@ def test_wrong_key_fails(tmp_path: Path, signer: BriefSigner) -> None:
     assert report.signature == "invalid" and "does not match" in report.problems[0]
 
 
+# covers: LLR-BRF-016, LLR-BRF-017, LLR-BRF-019
 def test_unsigned_bundle_checks_hashes_only(tmp_path: Path, signer: BriefSigner, capsys: pytest.CaptureFixture[str]) -> None:
     path = _write(tmp_path / "b.zip", FILES, _provenance(FILES))
     report = verify_bundle(path)
@@ -110,6 +117,7 @@ def test_unsigned_bundle_checks_hashes_only(tmp_path: Path, signer: BriefSigner,
     assert not stripped.ok and stripped.problems == ["not signed: no signature.json, but a public key was given"]
 
 
+# covers: LLR-BRF-016
 def test_unlisted_and_missing_entries_fail(tmp_path: Path, signer: BriefSigner) -> None:
     provenance = _provenance(FILES)
     extra = _write(tmp_path / "extra.zip", FILES, provenance, signer.sign(provenance), extra={"tables/99_x.csv": b"a,b\n"})
@@ -120,6 +128,7 @@ def test_unlisted_and_missing_entries_fail(tmp_path: Path, signer: BriefSigner) 
 
 
 @pytest.mark.parametrize("name", ["../brief.html", "/etc/brief.html", "C:/brief.html"])
+# covers: LLR-BRF-015
 def test_unsafe_entry_names_are_refused(tmp_path: Path, name: str) -> None:
     path = _write(tmp_path / "b.zip", FILES, _provenance(FILES), extra={name: b"x"})
     report = verify_bundle(path)
@@ -127,6 +136,7 @@ def test_unsafe_entry_names_are_refused(tmp_path: Path, name: str) -> None:
     assert any("Archive entry" in p for p in report.problems)
 
 
+# covers: LLR-BRF-015
 def test_duplicate_entries_are_refused(tmp_path: Path) -> None:
     path = _write(tmp_path / "b.zip", FILES, _provenance(FILES))
     with warnings.catch_warnings():
@@ -137,6 +147,7 @@ def test_duplicate_entries_are_refused(tmp_path: Path) -> None:
     assert report.problems == ["Archive entry 'brief.html' appears more than once."]
 
 
+# covers: LLR-BRF-015, LLR-BRF-019
 def test_not_a_zip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "b.zip"
     path.write_bytes(b"not a zip")
@@ -147,6 +158,7 @@ def test_not_a_zip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "FAIL    not a readable zip file" in out and "signed" not in out and "result  FAILED (1 problem)" in out
 
 
+# covers: LLR-BRF-018, LLR-BRF-019
 def test_cli_with_public_key_as_base64_or_pem_file(tmp_path: Path, signer: BriefSigner, capsys: pytest.CaptureFixture[str]) -> None:
     path = _signed(tmp_path / "b.zip", signer)
     assert main([str(path), "--public-key", signer.public_key_b64]) == 0
@@ -171,6 +183,7 @@ def test_cli_with_public_key_as_base64_or_pem_file(tmp_path: Path, signer: Brief
     assert exc.value.code == 2
 
 
+# covers: LLR-BRF-018, LLR-BRF-019
 def test_new_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "keys" / "instance.pem"
     assert main(["--new-key", str(path)]) == 0
@@ -187,6 +200,7 @@ def test_new_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         main([])
 
 
+# covers: LLR-BRF-018
 def test_from_file_refuses_other_keys(tmp_path: Path) -> None:
     path = tmp_path / "ec.pem"
     path.write_bytes(ec.generate_private_key(ec.SECP256R1()).private_bytes(

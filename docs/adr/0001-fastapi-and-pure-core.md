@@ -7,10 +7,10 @@
 ## Context
 
 AirBrief started as a backend exercise: upload a Shapefile or KML, extract the features, and
-return area and length with correct CRS handling. It is also the third member of a suite with
-FlightMD (post-flight vehicle health) and UAOP (operations platform). Both siblings use a pure
-Python core library, a FastAPI service and a Next.js 14 frontend, and UAOP imports FlightMD's core
-as a pinned library. AirBrief has to be:
+return area and length with correct CRS handling. It sits next to FlightMD (post-flight
+vehicle health) and UAOP (operations platform), and works with both. FlightMD is a pure
+Python core library, a FastAPI service and a Next.js frontend; UAOP, a C++ and Qt ground station,
+runs FlightMD's core as a pinned library in a Python sidecar. AirBrief has to be:
 
 - usable as a library by UAOP, with no web framework pulled in;
 - runnable offline (UAOP has an air-gap requirement);

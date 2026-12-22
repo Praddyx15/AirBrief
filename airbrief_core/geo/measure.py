@@ -99,7 +99,10 @@ def _rel_dev(value: float, truth: float) -> float | None:
 
 def measure_geometry(geom: BaseGeometry | None, crs: CRS | None, *, repaired: bool = False) -> Measurement:
     """Measure one feature geometry given in ``crs``. Never raises for a bad geometry:
-    unexpected failures give ``status=error`` with the reason."""
+    unexpected failures give ``status=error`` with the reason.
+
+    @relation(LLR-GEO-007, scope=function)
+    """
     if geom is None or geom.is_empty:
         return Measurement(status=MeasurementStatus.SKIPPED, reason=REASON_EMPTY, repaired=repaired)
     has_z = bool(geom.has_z)
@@ -144,6 +147,7 @@ def _measure(
     has_z: bool,
     parts: dict[str, int],
 ) -> Measurement:
+    """@relation(LLR-GEO-008, LLR-GEO-009, scope=function)"""
     plain_lines = [LineString(ln.coords) if ln.geom_type == "LinearRing" else ln for ln in lines]
     measurable = shapely.GeometryCollection([*polygons, *plain_lines])
 

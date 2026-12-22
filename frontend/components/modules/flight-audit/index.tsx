@@ -14,6 +14,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { PickingInfo } from "@deck.gl/core";
 import { ExternalLink, FileJson, MapPinned, Route, Upload } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { DEMO_MODE, describeError, sampleDownloadUrl } from "@/lib/api";
 import { TONE_TOKEN, VERDICT_LABEL, ZONE_LABEL, toneForAglBand, toneForVerdict, toneRgba, type Tone } from "@/lib/colors";
 import { briefLinkHref, useBriefLink } from "@/lib/brief-links";
@@ -28,6 +29,8 @@ import {
   type ModulePanelProps,
   type ModuleResultsProps,
 } from "@/lib/modules";
+import { tr } from "@/lib/messages";
+import { profileJurisdiction } from "@/lib/jurisdiction";
 import { useAllAnalyses, useLoadSample, useMeta, useMyAnalyses, useSamples } from "@/lib/queries";
 import { useSettings, useUi, useUnits } from "@/lib/store";
 import {
@@ -52,6 +55,7 @@ import {
 import { BAND_CEILINGS, BAND_CEILING_HINT, BAND_CEILING_LABEL } from "@/lib/labels";
 import { useWorkspaceParams, workspaceHref } from "@/lib/url-state";
 import { flightmdReportUrl, safeHttpUrl } from "@/lib/urls";
+import flightAudit from "@/messages/en/flightAudit.json";
 import { derived, geoJsonLayer, hatchZoneLayer, mapPalette, pointLayer, textLabelLayer, zoneLegend } from "@/components/map/layers/common";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -89,10 +93,20 @@ import {
   useFocusMap,
   useFormErrors,
 } from "../shared";
-import { ZoneRulesField, useRingsProfile, zoneRulesFromParams, zoneRulesParams, type ZoneRulesValue } from "../airspace/zone-inputs";
+import {
+  ZoneLayersField,
+  ZoneRulesField,
+  useRingsProfile,
+  zoneLayersFromParams,
+  zoneLayersParams,
+  zoneRulesFromParams,
+  zoneRulesParams,
+  type ZoneLayers,
+  type ZoneRulesValue,
+} from "../airspace/zone-inputs";
 import { BandChips } from "../airspace/zone-results";
 import { ChoiceField, ChoicesHint } from "../assessment-choices";
-import { auditLimits, describeLimit, describeWithinLimit } from "./limits";
+import { auditLimits, describeLimit, describeOtherChecks, describeWithinLimit } from "./limits";
 import {
   TRACK_FORMAT_LABEL,
   TRACK_HEIGHTS_HINT,
@@ -121,14 +135,9 @@ function sameOrigin(u: URL, configured: string | null): boolean {
   }
 }
 
-const AGL_BAND_LABEL: Record<AglBand, string> = { ok: "Below the limit", near: "Within 10 m of the limit", over: "Above the limit" };
+const AGL_BAND_LABEL: Record<AglBand, string> = flightAudit.aglBand;
 
-const REFERENCE_TEXT: Record<FlightAuditResult["altitude_reference"], string> = {
-  terrain_calibrated: "Terrain-corrected and calibrated at take-off (the first fix is assumed on the ground).",
-  terrain_raw: "Terrain-corrected without calibration (GPS altitude taken as AMSL).",
-  takeoff_relative: "Height above take-off (no terrain data for this area).",
-  recorded_agl: "Heights as recorded above ground (the track's altitude mode); terrain, when available, is shown for reference.",
-};
+const REFERENCE_TEXT: Record<FlightAuditResult["altitude_reference"], string> = flightAudit.altitudeReference;
 
 interface ReportPreview {
   reportId: string | null;
@@ -154,10 +163,10 @@ function previewReport(raw: unknown): { report: Record<string, unknown>; preview
   for (let depth = 0; depth < 3 && isRecord(report) && isRecord(report.report) && !isRecord(report.metadata); depth += 1) {
     report = report.report;
   }
-  if (!isRecord(report)) return { error: "it is not a JSON object." };
+  if (!isRecord(report)) return { error: tr("flightAudit.preview.notObject") };
   const metadata = isRecord(report.metadata) ? report.metadata : {};
   const path = Array.isArray(metadata.gps_path) ? metadata.gps_path : Array.isArray(report.gps_path) ? report.gps_path : null;
-  if (!path || path.length < 2) return { error: "it has no GPS path, so it does not look like a FlightMD report." };
+  if (!path || path.length < 2) return { error: tr("flightAudit.preview.noGpsPath") };
   const str = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : null);
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   return {
@@ -189,25 +198,26 @@ function formatLogTime(iso: string): string {
 }
 
 function PreviewCard({ preview, origin }: { preview: ReportPreview; origin: string }) {
+  const t = useTranslations("flightAudit");
   return (
     <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 rounded border border-border bg-surface p-3 text-sm">
-      <dt className="text-fg-muted">Source</dt>
+      <dt className="text-fg-muted">{t("preview.source")}</dt>
       <dd className="min-w-0 break-words">{origin}</dd>
-      <dt className="text-fg-muted">Log</dt>
-      <dd className="min-w-0 break-words">{preview.fileName ?? preview.reportId ?? "Unnamed"}</dd>
-      <dt className="text-fg-muted">Location</dt>
-      <dd>{preview.location ?? "Unknown"}</dd>
-      <dt className="text-fg-muted">Started</dt>
-      <dd>{preview.start ? formatLogTime(preview.start) : "Unknown"}</dd>
-      <dt className="text-fg-muted">GPS points</dt>
+      <dt className="text-fg-muted">{t("preview.log")}</dt>
+      <dd className="min-w-0 break-words">{preview.fileName ?? preview.reportId ?? t("preview.unnamed")}</dd>
+      <dt className="text-fg-muted">{t("preview.location")}</dt>
+      <dd>{preview.location ?? t("preview.unknown")}</dd>
+      <dt className="text-fg-muted">{t("preview.started")}</dt>
+      <dd>{preview.start ? formatLogTime(preview.start) : t("preview.unknown")}</dd>
+      <dt className="text-fg-muted">{t("preview.gpsPoints")}</dt>
       <dd className="num">{formatNumber(preview.points)}</dd>
-      <dt className="text-fg-muted">Health score</dt>
+      <dt className="text-fg-muted">{t("preview.healthScore")}</dt>
       <dd className="num">
-        {preview.score !== null ? `${formatNumber(preview.score)} / 100` : "—"}
+        {preview.score !== null ? t("preview.score", { score: formatNumber(preview.score) }) : "—"}
         {preview.grade ? ` (${preview.grade})` : ""}
       </dd>
-      <dt className="text-fg-muted">Schema</dt>
-      <dd className="num">{preview.schema ?? "not stated"}</dd>
+      <dt className="text-fg-muted">{t("preview.schema")}</dt>
+      <dd className="num">{preview.schema ?? t("preview.notStated")}</dd>
     </dl>
   );
 }
@@ -216,24 +226,25 @@ type Source = "link" | "file" | "sample" | "dataset";
 
 type LoadedReport = { report: Record<string, unknown>; preview: ReportPreview; origin: string };
 
-const TRACK_HEIGHTS: readonly TrackHeights[] = ["auto", "amsl", "above_ground", "above_takeoff"];
+const TRACK_HEIGHTS: readonly TrackHeights[] = ["auto", "amsl", "above_ground", "above_takeoff", "ellipsoid"];
 
 function TrackCard({ track, dataset }: { track: DatasetTrack; dataset: string }) {
+  const t = useTranslations("flightAudit");
   return (
     <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 rounded border border-border bg-surface p-3 text-sm">
-      <dt className="text-fg-muted">Dataset</dt>
+      <dt className="text-fg-muted">{t("trackCard.dataset")}</dt>
       <dd className="min-w-0 break-words">{dataset}</dd>
-      <dt className="text-fg-muted">Track</dt>
+      <dt className="text-fg-muted">{t("trackCard.track")}</dt>
       <dd className="min-w-0 break-words">{track.name}</dd>
-      <dt className="text-fg-muted">Format</dt>
+      <dt className="text-fg-muted">{t("trackCard.format")}</dt>
       <dd>{TRACK_FORMAT_LABEL[track.format]}</dd>
-      <dt className="text-fg-muted">Timed points</dt>
+      <dt className="text-fg-muted">{t("trackCard.timedPoints")}</dt>
       <dd className="num">{formatNumber(track.points)}</dd>
-      <dt className="text-fg-muted">Duration</dt>
+      <dt className="text-fg-muted">{t("trackCard.duration")}</dt>
       <dd className="num">{formatDuration(track.durationS)}</dd>
       {track.start ? (
         <>
-          <dt className="text-fg-muted">Started</dt>
+          <dt className="text-fg-muted">{t("trackCard.started")}</dt>
           <dd>{formatLogTime(track.start)}</dd>
         </>
       ) : null}
@@ -243,7 +254,7 @@ function TrackCard({ track, dataset }: { track: DatasetTrack; dataset: string })
 
 /** A label for a track in the picker: "Training flight · 401 points · 6 min 40 s". */
 function trackOptionLabel(track: DatasetTrack): string {
-  return `${track.name} · ${formatNumber(track.points)} points · ${formatDuration(track.durationS)}`;
+  return tr("flightAudit.trackOption", { name: track.name, points: formatNumber(track.points), duration: formatDuration(track.durationS) });
 }
 
 /** The track to audit by default: the first selected one, else the first of the dataset. */
@@ -262,6 +273,7 @@ function extensionOf(name: string): string | null {
 }
 
 function FlightAuditPanel({ analysis, file, features, selectedFeatures }: ModulePanelProps) {
+  const t = useTranslations("flightAudit");
   const runner = useAnalysisRunner();
   const form = useFormErrors();
   const router = useRouter();
@@ -340,6 +352,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
   const [datapackZones, setDatapackZones] = React.useState(true);
   const [footprint, setFootprint] = React.useState<number | null>(50);
   const [rules, setRules] = React.useState<ZoneRulesValue>(() => zoneRulesFromParams({}));
+  const [zoneLayers, setZoneLayers] = React.useState<ZoneLayers>({});
   useRingsProfile(rules.profile);
   // null: follow the setting (it is only read from storage after the first render)
   const bandCeilingSetting = useSettings((s) => s.bandCeiling);
@@ -350,27 +363,33 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
   const meta = useMeta().data;
   const trustedFlightmd = meta?.flightmd.url ?? null;
   // The limit hint follows the chosen rules (custom ones once their JSON reads).
-  const defaultCeiling = React.useMemo(() => {
-    if (rules.profile !== "custom") return meta?.zone_profiles?.[rules.profile]?.default_ceiling_agl_m ?? meta?.zone_rules.default_ceiling_agl_m ?? null;
+  const chosenRules = React.useMemo((): Partial<ZoneRules> | null => {
+    if (rules.profile !== "custom") return meta?.zone_profiles?.[rules.profile] ?? null;
     try {
-      const v = (JSON.parse(rules.customRules) as Partial<ZoneRules> | null)?.default_ceiling_agl_m;
-      return typeof v === "number" ? v : null;
+      return JSON.parse(rules.customRules) as Partial<ZoneRules> | null;
     } catch {
       return null;
     }
   }, [rules, meta]);
+  const defaultCeiling = React.useMemo(() => {
+    const v = chosenRules?.default_ceiling_agl_m;
+    if (typeof v === "number") return v;
+    return rules.profile !== "custom" ? (meta?.zone_rules.default_ceiling_agl_m ?? null) : null;
+  }, [chosenRules, rules.profile, meta]);
+  // only rules with bands around airports have a band ceiling to fly above (not the EU's, not Part 107)
+  const banded = !Array.isArray(chosenRules?.rules) || chosenRules.rules.length > 0;
   const linkError = React.useMemo(() => {
-    if (!link.trim()) return "Paste the link of a FlightMD report.";
+    if (!link.trim()) return t("panel.linkMissing");
     try {
       const u = new URL(link.trim());
       if (u.protocol === "https:") return null;
       // with a FlightMD server configured, the API reads …/report/<id> share links through it
       if (u.protocol === "http:" && trustedFlightmd && (sameOrigin(u, trustedFlightmd) || /\/report\/[^/]+\/?$/.test(u.pathname))) return null;
-      return trustedFlightmd ? "Use an https link, or a link to the configured FlightMD server." : "Use an https link.";
+      return trustedFlightmd ? t("panel.linkHttpsOrServer") : t("panel.linkHttps");
     } catch {
-      return "This is not a valid link.";
+      return t("panel.linkInvalid");
     }
-  }, [link, trustedFlightmd]);
+  }, [link, trustedFlightmd, t]);
 
   // A failed run's error belongs to the inputs it was made with: clear it when they change.
   const resetRun = runner.reset;
@@ -385,17 +404,17 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
   const readFile = (file: File) => {
     resetRun();
     setLoadError(null);
-    const name = `“${file.name}”`;
+    const name = file.name;
     const fail = (message: string) => {
       setLoadedFile(null);
       setLoadError(message);
     };
     const ext = extensionOf(file.name);
     // Position tracks are audited as datasets: say how, not only what is wrong.
-    const trackHint = ext && ["gpx", "kml", "kmz", "csv"].includes(ext) ? " To audit its track, open it as a dataset and choose “Dataset track”." : "";
-    const notReport = ext && ext !== "json" ? `${name} is a .${ext} file, not a FlightMD report JSON.${trackHint}` : null;
+    const trackFile = ext !== null && ["gpx", "kml", "kmz", "csv"].includes(ext);
+    const notReport = ext && ext !== "json" ? t(trackFile ? "panel.fileTrack" : "panel.fileNotReport", { name, ext }) : null;
     if (file.size > MAX_REPORT_BYTES) {
-      fail(notReport ?? `${name} is larger than 5 MB. Export the report JSON from FlightMD and try again.`);
+      fail(notReport ?? t("panel.fileTooLarge", { name }));
       return;
     }
     file
@@ -405,25 +424,25 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
         try {
           raw = JSON.parse(text) as unknown;
         } catch {
-          fail(notReport ?? `${name} is not valid JSON. Export the report JSON from FlightMD and try again.`);
+          fail(notReport ?? t("panel.fileNotJson", { name }));
           return;
         }
         const parsed = previewReport(raw);
-        if ("error" in parsed) fail(`${name} cannot be used: ${parsed.error}`);
+        if ("error" in parsed) fail(t("panel.fileUnusable", { name, error: parsed.error }));
         else setLoadedFile({ ...parsed, origin: file.name });
       })
-      .catch(() => fail(`${name} could not be read.`));
+      .catch(() => fail(t("panel.fileUnreadable", { name })));
   };
 
   const loadSample = React.useCallback(
     async (name: string) => {
       const sample = flightSamples.find((s) => s.name === name);
       const url = sample ? sampleDownloadUrl(sample) : null;
-      const title = `the sample “${sample?.title ?? name}”`;
+      const title = sample?.title ?? name;
       resetRun();
       if (!url) {
         setLoadedSample(null);
-        setLoadError(`${title.charAt(0).toUpperCase()}${title.slice(1)} is not available here.`);
+        setLoadError(t("panel.sampleUnavailable", { title }));
         return;
       }
       setLoadingSample(name);
@@ -434,18 +453,18 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
         const parsed = previewReport((await response.json()) as unknown);
         if ("error" in parsed) {
           setLoadedSample(null);
-          setLoadError(`Could not use ${title}: ${parsed.error}`);
+          setLoadError(t("panel.sampleUnusable", { title, error: parsed.error }));
         } else {
-          setLoadedSample({ ...parsed, origin: sample?.title ?? name });
+          setLoadedSample({ ...parsed, origin: title });
         }
       } catch (error) {
         setLoadedSample(null);
-        setLoadError(`Could not load ${title}: ${describeError(error).message}`);
+        setLoadError(t("panel.sampleLoadFailed", { title, error: describeError(error).message }));
       } finally {
         setLoadingSample(null);
       }
     },
-    [flightSamples, resetRun],
+    [flightSamples, resetRun, t],
   );
 
   // A track sample becomes a dataset; the workspace then opens on it with this module.
@@ -453,7 +472,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
     setLoadError(null);
     loadSampleDataset.mutate(sample.name, {
       onSuccess: (info) => router.push(workspaceHref({ datasetId: info.id, module: "flight-audit" })),
-      onError: (error) => setLoadError(`Could not open the sample “${sample.title}”: ${describeError(error).message}`),
+      onError: (error) => setLoadError(t("panel.sampleOpenFailed", { title: sample.title, error: describeError(error).message })),
     });
   };
 
@@ -487,19 +506,19 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
   const blocked =
     source === "dataset"
       ? !file
-        ? "Open a dataset with a timed track (GPX, KML gx:Track or CSV with times) first."
+        ? t("panel.blockedNoDataset")
         : file.status !== "COMPLETED"
-          ? "Wait for the dataset to finish processing."
+          ? t("panel.blockedProcessing")
           : track
             ? null
-            : "This dataset has no timed track. Upload a GPX with times, a KML gx:Track or a CSV track with a time column."
+            : t("panel.blockedNoTrack")
       : source === "link"
         ? linkError
         : loaded
           ? null
           : source === "file"
-            ? "Choose a FlightMD report JSON first."
-            : "Choose a sample first.";
+            ? t("panel.blockedNoFile")
+            : t("panel.blockedNoSample");
 
   // An audit started from this form already matches it when it first opens; any other audit
   // opened here (deep link, "recent audits", or an earlier audit reopened later) puts its own
@@ -510,7 +529,11 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
   React.useEffect(() => {
     if (!analysis || analysis.kind !== "flight_audit" || restoredId.current === analysis.id) return;
     restoredId.current = analysis.id;
-    if (runPending.current || startedHere.current.delete(analysis.id)) return;
+    if (runPending.current || startedHere.current.delete(analysis.id)) {
+      // rules nobody picked were the API's, from the pack under the track: show the ones it used
+      setRules((r) => (r.chosen ? r : zoneRulesFromParams(analysis.params)));
+      return;
+    }
     const p = analysis.params;
     const ceilingParam = paramNumber(p, "ceiling_agl_m");
     if (ceilingParam !== null) setCeiling(ceilingParam);
@@ -518,13 +541,14 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
     if (typeof p.use_terrain === "boolean") setUseTerrain(p.use_terrain);
     setDatapackZones(p.include_datapack_zones !== false);
     setRules(zoneRulesFromParams(p));
+    setZoneLayers(zoneLayersFromParams(p));
     // Stored before the choice: an exceedance.
     setBandCeiling(p.band_ceiling === "permission" ? "permission" : "exceedance");
     const footprintParam = paramNumber(p, "footprint_buffer_m");
     if (footprintParam !== null) setFootprint(footprintParam);
     setMaxHome(paramNumber(p, "max_distance_from_home_m"));
     if (isRecord(p.training_box)) {
-      const name = typeof p.training_box_name === "string" && p.training_box_name ? p.training_box_name : "Training area";
+      const name = typeof p.training_box_name === "string" && p.training_box_name ? p.training_box_name : t("trainingArea");
       setSavedArea({ geometry: p.training_box as unknown as Geometry, name });
       setAreaKey("saved");
     } else {
@@ -545,17 +569,17 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
       setLink(url);
       setSource("link");
     } else if (parsed && !("error" in parsed)) {
-      setLoadedFile({ ...parsed, origin: "Saved with the opened audit" });
+      setLoadedFile({ ...parsed, origin: t("panel.savedReport") });
       setSource("file");
     }
-  }, [analysis]);
+  }, [analysis, t]);
 
   const start = (params: AnalysisRequest<"flight_audit">["params"], trackFeature?: number) => {
     runPending.current = true;
     // A FlightMD report needs no dataset; a dataset track is the selected feature of the open one.
     const target = trackFeature === undefined ? { datasetId: null, featureIndices: null } : { featureIndices: [trackFeature] };
     void runner
-      .run("flight_audit", { ...params, ...zoneRulesParams(rules) }, target)
+      .run("flight_audit", { ...params, ...zoneRulesParams(rules), ...zoneLayersParams(zoneLayers) }, target)
       .then((info) => {
         // Skipped once when it opens (unless it already has, while the run was pending).
         if (info && restoredId.current !== info.id) startedHere.current.add(info.id);
@@ -611,7 +635,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
     <ErrorState
       compact
       error={runError}
-      title="Flight audit could not start"
+      title={t("panel.runFailed")}
       onRetry={onRun}
       retrying={runner.isPending}
       actions={
@@ -626,7 +650,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
               window.requestAnimationFrame(() => fileInputRef.current?.focus());
             }}
           >
-            <Upload aria-hidden /> Upload the JSON instead
+            <Upload aria-hidden /> {t("panel.uploadInstead")}
           </Button>
         ) : null
       }
@@ -638,21 +662,20 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
     .slice(0, 5);
 
   return (
-    <form className="relative space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label="Flight audit" {...dropHandlers}>
+    <form className="relative space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label={t("title")} {...dropHandlers}>
       <InputHint>
-        Uses the GPS path of a FlightMD report, or a timed position track of the open dataset (GPX, KML or CSV). Heights are
-        corrected for terrain when a data pack covers the flight.
-        {flightmdUrl ? null : " Set your FlightMD address in Settings to get “Open in FlightMD” links."}
+        {t("panel.hint")}
+        {flightmdUrl ? null : ` ${t("panel.hintSettings")}`}
       </InputHint>
       <ChoicesHint choice="bandCeiling" />
       <FormErrorSummary form={form} />
 
       {previous.length > 0 ? (
-        <ModuleSection title={DEMO_MODE ? "Pre-run audits" : "Your recent audits"}>
+        <ModuleSection title={DEMO_MODE ? t("panel.preRun") : t("panel.recent")}>
           <ul className="space-y-1.5">
             {previous.map((a) => {
               const r = analysisResult(a, "flight_audit");
-              const name = r?.flight.file_name ?? r?.flight.report_id ?? r?.flight.track_name ?? (r?.flight.source === "track" ? "Position track" : "FlightMD flight");
+              const name = r?.flight.file_name ?? r?.flight.report_id ?? r?.flight.track_name ?? (r?.flight.source === "track" ? t("flightTrack") : t("flightReport"));
               const when = formatDate(a.created_at);
               return (
                 <li key={a.id}>
@@ -662,7 +685,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
                     size="sm"
                     className="h-auto min-h-8 w-full justify-start py-1.5 text-left"
                     onClick={() => openAudit(a)}
-                    aria-label={`Open audit of ${name}${r ? `, ${VERDICT_LABEL[r.verdict]}` : ""}, ${when}`}
+                    aria-label={r ? t("panel.openAudit", { name, verdict: VERDICT_LABEL[r.verdict], when }) : t("panel.openAuditNoResult", { name, when })}
                   >
                     <Route aria-hidden />
                     <span className="min-w-0 flex-1 truncate" title={name}>
@@ -682,30 +705,28 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
         {/* Four sources in two rows of two: the list grows to fit them (it is one row tall by default). */}
         <TabsList className="grid h-auto w-full grid-cols-2">
           <TabsTrigger value="link" className="min-h-8">
-            Link
+            {t("panel.tabLink")}
           </TabsTrigger>
           <TabsTrigger value="file" className="min-h-8">
-            Upload JSON
+            {t("panel.tabFile")}
           </TabsTrigger>
           <TabsTrigger value="sample" className="min-h-8">
-            Sample
+            {t("panel.tabSample")}
           </TabsTrigger>
           <TabsTrigger value="dataset" className="min-h-8" disabled={tracks.length === 0} aria-describedby={tracks.length === 0 ? "fa-dataset-track-hint" : undefined}>
-            Dataset track
+            {t("panel.tabDataset")}
           </TabsTrigger>
         </TabsList>
         {tracks.length === 0 ? (
           <p id="fa-dataset-track-hint" className="pt-1 text-xs text-fg-muted">
-            {file
-              ? "Dataset track: this dataset has no timed track (GPX with times, KML gx:Track or CSV with a time column)."
-              : "Dataset track: open a GPX, KML or CSV track with times to audit it here."}
+            {file ? t("panel.datasetNoTrack") : t("panel.datasetOpen")}
           </p>
         ) : null}
 
         <TabsContent value="dataset" className="space-y-2 pt-2">
           {tracks.length > 1 ? (
             <div className="space-y-1.5">
-              <Label htmlFor="fa-track">Track</Label>
+              <Label htmlFor="fa-track">{t("panel.track")}</Label>
               <Select
                 value={track ? String(track.index) : undefined}
                 onValueChange={(v) => {
@@ -714,7 +735,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
                 }}
               >
                 <SelectTrigger id="fa-track">
-                  <SelectValue placeholder="Choose a track" />
+                  <SelectValue placeholder={t("panel.chooseTrack")} />
                 </SelectTrigger>
                 <SelectContent>
                   {tracks.map((t) => (
@@ -726,17 +747,17 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
               </Select>
             </div>
           ) : null}
-          {track ? <TrackCard track={track} dataset={file?.filename ?? "Open dataset"} /> : null}
+          {track ? <TrackCard track={track} dataset={file?.filename ?? t("panel.openDataset")} /> : null}
         </TabsContent>
 
         <TabsContent value="link" className="space-y-2 pt-2">
-          <Field label="FlightMD report link" hint="A public https link to a report or its JSON export." error={linkTouched ? linkError : null} required>
+          <Field label={t("panel.linkLabel")} hint={t("panel.linkHint")} error={linkTouched ? linkError : null} required>
             {(p) => (
               <Input
                 {...p}
                 type="url"
                 inputMode="url"
-                placeholder="https://…/report/…"
+                placeholder={t("panel.linkPlaceholder")}
                 value={link}
                 onChange={(e) => {
                   setLink(e.target.value);
@@ -752,10 +773,10 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
         <TabsContent value="file" className="space-y-2 pt-2">
           <div className={`rounded border border-dashed p-4 text-center ${dragOver ? "border-accent bg-accent/10" : "border-border"}`}>
             <FileJson aria-hidden className="mx-auto mb-2 size-6 text-fg-muted" />
-            <p className="mb-2 text-fg-muted">Drop a FlightMD report JSON anywhere on this panel, or</p>
+            <p className="mb-2 text-fg-muted">{t("panel.dropHere")}</p>
             <label className="inline-flex cursor-pointer items-center gap-2 rounded border border-border px-3 py-1.5 hover:bg-elevated focus-within:ring-2 focus-within:ring-accent">
               <Upload aria-hidden className="size-4" />
-              Browse…
+              {t("panel.browse")}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -768,19 +789,19 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
                 }}
               />
             </label>
-            <p className="mt-2 text-xs text-fg-muted">Up to 5 MB. The file is read in your browser and sent with the analysis.</p>
+            <p className="mt-2 text-xs text-fg-muted">{t("panel.fileNote")}</p>
           </div>
         </TabsContent>
 
         <TabsContent value="sample" className="space-y-2 pt-2">
           {flightSamples.length === 0 ? (
-            <p className="text-fg-muted">{samples.isLoading ? "Loading samples…" : "No FlightMD samples are available."}</p>
+            <p className="text-fg-muted">{samples.isLoading ? t("panel.samplesLoading") : t("panel.samplesNone")}</p>
           ) : (
             <ul className="space-y-1.5">
               {flightSamples.map((s) => (
                 <li key={s.name}>
                   <Button type="button" variant="outline" size="sm" className="w-full justify-start" disabled={loadingSample !== null} onClick={() => void loadSample(s.name)}>
-                    <FileJson aria-hidden /> {loadingSample === s.name ? "Loading…" : s.title}
+                    <FileJson aria-hidden /> {loadingSample === s.name ? t("panel.loading") : s.title}
                   </Button>
                 </li>
               ))}
@@ -788,7 +809,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
           )}
           {trackSamples.length > 0 ? (
             <div className="space-y-1.5 pt-1">
-              <p className="text-xs text-fg-muted">Position tracks open as a dataset, then audit as a “Dataset track”:</p>
+              <p className="text-xs text-fg-muted">{t("panel.trackSamples")}</p>
               <ul className="space-y-1.5">
                 {trackSamples.map((s) => (
                   <li key={s.name}>
@@ -800,7 +821,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
                       disabled={loadSampleDataset.isPending}
                       onClick={() => openTrackSample(s)}
                     >
-                      <MapPinned aria-hidden /> {loadSampleDataset.isPending && loadSampleDataset.variables === s.name ? "Opening…" : `Open ${s.title}`}
+                      <MapPinned aria-hidden /> {loadSampleDataset.isPending && loadSampleDataset.variables === s.name ? t("panel.opening") : t("panel.openSample", { title: s.title })}
                     </Button>
                   </li>
                 ))}
@@ -816,14 +837,14 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
         </p>
       ) : null}
       {loaded ? (
-        <ModuleSection title="Report">
+        <ModuleSection title={t("panel.report")}>
           <PreviewCard preview={loaded.preview} origin={loaded.origin} />
         </ModuleSection>
       ) : null}
 
-      <ModuleSection title="Limits">
+      <ModuleSection title={t("panel.limits")}>
         <NumField
-          label="Height limit above ground"
+          label={t("panel.ceiling")}
           unit="m"
           value={ceiling}
           onChange={setCeiling}
@@ -832,28 +853,33 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
           form={form}
           hint={
             defaultCeiling === null
-              ? "Zone ceilings below this limit apply inside their zones."
+              ? t("panel.ceilingHint")
               : ceiling !== null && ceiling > defaultCeiling
-                ? `Default rules allow up to ${formatHeight(defaultCeiling, units)} outside mapped zones, so the audit uses ${formatHeight(defaultCeiling, units)} there; a higher limit applies only inside zones that allow it.`
-                : `Zone ceilings below this limit apply inside their zones (default rules: up to ${formatHeight(defaultCeiling, units)} outside mapped zones).`
+                ? t("panel.ceilingHintAbove", { limit: formatHeight(defaultCeiling, units) })
+                : t("panel.ceilingHintDefault", { limit: formatHeight(defaultCeiling, units) })
           }
         />
       </ModuleSection>
-      <ModuleSection title="Zone rules">
+      <ModuleSection title={t("panel.zoneRules")}>
         <ZoneRulesField value={rules} onChange={setRules} form={form} />
-        <ChoiceField
-          legend="Above a band's free-flight ceiling"
-          choices={BAND_CEILINGS}
-          labels={BAND_CEILING_LABEL}
-          hints={BAND_CEILING_HINT}
-          value={bandCeiling}
-          setting={bandCeilingSetting}
-          onChange={setBandCeiling}
-        />
+        {banded ? (
+          <ChoiceField
+            legend={t("panel.bandCeiling")}
+            choices={BAND_CEILINGS}
+            labels={BAND_CEILING_LABEL}
+            hints={BAND_CEILING_HINT}
+            value={bandCeiling}
+            setting={bandCeilingSetting}
+            onChange={setBandCeiling}
+          />
+        ) : null}
       </ModuleSection>
-      <ModuleSection title="Additional checks">
+      <ModuleSection title={Object.keys(zoneLayers).length > 0 ? t("panel.zoneLayersCount", { count: formatNumber(Object.keys(zoneLayers).length) }) : t("panel.zoneLayers")}>
+        <ZoneLayersField value={zoneLayers} onChange={setZoneLayers} />
+      </ModuleSection>
+      <ModuleSection title={t("panel.checks")}>
         <div className="space-y-1.5">
-          <Label htmlFor="fa-area">Training area</Label>
+          <Label htmlFor="fa-area">{t("trainingArea")}</Label>
           <Select
             value={effectiveAreaKey}
             onValueChange={(v) => {
@@ -865,41 +891,37 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="off">Off</SelectItem>
+              <SelectItem value="off">{t("panel.areaOff")}</SelectItem>
               {areas.map((a: AreaChoice) => (
                 <SelectItem key={a.key} value={a.key}>
                   {a.name}
                 </SelectItem>
               ))}
-              {savedArea ? <SelectItem value="saved">{`${savedArea.name} (saved with the opened audit)`}</SelectItem> : null}
+              {savedArea ? <SelectItem value="saved">{t("panel.areaSaved", { name: savedArea.name })}</SelectItem> : null}
             </SelectContent>
           </Select>
           <p id="fa-area-hint" className="text-xs text-fg-muted">
-            {areas.length > 0
-              ? "Reports when and how far the flight left this polygon (closed lines such as a GPX route count)."
-              : "Open a dataset with the area as a polygon or closed line to report when the flight left it."}
+            {areas.length > 0 ? t("panel.areaHint") : t("panel.areaHintNone")}
           </p>
         </div>
         <NumField
-          label="Maximum distance from take-off"
+          label={t("panel.maxHome")}
           unit="m"
           value={maxHome}
           onChange={setMaxHome}
           min={1}
           max={100_000}
           optional
-          presets={{ metric: [500, 1000], label: "Distance presets" }}
-          hint="Visual line-of-sight guidance (about 500 m is often cited); leave empty to skip. Reports the time and distance beyond it."
+          presets={{ metric: [500, 1000], label: t("panel.maxHomePresets") }}
+          hint={t("panel.maxHomeHint")}
           form={form}
         />
-        <p className="text-xs text-fg-muted">
-          Tracks with times also report how long the flight stayed above the height limit.
-        </p>
+        <p className="text-xs text-fg-muted">{t("panel.timedNote")}</p>
       </ModuleSection>
       <Advanced form={form}>
         {source === "dataset" ? (
           <div className="space-y-1.5">
-            <Label htmlFor="fa-heights">Track heights</Label>
+            <Label htmlFor="fa-heights">{t("panel.trackHeights")}</Label>
             <Select value={trackHeights} onValueChange={(v) => setTrackHeights(TRACK_HEIGHTS.includes(v as TrackHeights) ? (v as TrackHeights) : "auto")}>
               <SelectTrigger id="fa-heights" aria-describedby="fa-heights-hint">
                 <SelectValue />
@@ -919,26 +941,26 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
         ) : null}
         <div className="space-y-1.5">
           <p className="text-sm font-medium" id="fa-cal">
-            Altitude calibration
+            {t("panel.calibration")}
           </p>
           <ToggleGroup type="single" value={calibration} onValueChange={(v) => v && setCalibration(v as typeof calibration)} aria-labelledby="fa-cal">
-            <ToggleGroupItem value="takeoff">At take-off</ToggleGroupItem>
-            <ToggleGroupItem value="none">None</ToggleGroupItem>
+            <ToggleGroupItem value="takeoff">{t("panel.calibrationTakeoff")}</ToggleGroupItem>
+            <ToggleGroupItem value="none">{t("panel.calibrationNone")}</ToggleGroupItem>
           </ToggleGroup>
-          <p className="text-xs text-fg-muted">Take-off calibration removes GPS datum offsets by assuming the first fix is on the ground.</p>
+          <p className="text-xs text-fg-muted">{t("panel.calibrationHint")}</p>
         </div>
-        <SwitchField label="Use terrain data" checked={useTerrain} onChange={setUseTerrain} />
+        <SwitchField label={t("panel.useTerrain")} checked={useTerrain} onChange={setUseTerrain} />
         <SwitchField
-          label="Data-pack zones"
+          label={t("panel.datapackZones")}
           checked={datapackZones}
           onChange={setDatapackZones}
-          hint="Check the flight against the restricted zones shipped with the data pack. Off is flagged in the brief."
+          hint={t("panel.datapackZonesHint")}
         />
-        <NumField label="Population footprint buffer" unit="m" value={footprint} onChange={setFootprint} min={0} max={2000} form={form} />
+        <NumField label={t("panel.footprint")} unit="m" value={footprint} onChange={setFootprint} min={0} max={2000} form={form} />
       </Advanced>
 
       {source !== "link" ? runErrorState : null}
-      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={blocked} label="Audit flight" />
+      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={blocked} label={t("panel.run")} />
       {dragOver ? (
         // Last child with no margin, so showing it never shifts the form.
         <div
@@ -946,7 +968,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
           className="pointer-events-none absolute -inset-1 z-10 !mt-0 flex items-center justify-center rounded border-2 border-dashed border-accent bg-surface/95 p-4 text-center"
         >
           <p className="flex items-center gap-2 font-medium text-fg">
-            <FileJson className="size-5 text-accent" /> Drop the FlightMD report JSON to load it
+            <FileJson className="size-5 text-accent" /> {t("panel.dropOverlay")}
           </p>
         </div>
       ) : null}
@@ -955,26 +977,26 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
 }
 
 const FINDING_TONE: Record<FindingSeverity, Tone> = { critical: "danger", warning: "warn", info: "info", good: "ok" };
-const FINDING_LABEL: Record<FindingSeverity, string> = { critical: "Critical", warning: "Warning", info: "Info", good: "Good" };
+const FINDING_LABEL: Record<FindingSeverity, string> = flightAudit.findingSeverity;
 
 /** Where a FlightMD finding sits on the flight, in words. */
 function describePlacement(f: AuditFinding, units: ReturnType<typeof useUnits>): string {
   switch (f.placement) {
     case "placed": {
       const zone = f.zone ? ` · ${ZONE_LABEL[f.zone]}${f.zone_name ? ` (${f.zone_name})` : ""}` : "";
-      return `${formatHeight(f.agl_m, units)} above ground at ${formatLength(f.distance_m, units)}${zone}`;
+      return `${tr("flightAudit.placement.placed", { height: formatHeight(f.agl_m, units), distance: formatLength(f.distance_m, units) })}${zone}`;
     }
     case "outside_track":
-      return "Outside the GPS track's time span";
+      return tr("flightAudit.placement.outsideTrack");
     case "no_track_times":
-      return "Not placed: the report has no GPS times";
+      return tr("flightAudit.placement.noTrackTimes");
     default:
-      return "No time in the report";
+      return tr("flightAudit.placement.noTime");
   }
 }
 
 function describeArmed(armed: boolean | null): string {
-  return armed === null ? EMPTY : armed ? "Armed" : "Disarmed";
+  return armed === null ? EMPTY : tr(armed ? "flightAudit.armed.yes" : "flightAudit.armed.no");
 }
 
 /** "Open in FlightMD" only ever goes to the viewer's own FlightMD (the Settings address). A stored
@@ -991,6 +1013,7 @@ function flightmdLinks(result: FlightAuditResult, base: string): { open: string 
 const exceedanceKey = (analysisId: string, index: number) => `exceedance-${analysisId}-${index}`;
 
 function FlightAuditResults({ analysis }: ModuleResultsProps) {
+  const t = useTranslations("flightAudit");
   const units = useUnits();
   const focus = useFocusMap();
   const flightmdBase = useSettings((s) => s.flightmdUrl);
@@ -1006,46 +1029,46 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
 
   const exceedanceColumns = React.useMemo<DataTableColumn<AuditExceedance>[]>(
     () => [
-      { id: "from", header: "From", numeric: true, cell: (e) => formatLength(e.start_distance_m, units), sortValue: (e) => e.start_distance_m },
-      { id: "to", header: "To", numeric: true, cell: (e) => formatLength(e.end_distance_m, units), sortValue: (e) => e.end_distance_m },
-      { id: "length", header: "Length", numeric: true, cell: (e) => formatLength(e.length_m, units), sortValue: (e) => e.length_m },
+      { id: "from", header: t("columns.from"), numeric: true, cell: (e) => formatLength(e.start_distance_m, units), sortValue: (e) => e.start_distance_m },
+      { id: "to", header: t("columns.to"), numeric: true, cell: (e) => formatLength(e.end_distance_m, units), sortValue: (e) => e.end_distance_m },
+      { id: "length", header: t("columns.length"), numeric: true, cell: (e) => formatLength(e.length_m, units), sortValue: (e) => e.length_m },
       ...(timed
-        ? [{ id: "duration", header: "Duration", numeric: true, cell: (e: AuditExceedance) => formatDuration(e.duration_s ?? null), sortValue: (e: AuditExceedance) => e.duration_s ?? null }]
+        ? [{ id: "duration", header: t("columns.duration"), numeric: true, cell: (e: AuditExceedance) => formatDuration(e.duration_s ?? null), sortValue: (e: AuditExceedance) => e.duration_s ?? null }]
         : []),
-      { id: "max", header: "Max height", numeric: true, rowHeader: true, cell: (e) => formatHeight(e.max_agl_m, units), sortValue: (e) => e.max_agl_m },
-      { id: "limit", header: "Limit", numeric: true, cell: (e) => formatHeight(e.limit_m, units), sortValue: (e) => e.limit_m },
-      { id: "reason", header: "Reason", cell: (e) => localizeUnits(e.reason, units) },
+      { id: "max", header: t("columns.maxHeight"), numeric: true, rowHeader: true, cell: (e) => formatHeight(e.max_agl_m, units), sortValue: (e) => e.max_agl_m },
+      { id: "limit", header: t("columns.limit"), numeric: true, cell: (e) => formatHeight(e.limit_m, units), sortValue: (e) => e.limit_m },
+      { id: "reason", header: t("columns.reason"), cell: (e) => localizeUnits(e.reason, units) },
     ],
-    [units, timed],
+    [units, timed, t],
   );
   // The same runs as exceedances, against the band's ceiling (band_ceiling "permission").
   const aboveColumns = React.useMemo<DataTableColumn<AuditExceedance>[]>(
     () => [
       ...exceedanceColumns.filter((c) => c.id !== "limit" && c.id !== "reason"),
-      { id: "ceiling", header: "Ceiling", numeric: true, cell: (e) => formatHeight(e.limit_m, units), sortValue: (e) => e.limit_m },
-      { id: "over", header: "Over by", numeric: true, cell: (e) => formatHeight(e.max_agl_m - e.limit_m, units), sortValue: (e) => e.max_agl_m - e.limit_m },
-      { id: "reason", header: "Reason", cell: (e) => localizeUnits(e.reason, units) },
+      { id: "ceiling", header: t("columns.ceiling"), numeric: true, cell: (e) => formatHeight(e.limit_m, units), sortValue: (e) => e.limit_m },
+      { id: "over", header: t("columns.overBy"), numeric: true, cell: (e) => formatHeight(e.max_agl_m - e.limit_m, units), sortValue: (e) => e.max_agl_m - e.limit_m },
+      { id: "reason", header: t("columns.reason"), cell: (e) => localizeUnits(e.reason, units) },
     ],
-    [exceedanceColumns, units],
+    [exceedanceColumns, units, t],
   );
   const segmentColumns = React.useCallback(
     (peakHeader: string): DataTableColumn<AuditSegment>[] => [
       ...(timed
         ? [
-            { id: "start", header: logTime ? "At (log time)" : "At (since start)", numeric: true, cell: (s: AuditSegment) => formatClock(s.start_time_s), sortValue: (s: AuditSegment) => s.start_time_s },
-            { id: "duration", header: "Duration", numeric: true, cell: (s: AuditSegment) => formatDuration(s.duration_s), sortValue: (s: AuditSegment) => s.duration_s },
+            { id: "start", header: logTime ? t("columns.atLogTime") : t("columns.atSinceStart"), numeric: true, cell: (s: AuditSegment) => formatClock(s.start_time_s), sortValue: (s: AuditSegment) => s.start_time_s },
+            { id: "duration", header: t("columns.duration"), numeric: true, cell: (s: AuditSegment) => formatDuration(s.duration_s), sortValue: (s: AuditSegment) => s.duration_s },
           ]
-        : [{ id: "start", header: "From", numeric: true, cell: (s: AuditSegment) => formatLength(s.start_distance_m, units), sortValue: (s: AuditSegment) => s.start_distance_m }]),
-      { id: "length", header: "Length flown", numeric: true, cell: (s) => formatLength(s.length_m, units), sortValue: (s) => s.length_m },
+        : [{ id: "start", header: t("columns.from"), numeric: true, cell: (s: AuditSegment) => formatLength(s.start_distance_m, units), sortValue: (s: AuditSegment) => s.start_distance_m }]),
+      { id: "length", header: t("columns.lengthFlown"), numeric: true, cell: (s) => formatLength(s.length_m, units), sortValue: (s) => s.length_m },
       { id: "peak", header: peakHeader, numeric: true, rowHeader: true, cell: (s) => formatLength(s.peak_m, units), sortValue: (s) => s.peak_m },
     ],
-    [units, timed, logTime],
+    [units, timed, logTime, t],
   );
   const zoneColumns = React.useMemo<DataTableColumn<ZoneHit>[]>(
     () => [
       {
         id: "name",
-        header: "Zone",
+        header: t("columns.zone"),
         rowHeader: true,
         // The ring tells apart two rows of the same aerodrome (e.g. its 0–5 km and 5–8 km bands).
         cell: (z) => (
@@ -1058,10 +1081,10 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
       },
       {
         id: "zone",
-        header: "Class",
+        header: t("columns.class"),
         cell: (z) =>
           z.basis === "verify_official_map" ? (
-            <ToneBadge tone="warn" label="Verify on Digital Sky" />
+            <ToneBadge tone="warn" label={t("verifyDigitalSky")} />
           ) : (
             <Badge variant={`zone-${z.zone}`}>{ZONE_LABEL[z.zone]}</Badge>
           ),
@@ -1069,32 +1092,32 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
       },
       {
         id: "ceiling",
-        header: "Ceiling",
+        header: t("columns.ceiling"),
         numeric: true,
         // a band flown above its ceiling turns into the zone abvoe it
         cell: (z) =>
           z.permission_required
             ? z.agl_margin_m != null && z.agl_margin_m < 0
-              ? `Permission (${formatHeight(-z.agl_margin_m, units)} over)`
-              : "Permission"
+              ? t("columns.permissionOver", { over: formatHeight(-z.agl_margin_m, units) })
+              : t("columns.permission")
             : formatHeight(z.ceiling_agl_m, units),
       },
-      { id: "length", header: "Flown inside", numeric: true, cell: (z) => formatLength(z.overlap_length_m ?? null, units), sortValue: (z) => z.overlap_length_m ?? null },
+      { id: "length", header: t("columns.flownInside"), numeric: true, cell: (z) => formatLength(z.overlap_length_m ?? null, units), sortValue: (z) => z.overlap_length_m ?? null },
     ],
-    [units],
+    [units, t],
   );
 
   const findingColumns = React.useMemo<DataTableColumn<AuditFinding>[]>(
     () => [
       {
         id: "severity",
-        header: "Severity",
+        header: t("columns.severity"),
         cell: (f) => <ToneBadge tone={FINDING_TONE[f.severity]} label={FINDING_LABEL[f.severity]} />,
         sortValue: (f) => ["critical", "warning", "info", "good"].indexOf(f.severity),
       },
       {
         id: "title",
-        header: "Finding",
+        header: t("columns.finding"),
         rowHeader: true,
         cell: (f) => (
           <>
@@ -1105,16 +1128,16 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
         sortValue: (f) => f.title,
       },
       // log-relative, the same clock as FlightMD's charts
-      { id: "time", header: "Log time", numeric: true, cell: (f) => formatClock(f.t_start_s), sortValue: (f) => f.t_start_s },
-      { id: "armed", header: "Armed", cell: (f) => describeArmed(f.armed) },
-      { id: "where", header: "Where", cell: (f) => describePlacement(f, units) },
+      { id: "time", header: t("columns.logTime"), numeric: true, cell: (f) => formatClock(f.t_start_s), sortValue: (f) => f.t_start_s },
+      { id: "armed", header: t("columns.armed"), cell: (f) => describeArmed(f.armed) },
+      { id: "where", header: t("columns.where"), cell: (f) => describePlacement(f, units) },
     ],
-    [units],
+    [units, t],
   );
 
   if (!analysis) return null;
   if (!result) {
-    return analysis.status === "COMPLETED" ? <EmptyState compact icon={<Route />} title="No result" /> : null;
+    return analysis.status === "COMPLETED" ? <EmptyState compact icon={<Route />} title={t("results.noResult")} /> : null;
   }
 
   const { open: link, foreign: foreignLink } = flightmdLinks(result, flightmdBase);
@@ -1123,7 +1146,7 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
   const selectedExceedance = result.exceedances.findIndex((_, i) => exceedanceKey(analysis.id, i) === highlight);
   const flight = result.flight;
   const isTrack = flight.source === "track";
-  const flightName = flight.file_name ?? flight.report_id ?? flight.track_name ?? (isTrack ? "Position track" : "FlightMD flight");
+  const flightName = flight.file_name ?? flight.report_id ?? flight.track_name ?? (isTrack ? t("flightTrack") : t("flightReport"));
   const notAssessed = result.assessment_complete === false ? result.issues.find((i) => i.code === "not_assessed") ?? null : null;
   const areaExits = result.area_exits ?? null;
   const farSegments = result.distance_exceedances ?? null;
@@ -1142,26 +1165,24 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
     <div className="space-y-4">
       <VerdictBanner
         verdict={result.verdict}
-        title="Flight audit"
-        summary={
+        title={t("title")}
+        summary={[
           !heightsAssessed
-            ? "Heights not assessed: the track has no altitudes."
+            ? t("results.heightsNotAssessed")
             : result.exceedances.length > 0
-              ? `${result.exceedances.length} segment${result.exceedances.length === 1 ? "" : "s"} above the limit; highest ${formatHeight(result.max_agl_m, units)} above ground.`
+              ? t("results.exceedanceSummary", { count: result.exceedances.length, height: formatHeight(result.max_agl_m, units) })
               : aboveBand && aboveBand.length > 0
-                ? `${aboveBand.length} segment${aboveBand.length === 1 ? "" : "s"} in yellow airspace above a band's ceiling: permission required. Highest ${formatHeight(result.max_agl_m, units)} above ground.`
-                : describeWithinLimit(limits, result.max_agl_m, units)
-        }
+                ? t("results.aboveBandSummary", { count: aboveBand.length, height: formatHeight(result.max_agl_m, units) })
+                : describeWithinLimit(limits, result.max_agl_m, units),
+          ...describeOtherChecks(result),
+        ].join(" ")}
       />
       <SyntheticNote synthetic={analysis.datapack_synthetic} />
       {result.assessment_complete === false ? (
         <Alert variant="warn">
-          <AlertTitle>Airspace not assessed</AlertTitle>
+          <AlertTitle>{t("results.airspaceNotAssessed")}</AlertTitle>
           <AlertDescription>
-            <p>
-              {notAssessed?.message ??
-                "No data pack covers this flight, so aerodrome zones were not checked. Treat the flight as unverified there."}
-            </p>
+            <p>{notAssessed?.message ?? t("results.noDataPack")}</p>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -1179,14 +1200,14 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
             </span>
             <Button asChild size="sm" variant="secondary">
               <a href={link} target="_blank" rel="noreferrer noopener" aria-describedby={linkHostId}>
-                <ExternalLink aria-hidden /> Open in FlightMD
+                <ExternalLink aria-hidden /> {t("results.openInFlightmd")}
               </a>
             </Button>
           </span>
         ) : null}
         {foreignLink ? (
           <p className="w-full min-w-0 text-xs text-fg-muted">
-            FlightMD link given with this audit, not to your FlightMD address in Settings, so not a button:{" "}
+            {t("results.foreignLink")}{" "}
             <span className="num select-all break-all text-fg">{foreignLink}</span>
           </p>
         ) : null}
@@ -1194,166 +1215,163 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
 
       {plannedSha ? (
         <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs text-fg-muted">
-          <span>Planned with brief</span>
+          <span>{t("results.plannedWith")}</span>
           <span className="num break-all text-fg">{plannedSha.slice(0, 16)}…</span>
           {plannedWith ? (
             <Link href={briefLinkHref(plannedWith)} className="text-accent-text underline">
               {plannedWith.title}
             </Link>
           ) : (
-            <span>(not one of the briefs built in this browser)</span>
+            <span>{t("results.plannedElsewhere")}</span>
           )}
         </p>
       ) : null}
 
-      <KpiGrid label="Flight audit summary">
+      <KpiGrid label={t("results.summary")}>
         {heightsAssessed ? (
           <KpiTile
-            label="Max height above ground"
+            label={t("results.maxAgl")}
             value={heightParts(result.max_agl_m, units)}
             tone={result.exceedances.length > 0 ? "danger" : "ok"}
-            toneLabel={result.exceedances.length > 0 ? "Above the limit" : "Within the limit"}
+            toneLabel={result.exceedances.length > 0 ? t("results.aboveLimit") : t("results.withinLimit")}
             explanation={describeLimit(limits, units)}
           />
         ) : (
           <KpiTile
-            label="Max height above ground"
-            value="Not recorded"
+            label={t("results.maxAgl")}
+            value={t("results.notRecorded")}
             tone="warn"
-            toneLabel="Not assessed"
-            explanation="The track has no altitudes, so the height limit was not checked."
+            toneLabel={t("results.notAssessed")}
+            explanation={t("results.noAltitudesLimit")}
           />
         )}
-        {heightsAssessed ? <KpiTile label="Max height above take-off" value={heightParts(result.max_height_above_takeoff_m, units)} /> : null}
-        <KpiTile label="Distance flown" value={lengthParts(result.distance_m, units)} explanation={`${formatNumber(result.flight.points)} GPS points`} />
+        {heightsAssessed ? <KpiTile label={t("results.maxAboveTakeoff")} value={heightParts(result.max_height_above_takeoff_m, units)} /> : null}
+        <KpiTile label={t("results.distanceFlown")} value={lengthParts(result.distance_m, units)} explanation={t("results.gpsPoints", { points: formatNumber(result.flight.points) })} />
         {typeof result.duration_s === "number" ? (
           <KpiTile
-            label="Flight time"
+            label={t("results.flightTime")}
             value={formatDuration(result.duration_s)}
             explanation={
               !heightsAssessed
                 ? undefined
                 : typeof result.time_above_limit_s === "number" && result.time_above_limit_s > 0
-                  ? `${formatDuration(result.time_above_limit_s)} above the height limit`
-                  : "Never above the height limit"
+                  ? t("results.timeAboveLimit", { duration: formatDuration(result.time_above_limit_s) })
+                  : t("results.neverAboveLimit")
             }
           />
         ) : null}
         {typeof result.max_home_distance_m === "number" ? (
           <KpiTile
-            label="Farthest from take-off"
+            label={t("results.farthest")}
             value={lengthParts(result.max_home_distance_m, units)}
             tone={farLimit === null ? "neutral" : farSegments && farSegments.length > 0 ? "danger" : "ok"}
-            toneLabel={farLimit === null ? undefined : farSegments && farSegments.length > 0 ? "Beyond the distance" : "Within the distance"}
-            explanation={farLimit === null ? undefined : `Limit ${formatLength(farLimit, units)}`}
+            toneLabel={farLimit === null ? undefined : farSegments && farSegments.length > 0 ? t("results.beyondDistance") : t("results.withinDistance")}
+            explanation={farLimit === null ? undefined : t("results.distanceLimit", { limit: formatLength(farLimit, units) })}
           />
         ) : null}
         {areaExits !== null ? (
           <KpiTile
-            label="Outside the training area"
+            label={t("results.outsideArea")}
             value={typeof result.time_outside_area_s === "number" ? formatDuration(result.time_outside_area_s) : formatNumber(areaExits.length)}
             tone={areaExits.length > 0 ? "danger" : "ok"}
-            toneLabel={areaExits.length > 0 ? `Left it ${areaExits.length} time${areaExits.length === 1 ? "" : "s"}` : "Stayed inside"}
+            toneLabel={areaExits.length > 0 ? t("results.leftArea", { count: areaExits.length }) : t("results.stayedInside")}
             explanation={result.training_box_name ?? undefined}
           />
         ) : null}
         <KpiTile
-          label="Nearest aerodrome"
+          label={t("results.nearestAerodrome")}
           value={
             result.nearest_aerodrome && result.min_aerodrome_distance_km !== null && result.min_aerodrome_distance_km !== undefined
               ? lengthParts(result.min_aerodrome_distance_km * 1000, units)
-              : "None in data"
+              : t("results.noneInData")
           }
           explanation={result.nearest_aerodrome ? `${result.nearest_aerodrome.name} (${result.nearest_aerodrome.ident})` : undefined}
         />
         <KpiTile
-          label="People overflown"
-          value={result.overflown_population === null || result.overflown_population === undefined ? "No data" : formatNumber(result.overflown_population, { maximumFractionDigits: 0 })}
-          explanation={result.max_density_per_km2 ? `Max ${formatNumber(result.max_density_per_km2, { maximumFractionDigits: 0 })} people/km²` : undefined}
+          label={t("results.peopleOverflown")}
+          value={result.overflown_population === null || result.overflown_population === undefined ? t("results.noData") : formatNumber(result.overflown_population, { maximumFractionDigits: 0 })}
+          explanation={result.max_density_per_km2 ? t("results.maxDensity", { density: formatNumber(result.max_density_per_km2, { maximumFractionDigits: 0 }) }) : undefined}
         />
       </KpiGrid>
       <p className="text-xs text-fg-muted">
-        {heightsAssessed ? REFERENCE_TEXT[result.altitude_reference] : "The track is 2D (no altitudes): only positions, distances and times were audited."}
+        {heightsAssessed ? REFERENCE_TEXT[result.altitude_reference] : t("results.track2d")}
         {result.calibration_offset_m !== null && result.calibration_offset_m !== undefined
-          ? ` Calibration offset ${formatNumber(result.calibration_offset_m, { maximumFractionDigits: 1 })} m.`
+          ? ` ${t("results.calibrationOffset", { offset: formatNumber(result.calibration_offset_m, { maximumFractionDigits: 1 }) })}`
           : ""}
       </p>
 
       {/* A 2D track has no heights to plot (its profile is 0 m throughout). */}
       {heightsAssessed ? (
         <ProfileChart
-          title="Height above ground along the flight"
+          title={t("results.profileTitle")}
           points={result.profile}
           units={units}
           series={
             limits.varies
               ? [
-                  { key: "agl_m", label: "Height above ground", color: "var(--accent)", kind: "line" },
-                  { key: "limit_agl_m", label: "Height limit (incl. zones)", color: "var(--warn)", kind: "line", dashed: true, curve: "stepAfter" },
+                  { key: "agl_m", label: t("results.seriesAgl"), color: "var(--accent)", kind: "line" },
+                  { key: "limit_agl_m", label: t("results.seriesLimit"), color: "var(--warn)", kind: "line", dashed: true, curve: "stepAfter" },
                 ]
-              : [{ key: "agl_m", label: "Height above ground", color: "var(--accent)", kind: "line" }]
+              : [{ key: "agl_m", label: t("results.seriesAgl"), color: "var(--accent)", kind: "line" }]
           }
-          limit={limits.varies ? null : { value: limits.highest, label: `Limit ${formatHeight(limits.highest, units)}` }}
+          limit={limits.varies ? null : { value: limits.highest, label: t("results.chartLimit", { limit: formatHeight(limits.highest, units) }) }}
           bands={[
             ...result.exceedances.map((e, i) => ({
               start: e.start_distance_m,
               end: e.end_distance_m,
-              label: `Over ${i + 1}`,
+              label: t("results.bandOver", { n: i + 1 }),
               active: i === selectedExceedance,
             })),
-            ...(aboveBand ?? []).map((e, i) => ({ start: e.start_distance_m, end: e.end_distance_m, label: `Yellow ${i + 1}`, tone: "warn" as const })),
+            ...(aboveBand ?? []).map((e, i) => ({ start: e.start_distance_m, end: e.end_distance_m, label: t("results.bandYellow", { n: i + 1 }), tone: "warn" as const })),
           ]}
         />
       ) : null}
       {heightsAssessed ? <DemCaveat dem={result.dem} /> : null}
       <BandChips result={result} units={units} />
 
-      <ModuleSection title={`Exceedances (${result.exceedances.length})`}>
+      <ModuleSection title={t("results.exceedances", { count: result.exceedances.length })}>
         <DataTable
           data={result.exceedances}
           columns={exceedanceColumns}
           getRowId={(_, i) => exceedanceKey(analysis.id, i)}
-          caption="Segments above the height limit"
+          caption={t("results.exceedancesCaption")}
           onRowClick={(_, i) => {
             setHighlight(exceedanceKey(analysis.id, i));
             const feature = exceedanceFeatures[i];
             if (feature) focus(feature);
           }}
           selectedRowIds={selectedExceedance >= 0 ? [exceedanceKey(analysis.id, selectedExceedance)] : []}
-          getRowLabel={(e) => `Zoom to the segment from ${formatLength(e.start_distance_m, units)} to ${formatLength(e.end_distance_m, units)}`}
+          getRowLabel={(e) => t("results.zoomSegment", { from: formatLength(e.start_distance_m, units), to: formatLength(e.end_distance_m, units) })}
           dense
           emptyState={
             heightsAssessed ? (
-              <EmptyState compact title="No exceedances" description="The flight stayed within the height limit." />
+              <EmptyState compact title={t("results.noExceedances")} description={t("results.noExceedancesText")} />
             ) : (
-              <EmptyState compact title="Not assessed" description="The track has no altitudes, so heights were not checked." />
+              <EmptyState compact title={t("results.notAssessed")} description={t("results.noAltitudesHeights")} />
             )
           }
         />
       </ModuleSection>
 
       {aboveBand !== null ? (
-        <ModuleSection title={`In yellow airspace above a band's ceiling (${aboveBand.length})`}>
-          <p className="text-xs text-fg-muted">
-            This run counted flying above a band&apos;s free-flight ceiling as permission required, not as an exceedance: check that
-            the permission was held.
-          </p>
+        <ModuleSection title={t("results.aboveBand", { count: aboveBand.length })}>
+          <p className="text-xs text-fg-muted">{t("results.aboveBandNote")}</p>
           <DataTable
             data={aboveBand}
             columns={aboveColumns}
             getRowId={(_, i) => `above-band-${analysis.id}-${i}`}
-            caption="Segments flown in yellow airspace above a band's ceiling"
+            caption={t("results.aboveBandCaption")}
             onRowClick={(_, i) => {
               const feature = resultLayer(result.layers, "above_band_ceiling").features[i];
               if (feature) focus(feature);
             }}
-            getRowLabel={(e) => `Zoom to the segment from ${formatLength(e.start_distance_m, units)} to ${formatLength(e.end_distance_m, units)}`}
+            getRowLabel={(e) => t("results.zoomSegment", { from: formatLength(e.start_distance_m, units), to: formatLength(e.end_distance_m, units) })}
             dense
             emptyState={
               heightsAssessed ? (
-                <EmptyState compact title="Never above a band's ceiling" />
+                <EmptyState compact title={t("results.neverAboveBand")} />
               ) : (
-                <EmptyState compact title="Not assessed" description="The track has no altitudes, so heights were not checked." />
+                <EmptyState compact title={t("results.notAssessed")} description={t("results.noAltitudesHeights")} />
               )
             }
           />
@@ -1361,70 +1379,68 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
       ) : null}
 
       {areaExits !== null ? (
-        <ModuleSection title={`Left the training area (${areaExits.length})`}>
+        <ModuleSection title={t("results.areaExits", { count: areaExits.length })}>
           <DataTable
             data={areaExits}
-            columns={segmentColumns("Farthest outside")}
+            columns={segmentColumns(t("results.farthestOutside"))}
             getRowId={(_, i) => `area-exit-${analysis.id}-${i}`}
-            caption={`Segments outside ${result.training_box_name ?? "the training area"}`}
+            caption={t("results.areaExitsCaption", { name: result.training_box_name ?? t("results.theTrainingArea") })}
             onRowClick={(_, i) => {
               const feature = resultLayer(result.layers, "area_exits").features[i];
               if (feature) focus(feature);
             }}
-            getRowLabel={(s) => `Zoom to the segment outside the area, ${formatLength(s.peak_m, units)} at most`}
+            getRowLabel={(s) => t("results.zoomAreaExit", { peak: formatLength(s.peak_m, units) })}
             dense
-            emptyState={<EmptyState compact title="Stayed inside" description="The flight never left the training area." />}
+            emptyState={<EmptyState compact title={t("results.stayedInside")} description={t("results.neverLeft")} />}
           />
         </ModuleSection>
       ) : null}
 
       {farSegments !== null ? (
-        <ModuleSection title={`Beyond ${formatLength(farLimit, units)} from take-off (${farSegments.length})`}>
+        <ModuleSection title={t("results.far", { limit: formatLength(farLimit, units), count: farSegments.length })}>
           <DataTable
             data={farSegments}
-            columns={segmentColumns("Farthest")}
+            columns={segmentColumns(t("results.farthestColumn"))}
             getRowId={(_, i) => `distance-${analysis.id}-${i}`}
-            caption="Segments beyond the distance limit from take-off"
+            caption={t("results.farCaption")}
             onRowClick={(_, i) => {
               const feature = resultLayer(result.layers, "distance_exceedances").features[i];
               if (feature) focus(feature);
             }}
-            getRowLabel={(s) => `Zoom to the segment up to ${formatLength(s.peak_m, units)} from take-off`}
+            getRowLabel={(s) => t("results.zoomFar", { peak: formatLength(s.peak_m, units) })}
             dense
-            emptyState={<EmptyState compact title="Within the distance" description="The flight stayed within the distance from take-off." />}
+            emptyState={<EmptyState compact title={t("results.withinDistance")} description={t("results.stayedWithinDistance")} />}
           />
         </ModuleSection>
       ) : null}
 
       {findings.length > 0 ? (
-        <ModuleSection title={`FlightMD findings (${findings.length})`}>
+        <ModuleSection title={t("results.findings", { count: findings.length })}>
           <p className="text-xs text-fg-muted">
             {armedWindows === null
-              ? "The report has no armed windows."
+              ? t("results.noArmedWindows")
               : armedWindows.length === 0
-                ? "The report says the aircraft was never armed."
-                : `Armed ${armedWindows.map(([a, b]) => `${formatClock(a)}–${formatClock(b)}`).join(", ")} (log time).`}{" "}
-            {flight.gps_times
-              ? "Findings are placed where they started on the track."
-              : "Without GPS times in the report (FlightMD 1.7), findings are listed by time only."}
+                ? t("results.neverArmed")
+                : t("results.armedWindows", { windows: armedWindows.map(([a, b]) => `${formatClock(a)}–${formatClock(b)}`).join(", ") })}{" "}
+            {flight.gps_times ? t("results.findingsPlaced") : t("results.findingsByTime")}
           </p>
           <DataTable
             data={findings}
             columns={findingColumns}
             getRowId={(f, i) => `finding-${analysis.id}-${i}-${f.id}`}
-            caption="FlightMD findings, with where they happened"
+            caption={t("results.findingsCaption")}
             onRowClick={(f) => {
               const feature = findingFeatures.find((x) => x.properties?.id === f.id);
               if (feature) focus(feature);
             }}
-            getRowLabel={(f) => `Zoom to where ${f.title} started`}
+            getRowLabel={(f) => t("results.zoomFinding", { title: f.title })}
             dense
           />
         </ModuleSection>
       ) : null}
 
-      <ModuleSection title={`Zones entered (${result.zones.length})`}>
-        <DataTable data={result.zones} columns={zoneColumns} getRowId={(z, i) => `${z.name}-${i}`} caption="Zones the flight entered" dense emptyState={<EmptyState compact title="No zones entered" />} />
+      <ModuleSection title={t("results.zones", { count: result.zones.length })}>
+        <DataTable data={result.zones} columns={zoneColumns} getRowId={(z, i) => `${z.name}-${i}`} caption={t("results.zonesCaption")} dense emptyState={<EmptyState compact title={t("results.noZones")} />} />
       </ModuleSection>
 
       <IssueList issues={result.issues} />
@@ -1434,16 +1450,16 @@ function FlightAuditResults({ analysis }: ModuleResultsProps) {
 }
 
 const LAYERS = [
-  { id: "flight-audit:path", label: "Flight path", resultLayer: "path" },
-  { id: "flight-audit:exceedances", label: "Exceedances", resultLayer: "exceedances" },
-  { id: "flight-audit:above-band-ceiling", label: "Above a band's ceiling", resultLayer: "above_band_ceiling" },
-  { id: "flight-audit:home", label: "Take-off point", resultLayer: "home" },
-  { id: "flight-audit:training-box", label: "Training area", resultLayer: "training_box" },
-  { id: "flight-audit:area-exits", label: "Outside the training area", resultLayer: "area_exits" },
-  { id: "flight-audit:home-radius", label: "Distance limit from take-off", resultLayer: "home_radius" },
-  { id: "flight-audit:distance-exceedances", label: "Beyond the distance limit", resultLayer: "distance_exceedances" },
-  { id: "flight-audit:findings", label: "FlightMD findings", resultLayer: "findings" },
-  { id: "flight-audit:zones", label: "Zones", resultLayer: "zones" },
+  { id: "flight-audit:path", label: tr("flightAudit.layers.path"), resultLayer: "path" },
+  { id: "flight-audit:exceedances", label: tr("flightAudit.layers.exceedances"), resultLayer: "exceedances" },
+  { id: "flight-audit:above-band-ceiling", label: tr("flightAudit.layers.aboveBand"), resultLayer: "above_band_ceiling" },
+  { id: "flight-audit:home", label: tr("flightAudit.layers.home"), resultLayer: "home" },
+  { id: "flight-audit:training-box", label: tr("flightAudit.trainingArea"), resultLayer: "training_box" },
+  { id: "flight-audit:area-exits", label: tr("flightAudit.layers.areaExits"), resultLayer: "area_exits" },
+  { id: "flight-audit:home-radius", label: tr("flightAudit.layers.homeRadius"), resultLayer: "home_radius" },
+  { id: "flight-audit:distance-exceedances", label: tr("flightAudit.layers.far"), resultLayer: "distance_exceedances" },
+  { id: "flight-audit:findings", label: tr("flightAudit.layers.findings"), resultLayer: "findings" },
+  { id: "flight-audit:zones", label: tr("flightAudit.layers.zones"), resultLayer: "zones" },
 ] as const;
 
 type AnyFc = FeatureCollection<Geometry | null, Record<string, unknown>>;
@@ -1615,7 +1631,7 @@ function buildAuditLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Modu
       data: homePoints,
       getPosition: (p) => p,
       heightBase: takeOffAltitude,
-      getText: () => "Take-off",
+      getText: () => tr("flightAudit.legend.takeoff"),
       pixelOffset: [0, -18],
       updateTriggers: [ctx.theme],
     }),
@@ -1642,7 +1658,7 @@ function buildAuditLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Modu
   const legends: LegendSpec[] = [
     {
       id: "flight-audit:path",
-      title: "Height above ground",
+      title: tr("flightAudit.legend.height"),
       kind: "categorical",
       layerId: "flight-audit:path",
       items: [
@@ -1650,34 +1666,34 @@ function buildAuditLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Modu
         { label: AGL_BAND_LABEL.near, color: "var(--warn)", shape: "line" },
         { label: AGL_BAND_LABEL.over, color: "var(--danger)", shape: "dashed-line" },
       ],
-      note: `${describeLimit(auditLimits(result), ctx.units)} (heights above ground).`,
+      note: tr("flightAudit.legend.heightNote", { limit: describeLimit(auditLimits(result), ctx.units) }),
     },
   ];
   if (trainingBox.features.length > 0 || homeRadius.features.length > 0) {
     const items: LegendItem[] = [];
     if (trainingBox.features.length > 0) {
-      items.push({ label: result.training_box_name ?? "Training area", color: "var(--accent)", shape: "line" });
-      items.push({ label: "Outside the training area", color: "var(--warn)", shape: "line" });
+      items.push({ label: result.training_box_name ?? tr("flightAudit.trainingArea"), color: "var(--accent)", shape: "line" });
+      items.push({ label: tr("flightAudit.layers.areaExits"), color: "var(--warn)", shape: "line" });
     }
     if (homeRadius.features.length > 0) {
-      items.push({ label: "Distance limit from take-off", color: "var(--text-muted)", shape: "dashed-line" });
-      items.push({ label: "Beyond the distance limit", color: "var(--warn)", shape: "dashed-line" });
+      items.push({ label: tr("flightAudit.layers.homeRadius"), color: "var(--text-muted)", shape: "dashed-line" });
+      items.push({ label: tr("flightAudit.layers.far"), color: "var(--warn)", shape: "dashed-line" });
     }
-    legends.push({ id: "flight-audit:checks", title: "Additional checks", kind: "categorical", layerId: "flight-audit:training-box", items });
+    legends.push({ id: "flight-audit:checks", title: tr("flightAudit.legend.checks"), kind: "categorical", layerId: "flight-audit:training-box", items });
   }
   if (aboveBand.features.length > 0) {
     legends.push({
       id: "flight-audit:above-band-ceiling",
-      title: "Above a band's ceiling",
+      title: tr("flightAudit.layers.aboveBand"),
       kind: "categorical",
       layerId: "flight-audit:above-band-ceiling",
-      items: [{ label: "Yellow airspace, permission required", color: "var(--warn)", shape: "line" }],
+      items: [{ label: tr("flightAudit.legend.yellow"), color: "var(--warn)", shape: "line" }],
     });
   }
   if (findingPoints.length > 0) {
     legends.push({
       id: "flight-audit:findings",
-      title: "FlightMD findings",
+      title: tr("flightAudit.layers.findings"),
       kind: "categorical",
       layerId: "flight-audit:findings",
       items: (["critical", "warning", "info", "good"] as const).map((sev) => ({
@@ -1685,14 +1701,14 @@ function buildAuditLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Modu
         color: `var(--${TONE_TOKEN[FINDING_TONE[sev]]})`,
         shape: "point" as const,
       })),
-      note: "Where each finding started, from the report's GPS times.",
+      note: tr("flightAudit.legend.findingsNote"),
     });
   }
   if (zones.features.length > 0) {
     legends.push(
       zoneLegend("flight-audit:zones", {
         layerId: "flight-audit:zones",
-        note: "Indicative only — not an official airspace map. Bands within 5 km of an airport are not defined by the published rule: verify on Digital Sky.",
+        note: tr(profileJurisdiction(result.zone_profile) === "IN" ? "flightAudit.legend.zonesNoteIndia" : "flightAudit.legend.zonesNote"),
       }),
     );
   }
@@ -1706,32 +1722,39 @@ function describeAuditPick(info: PickingInfo): string | null {
   if (id === "flight-audit:path") return AGL_BAND_LABEL[bandOf(p)];
   if (id === "flight-audit:exceedances") {
     const units = currentUnits();
-    const limit = typeof p.limit_m === "number" ? ` of ${formatHeight(p.limit_m, units)}` : "";
-    const max = typeof p.max_agl_m === "number" ? `, max ${formatHeight(p.max_agl_m, units)}` : "";
-    return `Above the limit${limit}${max}`;
+    const above = typeof p.limit_m === "number" ? tr("flightAudit.pick.aboveLimitOf", { limit: formatHeight(p.limit_m, units) }) : tr("flightAudit.pick.aboveLimit");
+    const max = typeof p.max_agl_m === "number" ? tr("flightAudit.pick.max", { max: formatHeight(p.max_agl_m, units) }) : null;
+    return [above, max].filter(Boolean).join(", ");
   }
   if (id === "flight-audit:above-band-ceiling") {
     const units = currentUnits();
-    const ceiling = typeof p.limit_m === "number" ? ` the ${formatHeight(p.limit_m, units)} ceiling` : " a band's ceiling";
-    return `Yellow airspace above${ceiling}: permission required`;
+    return typeof p.limit_m === "number"
+      ? tr("flightAudit.pick.yellowCeiling", { ceiling: formatHeight(p.limit_m, units) })
+      : tr("flightAudit.pick.yellowBand");
   }
-  if (id === "flight-audit:training-box") return typeof p.name === "string" ? p.name : "Training area";
+  if (id === "flight-audit:training-box") return typeof p.name === "string" ? p.name : tr("flightAudit.trainingArea");
   if (id === "flight-audit:findings") {
-    const title = typeof p.title === "string" ? p.title : "FlightMD finding";
-    return `${FINDING_LABEL[severityOf(p)]}: ${title}, log time ${formatClock(typeof p.t_start_s === "number" ? p.t_start_s : null)}`;
+    const title = typeof p.title === "string" ? p.title : tr("flightAudit.pick.finding");
+    return tr("flightAudit.pick.findingAt", {
+      severity: FINDING_LABEL[severityOf(p)],
+      title,
+      time: formatClock(typeof p.t_start_s === "number" ? p.t_start_s : null),
+    });
   }
   if (id.startsWith("flight-audit:zones")) {
     const z = p as ZoneProps;
-    const kind = z.basis === "verify_official_map" ? "Verify on Digital Sky" : z.zone ? ZONE_LABEL[z.zone] : null;
+    const kind = z.basis === "verify_official_map" ? tr("flightAudit.verifyDigitalSky") : z.zone ? ZONE_LABEL[z.zone] : null;
     return [z.name, z.label, kind].filter(Boolean).join(" · ");
   }
   if (id === "flight-audit:area-exits" || id === "flight-audit:distance-exceedances") {
     const units = currentUnits();
     const peak = typeof p.peak_m === "number" ? formatLength(p.peak_m, units) : null;
-    const duration = typeof p.duration_s === "number" ? `, ${formatDuration(p.duration_s)}` : "";
-    return id === "flight-audit:area-exits"
-      ? `Outside the training area${peak ? `, up to ${peak}` : ""}${duration}`
-      : `Beyond the distance limit${peak ? `, up to ${peak} from take-off` : ""}${duration}`;
+    const duration = typeof p.duration_s === "number" ? formatDuration(p.duration_s) : null;
+    const parts =
+      id === "flight-audit:area-exits"
+        ? [tr("flightAudit.layers.areaExits"), peak ? tr("flightAudit.pick.upTo", { peak }) : null]
+        : [tr("flightAudit.layers.far"), peak ? tr("flightAudit.pick.upToFromTakeoff", { peak }) : null];
+    return [...parts, duration].filter(Boolean).join(", ");
   }
   return null;
 }

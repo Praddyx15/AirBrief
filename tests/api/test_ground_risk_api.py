@@ -77,9 +77,11 @@ def test_volume_params_round_trip(volume_run: dict[str, Any]) -> None:
     assert names["Synthetic Kengeri stadium"]["source"] == "datapack"
     assert names["Synthetic Kengeri stadium"]["band"] == "40k_400k"
     assert names["Harvest fair"]["source"] == "user" and names["Harvest fair"]["band"] == "lt_40k"
-    assert {"flight_geography", "contingency_volume", "ground_risk_buffer", "adjacent_area", "assemblies"} <= set(
-        result["layers"]
-    )
+    assert {"flight_geography", "contingency_volume", "ground_risk_buffer", "adjacent_area", "assemblies",
+            "landing_candidates"} <= set(result["layers"])
+    landing = result["landing"]
+    assert landing["land_cover_layer"] is True and landing["dem"]["synthetic"] is True
+    assert [c["rank"] for c in landing["candidates"]] == list(range(1, len(landing["candidates"]) + 1))
 
 
 def test_volume_exports(api_client: TestClient, volume_run: dict[str, Any]) -> None:
@@ -93,6 +95,9 @@ def test_volume_exports(api_client: TestClient, volume_run: dict[str, Any]) -> N
     assert tables.count("volume_term") == len(result["volume"]["terms"])
     assert tables.count("grid_cell") == len(result["density_grid"]["cells"])
     assert tables.count("assembly") == len(result["assemblies"])
+    assert tables.count("landing_candidate") == len(result["landing"]["candidates"]) > 0
+    landing = next(r for r in rows if r["table"] == "landing_candidate")
+    assert landing["rank"] == "1" and landing["reasons"].startswith("Nearly level")
     cm = next(r for r in rows if r["table"] == "volume_term" and r["term"] == "S_CM")
     assert cm["formula"].startswith("S_CM = v²/(2·g·tan θ)")
     fair = next(r for r in rows if r["table"] == "assembly" and r["name"] == "Harvest fair")
@@ -110,6 +115,17 @@ def test_volume_exports(api_client: TestClient, volume_run: dict[str, Any]) -> N
     assert by_layer["footprint"][0]["properties"]["evidence"] == SORA_EVIDENCE_LABEL
     # Built at export time: the stored result keeps only its own layers.
     assert "density" not in result["layers"]
+
+
+def test_volume_run_fills_the_containment_section_of_the_brief(api_client: TestClient, volume_run: dict[str, Any]) -> None:
+    response = api_client.post("/api/briefs/", json={"analysis_ids": [volume_run["id"]], "operation": {}})
+    assert response.status_code == 200, response.text
+    section = next(s for s in response.json()["sections"] if s["key"] == "containment")
+    assert section["status"] == "assessed" and len(section["parts"]) == 1
+    part = section["parts"][0]
+    assert part["kind"] == "ground_risk"
+    assert {f["label"] for f in part["facts"]} == {"Contingency volume", "Ground risk buffer", "Landing candidates"}
+    assert part["tables"][0]["total"] == len(volume_run["result"]["landing"]["candidates"])
 
 
 def test_footprint_results_keep_their_h3_exports() -> None:
@@ -145,7 +161,7 @@ def test_meta_exposes_volume_defaults(api_client: TestClient) -> None:
     assert presets["fixed_wing"]["volume"]["aircraft"] == "fixed_wing"
     assert presets["mapping_quad"]["volume"] == QUAD.volume.model_dump()
     module = next(m for m in meta["modules"] if m["kind"] == "ground_risk")
-    assert module["requires"] == ["population"] and module["optional"] == ["assemblies"]
+    assert module["requires"] == ["population"] and module["optional"] == ["assemblies", "dem", "landcover", "water"]
     assert "Not a GRC, ARC or SAIL." in module["description"]
 
 

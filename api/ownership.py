@@ -10,6 +10,8 @@ analysis gets a random **owner token** when it is created.
   analysis as the owner's (``analyses.by_dataset_owner``).
 
 Enforcement is controlled by ``REQUIRE_OWNER_TOKEN`` (default: on when ``APP_ENV=production``).
+
+@relation(LLR-API-013, scope=file)
 """
 
 from __future__ import annotations

@@ -3,6 +3,9 @@
 Ring tests use their own zone rules (0–8 km permission, 8–20 km up to 60 m around medium
 airports) and points due north of VOBG (12.9499°N, 77.6682°E) at 4 km and 11 km, so a boundary
 measured from the runway instead of the reference point still leaves each on its side.
+
+covers: REQ-BAT-001, REQ-BAT-002
+covers: LLR-BAT-001, LLR-BAT-002, LLR-BAT-004
 """
 
 from __future__ import annotations
@@ -221,6 +224,14 @@ def test_features_after_the_time_budget_are_skipped(synthetic_pack: DataPack, mo
     assert result["skipped"] == 4 and result["ok"] == 0
     assert {i["status"] for i in result["items"]} == {"skipped"}
     assert any(issue["code"] == "batch_time_budget" for issue in result["issues"])
+
+
+def test_a_feature_with_a_data_gap_is_not_assessed_never_free() -> None:
+    """Without a data pack every plot has an assessment gap.
+    covers: LLR-BAT-003
+    """
+    result = _run("airspace", _plots(2), None)  # type: ignore[arg-type]
+    assert [i["verdict"] for i in result["items"]] == ["not_assessed", "not_assessed"]
 
 
 def test_the_layer_falls_back_to_points_past_its_vertex_cap(synthetic_pack: DataPack, monkeypatch: pytest.MonkeyPatch) -> None:

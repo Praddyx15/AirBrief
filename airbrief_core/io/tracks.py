@@ -114,6 +114,7 @@ def _decode(data: bytes) -> str:
 
 
 def _parse_origin(text: str) -> tuple[float, float, float] | None:
+    """@relation(LLR-AUD-019, scope=function)"""
     parts = [p for p in re.split(r"[,\s;]+", text.strip()) if p]
     if len(parts) < 2:
         return None
@@ -129,7 +130,10 @@ def _parse_origin(text: str) -> tuple[float, float, float] | None:
 
 
 def _column_key(text: str) -> tuple[str, str | None]:
-    """Matching key and unit of a header cell: ``"Time [msec]"`` → ``("time", "msec")``."""
+    """Matching key and unit of a header cell: ``"Time [msec]"`` → ``("time", "msec")``.
+
+    @relation(LLR-AUD-018, scope=function)
+    """
     # The unit is the text after the first "[" or "(" that follows the last earlier closing bracket,
     # up to the closing bracket that ends the cell. Found with str methods: the equivalent regex
     # backtracked for hours on a header cell of a few hundred spaces and brackets (ReDoS).
@@ -188,6 +192,8 @@ def parse_cell_value(text: str) -> Any:
 
     ``""`` → ``None``; ``"42"`` → ``42``; ``"-3.50"`` → ``-3.5``; ``"1e3"`` → ``1000.0``;
     ``"007"``, ``"1,200"``, ``"NaN"`` and integers longer than 15 digits stay text.
+
+    @relation(LLR-AUD-023, scope=function)
     """
     value = text.strip()
     if not value:
@@ -223,6 +229,8 @@ def read_track_csv(data: bytes, layer_name: str, origin: tuple[float, float, flo
         IngestError: ``corrupt_file`` when no position columns are found or the time column
             mixes seconds and ISO timestamps, ``invalid_crs`` for local x/y tracks without an
             origin, ``no_supported_content`` when no row holds a valid position.
+
+    @relation(LLR-AUD-018, LLR-AUD-019, LLR-AUD-020, LLR-AUD-021, LLR-AUD-022, LLR-AUD-023, scope=function)
     """
     text = _decode(data)
     issues: list[Issue] = []

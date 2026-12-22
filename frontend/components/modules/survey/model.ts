@@ -4,13 +4,14 @@
  */
 
 import { CATEGORICAL } from "@/lib/colors";
+import { tr } from "@/lib/messages";
 import type { CameraSpec } from "@/lib/types";
 
 export const CUSTOM = "custom";
-export const CUSTOM_CAMERA_NAME = "Custom camera";
+export const CUSTOM_CAMERA_NAME = tr("survey.customCamera");
 
-export const ESTIMATE_NOTE = "Estimate only — no flight plan or waypoints are generated.";
-export const SPRAY_NOTE = "Spraying effort estimate only — no route or waypoints are generated.";
+export const ESTIMATE_NOTE = tr("survey.estimateNote");
+export const SPRAY_NOTE = tr("survey.sprayNote");
 
 export const DEFAULT_CAMERA = "p4rtk";
 export const DEFAULT_CUSTOM_CAMERA: CameraSpec = {

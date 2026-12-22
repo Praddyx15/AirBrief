@@ -85,7 +85,7 @@ from ..models.common import (
     ZoneRules,
 )
 from ..models.heights import HeightSegment, TakeoffPoint
-from ..models.presets import DIGITAL_SKY_URL, DISCLAIMER_AIRSPACE, RED_ZONES_NOTICE, ZONE_PROFILE_LABELS, profile_rules
+from ..models.presets import ZONE_PROFILE_LABELS, airspace_disclaimer, official_map, profile_rules, zones_notice
 from ..models.zones import BandEvidence
 from .base import AnalysisContext
 from .heights import (
@@ -148,7 +148,9 @@ class _Plan:
         self.value = float(params.altitude_agl_m)
         self.takeoff = takeoff
         self.takeoff_elev = takeoff.elevation_m if takeoff is not None else None
-        self.level = flight_level(self.ref, self.value, self.takeoff_elev)
+        # N at the take-off point turns a plan above the ellipsoid into an AMSL level
+        self.geoid = takeoff.geoid_height_m if takeoff is not None else None
+        self.level = flight_level(self.ref, self.value, self.takeoff_elev, self.geoid)
 
     @property
     def terrain_true(self) -> bool:
@@ -156,7 +158,7 @@ class _Plan:
 
     def agl(self, ground: np.ndarray) -> np.ndarray:
         """Height above ground per ground sample (NaN where it cannot be known)."""
-        return heights_from_ground(ground, self.ref, self.value, self.takeoff_elev)[0]
+        return heights_from_ground(ground, self.ref, self.value, self.takeoff_elev, self.geoid)[0]
 
     def flat_agl(self) -> float:
         """The height above ground where the ground is unknown (flat ground at the take-off).
@@ -184,6 +186,10 @@ def _note_once(ctx: AnalysisContext, code: str, message: str, severity: Severity
 
 
 def _prepare_geometry(obj: dict[str, Any], ctx: AnalysisContext) -> BaseGeometry:
+    """The input geometry in 2-D WGS84 degrees, repaired.
+
+    @relation(LLR-AIR-009, scope=function)
+    """
     geom = geojson_to_geometry(obj)
     if geom.is_empty:
         raise AnalysisError("invalid_geometry", "The geometry is empty")
@@ -204,6 +210,10 @@ def _prepare_geometry(obj: dict[str, Any], ctx: AnalysisContext) -> BaseGeometry
 
 
 def _coverage_notes(ctx: AnalysisContext, pack: DataPack | None, geom: BaseGeometry) -> None:
+    """Issues for what the pack could not check here.
+
+    @relation(LLR-AIR-010, scope=function)
+    """
     if pack is None:
         _note_once(
             ctx,
@@ -225,6 +235,8 @@ def _coverage_notes(ctx: AnalysisContext, pack: DataPack | None, geom: BaseGeome
         "aerodromes": "aerodrome zones and nearest aerodromes were not checked",
         "dem": "terrain heights are unavailable",
         "obstacles": "obstacles were not checked",
+        # every builder writes one, so a pack without it lost it (a US pack whose facility map failed)
+        "zones": "data-pack zones (in a US pack, the FAA UAS Facility Map) were not checked",
     }
     for layer, consequence in missing.items():
         if layer not in available:
@@ -249,6 +261,8 @@ def assessment_gap(pack: DataPack | None, geom: BaseGeometry) -> str | None:
     Aerodrome zones are only known from a data pack's ``aerodromes`` layer. Without a pack,
     without that layer, or for a geometry outside the pack's coverage, the default rules see no
     aerodrome there, and a "free" result would be a false all-clear.
+
+    @relation(LLR-AIR-011, scope=function)
     """
     if pack is None:
         return NOT_ASSESSED_SUMMARY
@@ -291,6 +305,10 @@ def _build_profile(
     plan: _Plan,
     zkw: dict[str, Any],
 ) -> tuple[list[ProfilePoint], list[ZoneState]]:
+    """The route's terrain profile with the free-flight limit per sample.
+
+    @relation(LLR-AIR-014, scope=function)
+    """
     spacing = float(params.profile_spacing_m)
     if length_m / spacing > MAX_PROFILE_POINTS:
         spacing = length_m / MAX_PROFILE_POINTS
@@ -308,7 +326,7 @@ def _build_profile(
     out: list[ProfilePoint] = []
     if plan.terrain_true:
         ground = np.array([np.nan if p.terrain_m is None else p.terrain_m for p in raw], dtype=np.float64)
-        agl, amsl = heights_from_ground(ground, plan.ref, plan.value, plan.takeoff_elev)
+        agl, amsl = heights_from_ground(ground, plan.ref, plan.value, plan.takeoff_elev, plan.geoid)
         states = classify_points(lons, lats, pack=pack, rules=rules, agl=_known(agl, plan), **zkw)
         for i, (point, state) in enumerate(zip(raw, states, strict=True)):
             if i % 1000 == 0:
@@ -407,6 +425,10 @@ def _build_grid(
     plan: _Plan,
     zkw: dict[str, Any],
 ) -> tuple[list[FlyabilityCell], int | None, bool, list[ZoneState]]:
+    """The H3 flyability grid with a status per cell (``_cell_status``).
+
+    @relation(LLR-AIR-015, scope=function)
+    """
     area = _grid_area(geom)
     if area is None or area.is_empty:
         return [], None, False, []
@@ -570,6 +592,8 @@ class _HeightsEvidence:
         where = f"Flight level {level:,.0f} m AMSL" if level is not None else f"At {self.planned}"
         if self.plan.ref == "takeoff" and self.plan.takeoff_elev is not None:
             where += f" (take-off ground {self.plan.takeoff_elev:,.0f} m AMSL)"
+        elif self.plan.ref == "ellipsoid":
+            where += f" ({self.planned})"
         if self.agl_min is not None and self.agl_max is not None:
             parts.append(f"{where}: from {self.agl_min:,.0f} m to {self.agl_max:,.0f} m above ground.")
         if self.terrain_above:
@@ -608,6 +632,10 @@ def _summary(
     gap: str | None = None,
     heights: _HeightsEvidence | None = None,
 ) -> str:
+    """The result's summary sentences.
+
+    @relation(LLR-AIR-018, scope=function)
+    """
     parts: list[str] = [gap] if gap else []
     # check is the highest AGL reached; None when no DEM ties the plan to the ground, so
     # theres nothing to compare the ceiling with.
@@ -671,7 +699,10 @@ def _obstacle_layer(hits: list[ObstacleHit]) -> dict[str, Any]:
 
 
 def run(params: AirspaceParams, ctx: AnalysisContext) -> AirspaceResult:
-    """Run the airspace & terrain check (see the module docstring)."""
+    """Run the airspace & terrain check (see the module docstring).
+
+    @relation(LLR-AIR-012, LLR-AIR-013, LLR-AIR-019, scope=function)
+    """
     ctx.step("Reading geometry", 0.02)
     geom = _prepare_geometry(params.geometry, ctx)
     rules = profile_rules(params.zone_profile, params.zone_rules)
@@ -696,7 +727,8 @@ def run(params: AirspaceParams, ctx: AnalysisContext) -> AirspaceResult:
     dem = pack.dem() if pack is not None else None
     plan = _Plan(
         params,
-        takeoff_point(geom, params.takeoff, dem, params.takeoff_elevation_m)
+        takeoff_point(geom, params.takeoff, dem, params.takeoff_elevation_m,
+                      geoid=pack.geoid() if pack is not None else None)
         if params.height_reference != "agl"
         else None,
     )
@@ -778,7 +810,7 @@ def run(params: AirspaceParams, ctx: AnalysisContext) -> AirspaceResult:
         _note_once(
             ctx,
             "not_assessed",
-            f"{gap} Treat the area as unverified and check it on DGCA Digital Sky ({DIGITAL_SKY_URL}).",
+            f"{gap} Treat the area as unverified and check it on {official_map(rules.jurisdiction)}.",
             Severity.WARNING,
         )
 
@@ -859,7 +891,7 @@ def run(params: AirspaceParams, ctx: AnalysisContext) -> AirspaceResult:
         grid_truncated=grid_truncated,
         assessment_complete=gap is None,
         issues=list(ctx.issues),
-        disclaimer=DISCLAIMER_AIRSPACE,
+        disclaimer=airspace_disclaimer(rules.jurisdiction),
         layers=layers,
         height_reference=plan.ref,
         # The minimum applies where the AGL varies (above take-off / AMSL); None: not checked.
@@ -877,7 +909,7 @@ def run(params: AirspaceParams, ctx: AnalysisContext) -> AirspaceResult:
         zone_profile=params.zone_profile,
         band_evidence=bands,
         inactive_zones=inactive,
-        assessment_banner=f"{RED_ZONES_NOTICE} Rules: {ZONE_PROFILE_LABELS[params.zone_profile]}.",
+        assessment_banner=f"{zones_notice(rules.jurisdiction)} Rules: {ZONE_PROFILE_LABELS[params.zone_profile]}.",
     )
 
 
@@ -917,6 +949,10 @@ def _zone_notes(
     params: AirspaceParams,
     window: TimeWindow | None,
 ) -> None:
+    """Issues on how the zones were measured and which were left out.
+
+    @relation(LLR-AIR-017, scope=function)
+    """
     if rules.distance_from == "perimeter":
         approx = sorted({h.ident or h.name for h in hits if h.source == "aerodrome" and h.distance_from == "reference_point"})
         hull = sorted({h.ident or h.name for h in hits if h.source == "aerodrome" and h.distance_from == "runway_hull"})
@@ -945,8 +981,9 @@ def _zone_notes(
         _note_once(ctx, "zone_window_not_checked",
                    f"{len(timed)} {noun} a validity period but no planned window was given, so they were "
                    "treated as active.", Severity.INFO)
-    if any(z.vertical_reference == "WGS84" and (z.lower_limit_m is not None or z.upper_limit_m is not None)
-           for z in [*params.user_zones, *params.dataset_zones]):
+    no_grid = ctx.datapack is None or ctx.datapack.geoid() is None
+    if no_grid and any(z.vertical_reference == "WGS84" and (z.lower_limit_m is not None or z.upper_limit_m is not None)
+                       for z in [*params.user_zones, *params.dataset_zones]):
         _note_once(ctx, "vertical_reference_approximated",
                    "Some zone limits are WGS84 (ellipsoid) heights: without a geoid model they were widened by "
                    "the geoid's range (−106 to +85 m) before comparing with the ground.", Severity.INFO)
@@ -1011,6 +1048,8 @@ def _heights_evidence(
     only restates the planned value against the zone ceilings). The minimum, the AGL range over
     the ground, the height notes and the summary evidence are for above-take-off and AMSL plans,
     whose AGL varies with the ground: an ``agl`` plan never checks a minimum.
+
+    @relation(LLR-AIR-016, scope=function)
     """
     min_agl = float(params.min_agl_m)
     alt = float(params.altitude_agl_m)
@@ -1048,10 +1087,10 @@ def _heights_evidence(
     if polygonal_part(geom) is not None and lineal_part(geom) is None:
         ground_parts += [c.terrain_m for c in grid if c.terrain_m is not None]
     ground = np.array(ground_parts if ground_parts else [np.nan], dtype=np.float64)
-    for issue in height_issues(plan.ref, ground, plan.takeoff_elev):
+    for issue in height_issues(plan.ref, ground, plan.takeoff_elev, plan.geoid):
         _note_once(ctx, issue.code, issue.message, issue.severity)
     known = bool(np.isfinite(ground).any())
-    assessed = known and (plan.ref == "amsl" or plan.takeoff_elev is not None)
+    assessed = known and (plan.ref in ("amsl", "ellipsoid") or plan.takeoff_elev is not None)
     agl = plan.agl(ground)
     finite = agl[np.isfinite(agl)]
     if finite.size:

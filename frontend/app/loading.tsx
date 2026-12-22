@@ -1,4 +1,5 @@
 import { Skeleton, SkeletonText } from "@/components/ui/skeleton";
+import { tr } from "@/lib/messages";
 
 /** Root loading state: header-height bar plus content skeletons (no layout shift). */
 export default function Loading() {
@@ -7,7 +8,7 @@ export default function Loading() {
       <div className="h-14 border-b border-border" aria-hidden />
       <main id="main" tabIndex={-1} className="container space-y-6 py-10 outline-none" aria-busy="true">
         <span className="sr-only" role="status">
-          Loading…
+          {tr("pages.root.loading")}
         </span>
         <Skeleton className="h-9 w-2/3 max-w-lg" />
         <SkeletonText lines={3} className="max-w-2xl" />

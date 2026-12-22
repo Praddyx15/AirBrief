@@ -1,4 +1,7 @@
-"""KML writer (airbrief_core.io.kml_write): round trip through the hardened reader."""
+"""KML writer (airbrief_core.io.kml_write): round trip through the hardened reader.
+
+covers: LLR-IO-015
+"""
 
 from __future__ import annotations
 

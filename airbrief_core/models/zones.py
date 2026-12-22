@@ -44,6 +44,15 @@ def check_zone_profile(p: Any) -> None:
         raise ValueError("zone_profile 'custom' needs zone_rules")
 
 
+def check_zone_datasets(p: Any) -> None:
+    """``zone_dataset_ids`` and ``zone_mappings``, shared by the airspace check and the flight audit."""
+    if any(not _DATASET_ID.match(i) for i in p.zone_dataset_ids):
+        raise ValueError("zone_dataset_ids must be dataset ids")
+    unknown = set(p.zone_mappings) - set(p.zone_dataset_ids)
+    if unknown:
+        raise ValueError("zone_mappings may only name datasets listed in zone_dataset_ids")
+
+
 def check_zone_inputs(p: Any) -> None:
     """Run by ``AirspaceParams`` after validation; also turns the planned window to UTC."""
     start, end = p.planned_start_utc, p.planned_end_utc
@@ -58,11 +67,7 @@ def check_zone_inputs(p: Any) -> None:
     check_zone_profile(p)
     if any(not 1 <= len(k.strip()) <= 16 for k in p.aerodrome_operational):
         raise ValueError("aerodrome_operational keys are aerodrome idents (1 to 16 characters)")
-    if any(not _DATASET_ID.match(i) for i in p.zone_dataset_ids):
-        raise ValueError("zone_dataset_ids must be dataset ids")
-    unknown = set(p.zone_mappings) - set(p.zone_dataset_ids)
-    if unknown:
-        raise ValueError("zone_mappings may only name datasets listed in zone_dataset_ids")
+    check_zone_datasets(p)
 
 
 class ZoneLayerMapping(InputModel):

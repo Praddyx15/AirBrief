@@ -1,4 +1,7 @@
-"""Validation guards added after code review: data-pack layer paths and FlightMD links."""
+"""Validation guards added after code review: data-pack layer paths and FlightMD links.
+
+covers: REQ-ING-004, REQ-SEC-004
+"""
 
 from __future__ import annotations
 
@@ -82,6 +85,7 @@ def test_flightmd_url_rejects_other_schemes(url: str) -> None:
         FlightAuditParams(report=REPORT, flightmd_url=url)
 
 
+# covers: LLR-RAS-001
 def test_raster_errors_keep_the_server_path_private(tmp_path: Path) -> None:
     from airbrief_core.data.raster import RasterSampler
     from airbrief_core.errors import DataPackError
@@ -97,6 +101,52 @@ def test_raster_errors_keep_the_server_path_private(tmp_path: Path) -> None:
         assert "private-server-folder" not in str(info.value.details)
 
 
+# covers: LLR-RAS-007
+def test_vector_layer_errors_keep_the_server_path_private(tmp_path: Path) -> None:
+    from airbrief_core.data.vectors import PointIndex, PolygonIndex
+    from airbrief_core.errors import DataPackError
+
+    folder = tmp_path / "private-server-folder"
+    folder.mkdir()
+    (folder / "bad.geojson").write_text("{not json", encoding="utf-8")
+    (folder / "list.geojson").write_text("[]", encoding="utf-8")
+    for name, code in (("bad.geojson", "datapack_invalid"), ("list.geojson", "datapack_invalid"),
+                       ("missing.geojson", "layer_missing")):
+        with pytest.raises(DataPackError) as info:
+            PointIndex.from_geojson(folder / name)
+        assert info.value.code == code
+        assert "private-server-folder" not in info.value.message
+    with pytest.raises(DataPackError):
+        PolygonIndex.from_geojson({"type": "Point", "coordinates": [0, 0]})
+    mixed = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": "a", "properties": {}, "geometry": {"type": "Point", "coordinates": [1, 2]}},
+        {"type": "Feature", "properties": {"id": "b"}, "geometry": None},
+        {"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [2, 0]]}},
+    ]}
+    assert [f.id for f in PointIndex.from_geojson(mixed)] == ["a", "2"]
+
+
+# covers: LLR-RAS-010
+def test_aerodrome_csv_needs_the_ourairports_columns() -> None:
+    from airbrief_core.data.aerodromes import AerodromeIndex
+    from airbrief_core.errors import DataPackError
+
+    with pytest.raises(DataPackError) as info:
+        AerodromeIndex.from_csv_text("ident,name,latitude_deg\nVOBL,Kempegowda,13.2\n")
+    assert info.value.code == "datapack_invalid"
+    assert info.value.details["missing"] == ["longitude_deg", "type"]
+    rows = AerodromeIndex.from_csv_text(
+        "ident,type,name,latitude_deg,longitude_deg,iata_code,scheduled_service\n"
+        "A,large_airport,Good,13.2,77.7,blr,yes\n"
+        "B,large_airport,Bad latitude,95,77.7,,\n"
+        "C,large_airport,No longitude,13.2,,,\n"
+        "D,closed,Closed,13.2,77.7,,\n"
+    )
+    assert [a.ident for a in rows] == ["A"]
+    assert rows[0].iata == "BLR" and rows[0].scheduled_service is True
+
+
+# covers: LLR-AIR-006
 def test_module_result_that_fails_validation_is_an_internal_error(monkeypatch: pytest.MonkeyPatch) -> None:
     import dataclasses
 

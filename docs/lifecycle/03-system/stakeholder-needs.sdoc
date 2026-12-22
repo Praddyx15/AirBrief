@@ -1,0 +1,141 @@
+[DOCUMENT]
+TITLE: AirBrief stakeholder needs
+UID: AB-STK
+VERSION: Issue 1
+DATE: 2026-11-21
+OPTIONS:
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @airbrief
+
+[TEXT]
+STATEMENT: >>>
+What the people around the system need from it, taken from the ConOps (`docs/lifecycle/03-system/conops.md`). Needs are validated with the stakeholders, not verified; system requirements (`system-requirements.sdoc`) trace up to them. The requirements standard (`docs/lifecycle/02-standards/requirements-standard.md`) says how these are written. None has been validated with a stakeholder yet.
+<<<
+
+[REQUIREMENT]
+UID: STK-001
+STATUS: Active
+TITLE: Start from what I have
+STATEMENT: >>>
+Pilots and operators need to start a briefing from a pin, a drawn area or a file they already have (Shapefile, KML, GeoJSON, GPX, CSV) and get its area, length and position measured.
+<<<
+SOURCE: ConOps 4 (scenarios 1, 2)
+
+[REQUIREMENT]
+UID: STK-002
+STATUS: Active
+TITLE: Know the airspace restrictions
+STATEMENT: >>>
+Pilots need to know which restricted, permission-required and free airspace zones the planned operation touches, under the rules of the country they fly in and for the time they plan to fly.
+<<<
+SOURCE: ConOps 4 (scenarios 1, 3)
+
+[REQUIREMENT]
+UID: STK-003
+STATUS: Active
+TITLE: Know the true height above ground
+STATEMENT: >>>
+Pilots need to know how high above the ground the aircraft will really be along the plan, whatever height reference the plan uses, and where it comes too close to terrain or obstacles or above a ceiling.
+<<<
+SOURCE: ConOps 4 (scenario 1)
+
+[REQUIREMENT]
+UID: STK-004
+STATUS: Active
+TITLE: Know who is underneath
+STATEMENT: >>>
+Operators preparing a risk assessment need the operational volume, the people living under it and next to it, and nearby gatherings of people, in the terms of JARUS SORA.
+<<<
+SOURCE: ConOps 4 (scenario 1)
+
+[REQUIREMENT]
+UID: STK-005
+STATUS: Active
+TITLE: Know the conditions and the sight lines
+STATEMENT: >>>
+Pilots need daylight times, the magnetic field, an estimate of wind at height, nearby sources of interference, and what can be seen and reached by radio from where they stand.
+<<<
+SOURCE: ConOps 4 (scenario 1)
+
+[REQUIREMENT]
+UID: STK-006
+STATUS: Active
+TITLE: Plan the work
+STATEMENT: >>>
+Operators need planning figures for survey and spraying flights, drone shows and eVTOL sites and corridors, and the same check repeated over many plots in one run.
+<<<
+SOURCE: ConOps 4 (scenarios 1, 2)
+
+[REQUIREMENT]
+UID: STK-007
+STATUS: Active
+TITLE: Check a flown flight
+STATEMENT: >>>
+Operators and instructors need to check a flown track against the height limit, the zones, a training area and a distance limit after the flight.
+<<<
+SOURCE: ConOps 4 (scenario 5)
+
+[REQUIREMENT]
+UID: STK-008
+STATUS: Active
+TITLE: Evidence a third party can check
+STATEMENT: >>>
+Recipients of a brief need one document that states the facts, the rules and the data used, with hashes that let them confirm it was not changed and which data it was computed from.
+<<<
+SOURCE: ConOps 2 (recipient), 4 (scenario 6)
+
+[REQUIREMENT]
+UID: STK-009
+STATUS: Active
+TITLE: The tool must not look like an authority
+STATEMENT: >>>
+Authorities and pilots need the product never to be mistaken for an official airspace map, a permission or a completed risk assessment.
+<<<
+SOURCE: ConOps 1, 2 (authority), 5 (A1)
+
+[REQUIREMENT]
+UID: STK-010
+STATUS: Active
+TITLE: Know where the data came from and how old it is
+STATEMENT: >>>
+Pilots, recipients and data providers need every result to name the source, licence and date of the data it used, and to be told when that data is missing, altered, invented or out of date.
+<<<
+SOURCE: ConOps 2 (data providers), 5 (A2, A3, A5)
+
+[REQUIREMENT]
+UID: STK-011
+STATUS: Active
+TITLE: Works offline on my own machine
+STATEMENT: >>>
+Pilots need the briefing to work in the field with no network, no account and no paid service.
+<<<
+SOURCE: ConOps 3, 4 (scenario 4)
+
+[REQUIREMENT]
+UID: STK-012
+STATUS: Active
+TITLE: Callable from other software
+STATEMENT: >>>
+Integrators need the same evidence through a documented programming interface and a tool protocol, with stable error codes.
+<<<
+SOURCE: ConOps 2 (integrator), 4 (scenario 7)
+
+[REQUIREMENT]
+UID: STK-013
+STATUS: Active
+TITLE: Safe to host
+STATEMENT: >>>
+Hosts need to run the system on a network without it being used to exhaust the machine, read other users' uploads or reach internal addresses.
+<<<
+SOURCE: ConOps 2 (host), 6
+
+[REQUIREMENT]
+UID: STK-014
+STATUS: Active
+TITLE: Results readable by everyone
+STATEMENT: >>>
+Users need every result in a form that does not depend on colour or on a map alone: a table for every layer, keyboard access, and the disclaimer where the result is shown.
+<<<
+SOURCE: ConOps 2 (pilot); `CONTRIBUTING.md` (accessibility rule)

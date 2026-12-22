@@ -76,6 +76,29 @@ test.describe("airspace zones v2", () => {
     await expect(page.getByText(/Marked not operational for this check, so their bands were not applied: VOBG/)).toBeVisible();
   });
 
+  test("a pack with EU rules: the form preselects them and nothing speaks of DGCA", async ({ page }) => {
+    // the demo pack, as if it had been built with --rule-profile eu_open
+    await page.route("**/api/meta/", async (route) => {
+      const response = await route.fetch();
+      const meta = await response.json();
+      meta.datapacks = meta.datapacks.map((p: Record<string, unknown>) => ({ ...p, rule_profile: "eu_open" }));
+      await route.fulfill({ response, json: meta });
+    });
+    await openAirspace(page, "Bengaluru eVTOL");
+    await expect(form(page).getByRole("combobox", { name: "Rules" })).toHaveText("EU open category");
+    await expect(form(page).getByRole("note", { name: "Red zones notice" })).toHaveCount(0);
+    await expect(form(page).getByRole("note", { name: "Zones notice" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Digital Sky/ })).toHaveCount(0);
+    // rules nobody picked are the API's to take from its own pack (only the page was told EU here)
+    const sent = page.waitForRequest((r) => r.url().endsWith("/api/analyses/") && r.method() === "POST");
+    await run(page);
+    expect((await sent).postDataJSON().params).not.toHaveProperty("zone_profile");
+
+    // picked by hand, India's rules come back with their notice
+    await pickRules(page, "DGCA 2021");
+    await expect(form(page).getByRole("note", { name: "Red zones notice" })).toBeVisible();
+  });
+
   test("zones from a layer: the farm plots become red zones, yellow when mapped so", async ({ page }) => {
     await openAirspace(page, "Farm plots (Shapefile, UTM 43N)");
     const layers = form(page).getByRole("region", { name: /^Zones from layers/ });

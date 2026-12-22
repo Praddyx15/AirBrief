@@ -61,10 +61,12 @@ class TooManyPairs(ValueError):
 SeparationArrays = tuple[NDArray[np.float64], NDArray[np.int64], NDArray[np.int64]]
 
 
+# @relation(LLR-NAT-001, scope=function)
 def _force_python() -> bool:
     return os.environ.get("AIRBRIEF_FORCE_PYTHON", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+# @relation(LLR-NAT-001, scope=function)
 def _load_cpp() -> ModuleType | None:
     if _force_python():
         return None
@@ -80,7 +82,10 @@ BACKEND: Literal["cpp", "python"] = "cpp" if _cpp is not None else "python"
 
 
 def _prepare_tracks(positions: ArrayLike, active: ArrayLike) -> tuple[NDArray[np.float64], NDArray[np.uint8]]:
-    """Return C-contiguous ``float64 (T,N,3)`` positions and ``uint8 (T,N)`` active flags."""
+    """Return C-contiguous ``float64 (T,N,3)`` positions and ``uint8 (T,N)`` active flags.
+
+    @relation(LLR-NAT-002, scope=function)
+    """
     try:
         pos = np.ascontiguousarray(positions, dtype=np.float64)
         act_raw = np.asarray(active)
@@ -100,6 +105,7 @@ def _prepare_tracks(positions: ArrayLike, active: ArrayLike) -> tuple[NDArray[np
     return pos, act
 
 
+# @relation(LLR-NAT-004, scope=function)
 def _check_threshold(threshold: float, pos: NDArray[np.float64], act: NDArray[np.uint8]) -> float:
     try:
         thr = float(threshold)
@@ -115,6 +121,7 @@ def _check_threshold(threshold: float, pos: NDArray[np.float64], act: NDArray[np
     return thr
 
 
+# @relation(LLR-NAT-007, scope=function)
 def _prepare_polygon(
     xs: ArrayLike, ys: ArrayLike, ring_x: ArrayLike, ring_y: ArrayLike
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
@@ -144,6 +151,7 @@ def _pair_distances(pts: NDArray[np.float64], a: NDArray[np.intp], b: NDArray[np
     return np.sqrt(dx * dx + dy * dy + dz * dz)
 
 
+# @relation(LLR-NAT-003, scope=function)
 def _py_min_separation(pos: NDArray[np.float64], act: NDArray[np.uint8]) -> SeparationArrays:
     frames = pos.shape[0]
     dmin = np.full(frames, np.inf, dtype=np.float64)
@@ -184,10 +192,14 @@ def _py_min_separation(pos: NDArray[np.float64], act: NDArray[np.uint8]) -> Sepa
 
 
 def _close_pair_bound(tree: cKDTree, n: int, radius: float) -> int:
-    """Upper bound of the pairs within ``radius`` (counted without building them)."""
+    """Upper bound of the pairs within ``radius`` (counted without building them).
+
+    @relation(LLR-NAT-006, scope=function)
+    """
     return (int(tree.count_neighbors(tree, radius)) - n) // 2
 
 
+# @relation(LLR-NAT-006, scope=function)
 def _py_count_guard(pos: NDArray[np.float64], act: NDArray[np.uint8], thr: float, max_pairs: int) -> None:
     mask = act.astype(bool)
     total = 0
@@ -200,6 +212,7 @@ def _py_count_guard(pos: NDArray[np.float64], act: NDArray[np.uint8], thr: float
             raise TooManyPairs(max_pairs)
 
 
+# @relation(LLR-NAT-005, LLR-NAT-006, scope=function)
 def _py_pairs_within(
     pos: NDArray[np.float64], act: NDArray[np.uint8], thr: float, max_pairs: int | None = None
 ) -> PairList:
@@ -235,6 +248,7 @@ def _py_pairs_within(
     return out
 
 
+# @relation(LLR-NAT-007, scope=function)
 def _py_points_in_polygon(
     px: NDArray[np.float64], py: NDArray[np.float64], rx: NDArray[np.float64], ry: NDArray[np.float64]
 ) -> NDArray[np.bool_]:
@@ -275,6 +289,8 @@ def min_separation_frames(positions: ArrayLike, active: ArrayLike) -> Separation
 
     ``positions`` are ``(T, N, 3)`` metres, local ENU; ``active`` is ``(T, N)``, truthy where the
     drone takes part (e.g. airborne). Frames with < 2 active drones give ``inf, -1, -1``.
+
+    @relation(LLR-NAT-003, scope=function)
     """
     pos, act = _prepare_tracks(positions, active)
     if _cpp is None:
@@ -291,6 +307,8 @@ def pairs_within(positions: ArrayLike, active: ArrayLike, threshold: float, max_
     """Every active pair closer than ``threshold`` metres, as ``(frame, i, j, dist)`` sorted.
 
     Raises :class:`TooManyPairs` past ``max_pairs`` (counted before any pair is built).
+
+    @relation(LLR-NAT-004, LLR-NAT-005, LLR-NAT-006, scope=function)
     """
     pos, act = _prepare_tracks(positions, active)
     thr = _check_threshold(threshold, pos, act)
@@ -302,7 +320,10 @@ def pairs_within(positions: ArrayLike, active: ArrayLike, threshold: float, max_
 
 
 def points_in_polygon(xs: ArrayLike, ys: ArrayLike, ring_x: ArrayLike, ring_y: ArrayLike) -> NDArray[np.bool_]:
-    """Even-odd point-in-polygon test of points ``(xs, ys)`` against one ring."""
+    """Even-odd point-in-polygon test of points ``(xs, ys)`` against one ring.
+
+    @relation(LLR-NAT-007, scope=function)
+    """
     px, py, rx, ry = _prepare_polygon(xs, ys, ring_x, ring_y)
     if _cpp is None:
         return _py_points_in_polygon(px, py, rx, ry)

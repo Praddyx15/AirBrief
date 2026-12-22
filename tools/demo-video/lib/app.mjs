@@ -85,7 +85,10 @@ async function processed(apiUrl, created, what, timeoutMs) {
 export function dataNote(meta, health, { basemap }) {
   const loaded = new Set(health.datapacks);
   const packs = (meta.datapacks ?? []).filter((p) => loaded.has(p.name));
-  const map = basemap === "none" ? "" : " Basemap © OpenFreeMap, © OpenStreetMap contributors.";
+  const map = {
+    none: "",
+    pmtiles: " Basemap: the data pack's own, from Protomaps, © OpenStreetMap contributors.",
+  }[basemap] ?? " Basemap © OpenFreeMap, © OpenStreetMap contributors.";
   if (packs.length === 0 || packs.every((p) => p.synthetic)) {
     return `Terrain, population, obstacles and zones in this video come from the synthetic demo data pack.${map}`;
   }

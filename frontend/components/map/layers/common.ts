@@ -24,6 +24,7 @@ import {
   type HatchAtlas,
   type RGBA,
 } from "@/lib/colors";
+import { tr } from "@/lib/messages";
 import type { LegendSpec } from "@/lib/modules";
 import type { BBoxList, Feature, FeatureCollection, Geometry, Position as GeoPosition, ZoneKind } from "@/lib/types";
 
@@ -772,7 +773,7 @@ export function zoneLegend(id: string, options: { title?: string; layerId?: stri
   const zones = options.zones ?? (["green", "yellow", "red"] as const);
   return {
     id,
-    title: options.title ?? "Zones",
+    title: options.title ?? tr("map.zones"),
     kind: "categorical",
     items: zones.map((z) => ({ label: ZONE_LABEL[z], color: ZONE_HEX[z], zone: z })),
     layerId: options.layerId,

@@ -1,3 +1,4 @@
+// covers: REQ-WEB-001
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { API_URL, expectNoSeriousA11yViolations } from "./helpers";
 
@@ -276,5 +277,23 @@ test.describe("analysis exports in the results drawer", () => {
     await expect.poll(() => downloads.length).toBe(1);
     expect(downloads[0]).toMatch(/\.json$/);
     expect(requests).toBe(1);
+  });
+});
+
+test.describe("a brief opened by its hash (the link on a FlightMD report)", () => {
+  const sha = "ab".repeat(32);
+
+  test("a brief made in this browser opens in brief mode; another says where it lives", async ({ page }) => {
+    await page.goto(`/w/report?brief=${"cd".repeat(32)}`);
+    await expect(page.getByRole("heading", { name: "This brief was not made in this browser" })).toBeVisible();
+    await expect(page.getByText(`SHA-256 ${"cd".repeat(32)}`)).toBeVisible();
+
+    await page.addInitScript((hash) => {
+      const link = { sha256: hash, title: "Survey, 14 Nov", datasetId: "ds-1", analysisIds: ["an-1"], generatedUtc: "2026-11-14T06:00:00Z" };
+      window.localStorage.setItem("airbrief-briefs", JSON.stringify([link]));
+    }, sha);
+    await page.goto(`/w/report?brief=${sha}`);
+    await page.waitForURL(/mode=brief/);
+    expect(page.url()).toContain("d=ds-1");
   });
 });

@@ -34,10 +34,14 @@ import type {
   ContextZoneProfile,
   GeometryParseRequest,
   GeometryParseResponse,
+  PackBuild,
+  PackBuildRequest,
   PlaceResult,
 } from "./types";
 import type { Brief, BriefRequest, ExportTableInfo } from "./types";
+import app from "@/messages/en/app.json";
 import { mergeDemoBriefs } from "./brief-demo";
+import { tr } from "./messages";
 import { demoContext, demoParseGeometry, demoPlaces } from "./plan-demo";
 import { withBasePath } from "./utils";
 
@@ -102,7 +106,7 @@ export function errorFromBody(status: number, body: unknown, fallbackMessage?: s
   if (isRecord(body) && isRecord(body.error)) {
     const err = body.error;
     const code = typeof err.code === "string" ? err.code : defaultCodeForStatus(status);
-    const message = typeof err.message === "string" ? err.message : fallbackMessage ?? `Request failed (${status})`;
+    const message = typeof err.message === "string" ? err.message : fallbackMessage ?? tr("app.api.requestFailed", { status });
     const details = isRecord(err.details) ? err.details : {};
     return new ApiError(status, code, message, details);
   }
@@ -120,22 +124,20 @@ export function errorFromBody(status: number, body: unknown, fallbackMessage?: s
           return loc ? `${loc}: ${msg}` : msg;
         })
         .filter((s): s is string => Boolean(s));
-      return new ApiError(status, "invalid_params", parts.join("; ") || "Invalid parameters", { errors: detail });
+      return new ApiError(status, "invalid_params", parts.join("; ") || tr("app.api.invalidParams"), { errors: detail });
     }
   }
-  return new ApiError(status, defaultCodeForStatus(status), fallbackMessage ?? `Request failed (${status})`);
+  return new ApiError(status, defaultCodeForStatus(status), fallbackMessage ?? tr("app.api.requestFailed", { status }));
 }
 
 function networkError(cause: unknown): ApiError {
   if (cause instanceof DOMException && cause.name === "AbortError") {
-    return new ApiError(0, "aborted", "The request was cancelled.");
+    return new ApiError(0, "aborted", tr("app.api.cancelled"));
   }
   return new ApiError(
     0,
     "network_error",
-    DEMO_MODE
-      ? "Could not load the demo data."
-      : `Could not reach the AirBrief API at ${API_URL}.`,
+    DEMO_MODE ? tr("app.api.demoData") : tr("app.api.unreachable", { url: API_URL }),
     { cause: cause instanceof Error ? cause.message : String(cause) },
   );
 }
@@ -149,113 +151,7 @@ export interface ErrorDescription {
   code: string;
 }
 
-const FIX_BY_CODE: Record<string, { title: string; fix: string }> = {
-  network_error: {
-    title: "Cannot reach the server",
-    fix: "Check that the AirBrief API is running and that NEXT_PUBLIC_API_URL points to it, then retry.",
-  },
-  aborted: { title: "Request cancelled", fix: "Start the action again when you are ready." },
-  demo_readonly: {
-    title: "Not available in the demo",
-    fix: "The public demo is read-only. Run AirBrief locally to upload files and run new analyses.",
-  },
-  not_found: { title: "Not found", fix: "It may have been deleted or expired. Go back and pick another item." },
-  unsupported_format: {
-    title: "Unsupported file",
-    fix: "Upload a .zip (shapefile, or KML/GeoJSON/GPX/CSV files), .kml, .kmz, .geojson/.json, .gpx or .csv file.",
-  },
-  file_too_large: { title: "File too large", fix: "Split the file or simplify its geometry, then upload again." },
-  empty_file: { title: "Empty file", fix: "Check that the file was exported completely and try again." },
-  unsafe_archive: {
-    title: "Unsafe archive",
-    fix: "Re-create the zip without absolute paths, '..' entries or symbolic links.",
-  },
-  archive_too_large: { title: "Archive too large", fix: "Reduce the uncompressed size of the zip and try again." },
-  too_many_files: { title: "Too many files in the archive", fix: "Zip only the layers you need." },
-  missing_component: {
-    title: "Shapefile incomplete",
-    fix: "Include the .shp, .shx and .dbf files (and .prj for the coordinate system) in the zip.",
-  },
-  no_supported_content: { title: "Nothing to read", fix: "The file has no supported layers. Check its contents." },
-  corrupt_file: { title: "File could not be read", fix: "Re-export the file from its source application." },
-  flightmd_report: {
-    title: "This is a FlightMD report",
-    fix: "Open the Flight audit module and drop the report there: it checks the flight against height limits and zones.",
-  },
-  too_many_features: { title: "Too many features", fix: "Split the dataset into smaller files." },
-  invalid_crs: {
-    title: "Unknown coordinate system",
-    fix: "Enter a valid CRS override such as EPSG:32643, or include a .prj file.",
-  },
-  invalid_params: { title: "Invalid parameters", fix: "Correct the highlighted fields and run again." },
-  invalid_geometry: { title: "Invalid geometry", fix: "Select a different feature or repair the geometry." },
-  geometry_type_not_supported: {
-    title: "Geometry type not supported",
-    fix: "Select features of the type this module expects (for example a polygon).",
-  },
-  area_too_large: { title: "Area too large", fix: "Select a smaller area or lower the grid resolution." },
-  datapack_missing: {
-    title: "No data for this area",
-    fix: "Install a data pack that covers the area — `python -m seed.datapack --synthetic` (offline demo) or `--region bengaluru` (real data) — or pick an area inside the covered region.",
-  },
-  layer_missing: { title: "Data layer missing", fix: "Re-create the data pack with the required layers." },
-  out_of_coverage: { title: "Outside data coverage", fix: "Pick an area inside an installed data pack." },
-  no_tracks: { title: "No flight tracks", fix: "Upload a CSV or KML with timed tracks for every drone." },
-  report_invalid: { title: "Unrecognised FlightMD report", fix: "Use a FlightMD report JSON (schema 1.0 to 1.5)." },
-  no_features: { title: "No features", fix: "Upload a file with at least one feature." },
-  fetch_failed: {
-    title: "Download failed",
-    fix: "Check the URL is a public https link and try again, or download the report JSON and upload it on the Upload JSON tab.",
-  },
-  rate_limited: { title: "Too many requests", fix: "Wait for the time shown and try again." },
-  cancelled: { title: "Cancelled", fix: "Run the analysis again when you are ready." },
-  interrupted: { title: "Interrupted", fix: "The server restarted while this ran. Run it again." },
-  internal_error: { title: "Server error", fix: "Retry. If it keeps failing, check the API logs." },
-  url_not_allowed: {
-    title: "Link not allowed",
-    fix: "Use a public https link to a FlightMD report (private, local and plain-http addresses are blocked), or upload the JSON.",
-  },
-  dataset_not_ready: { title: "Dataset still processing", fix: "Wait until the dataset shows Completed, then run again." },
-  analysis_not_finished: { title: "Analysis not finished", fix: "Wait for the analysis to complete before exporting it." },
-  sample_not_dataset: {
-    title: "This sample is not a map file",
-    fix: "FlightMD sample reports are used in the Flight audit module: open it and choose the sample there.",
-  },
-  method_not_allowed: { title: "Action not supported", fix: "This request is not supported by the server version you are running." },
-  too_complex: {
-    title: "Geometry too complex",
-    fix: "Simplify the geometry (fewer vertices) or split the file, then upload again.",
-  },
-  request_too_large: { title: "Request too large", fix: "Send a smaller request (for example a smaller report file)." },
-  listing_disabled: {
-    title: "Listing is off on this server",
-    fix: "This public server only shows the datasets and analyses created in your own browser.",
-  },
-  owner_token_required: {
-    title: "Only the creator can do this",
-    fix: "Deleting or cancelling needs the owner token, which only the browser that created the item has.",
-  },
-  owner_token_invalid: {
-    title: "Not the owner",
-    fix: "The owner token does not match. Use the browser that created this item.",
-  },
-  no_route: {
-    title: "No corridor found",
-    fix: "Turn off red-zone avoidance, lower the cruise height clearance or widen the study area, then try again.",
-  },
-  invalid_coordinates: {
-    title: "Coordinates not understood",
-    fix: "Type latitude, longitude in degrees, e.g. 12.9716, 77.5946 or 12°58′17.8″N 77°35′40.6″E, one point per line.",
-  },
-  demo_unavailable: {
-    title: "Not available in the demo",
-    fix: "Paste GeoJSON or coordinates instead, or run AirBrief yourself to read WKT.",
-  },
-  bundle_too_large: {
-    title: "Bundle too large",
-    fix: "Include fewer analyses, or ones with smaller grids, in the brief and download it again.",
-  },
-};
+const FIX_BY_CODE: Record<string, { title: string; fix: string }> = app.apiErrors;
 
 /** Turn any thrown value into `{title, message, fix, retryable, code}` for ErrorState. */
 export function describeError(error: unknown): ErrorDescription {
@@ -264,12 +160,12 @@ export function describeError(error: unknown): ErrorDescription {
     const retryAfter = error.details?.retry_after_s;
     const rateFix =
       error.code === "rate_limited" && typeof retryAfter === "number" && Number.isFinite(retryAfter)
-        ? `Wait ${Math.ceil(retryAfter)} s and try again.`
+        ? tr("app.api.rateWait", { seconds: Math.ceil(retryAfter) })
         : null;
     return {
-      title: known?.title ?? "Something went wrong",
+      title: known?.title ?? tr("app.api.failed"),
       message: error.message,
-      fix: rateFix ?? known?.fix ?? (error.retryable ? "Retry in a moment." : "Check your input and try again."),
+      fix: rateFix ?? known?.fix ?? (error.retryable ? tr("app.api.retrySoon") : tr("app.api.checkInput")),
       retryable: error.retryable || error.code === "fetch_failed",
       code: error.code,
     };
@@ -278,18 +174,18 @@ export function describeError(error: unknown): ErrorDescription {
     // An ApiErrorInfo stored on FileInfo / AnalysisInfo.
     const known = FIX_BY_CODE[error.code];
     return {
-      title: known?.title ?? "Something went wrong",
+      title: known?.title ?? tr("app.api.failed"),
       message: error.message,
-      fix: known?.fix ?? "Check your input and try again.",
+      fix: known?.fix ?? tr("app.api.checkInput"),
       retryable: error.code === "internal_error" || error.code === "interrupted",
       code: error.code,
     };
   }
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "Unknown error";
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : tr("app.api.unknown");
   return {
-    title: "Something went wrong",
+    title: tr("app.api.failed"),
     message,
-    fix: "Retry. If it keeps failing, reload the page.",
+    fix: tr("app.api.reload"),
     retryable: true,
     code: "unknown",
   };
@@ -382,7 +278,7 @@ async function demo<T>(path: string, signal?: AbortSignal): Promise<T> {
       } catch (cause) {
         throw networkError(cause);
       }
-      if (res.status === 404) throw new ApiError(404, "not_found", "This item is not part of the demo.");
+      if (res.status === 404) throw new ApiError(404, "not_found", tr("app.api.notInDemo"));
       const parsed = await parseBody(res);
       if (!res.ok) throw errorFromBody(res.status, parsed);
       return parsed;
@@ -391,10 +287,10 @@ async function demo<T>(path: string, signal?: AbortSignal): Promise<T> {
     pending.catch(() => demoCache.delete(url));
   }
   if (signal) {
-    if (signal.aborted) throw new ApiError(0, "aborted", "The request was cancelled.");
+    if (signal.aborted) throw new ApiError(0, "aborted", tr("app.api.cancelled"));
     const shared = pending;
     return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(new ApiError(0, "aborted", "The request was cancelled."));
+      const onAbort = () => reject(new ApiError(0, "aborted", tr("app.api.cancelled")));
       signal.addEventListener("abort", onAbort, { once: true });
       shared.then(
         (value) => {
@@ -412,7 +308,7 @@ async function demo<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 function demoReadonly(action: string): ApiError {
-  return new ApiError(403, "demo_readonly", `${action} is not available in the read-only demo.`);
+  return new ApiError(403, "demo_readonly", tr("app.api.demoReadonly", { action }));
 }
 
 function paginate<T>(items: T[], limit?: number, offset?: number): T[] {
@@ -532,7 +428,7 @@ export async function downloadExport(url: string): Promise<{ blob: Blob; filenam
 
 /** DELETE /api/files/{id}/ */
 export async function deleteFile(id: string, ownerToken?: string | null): Promise<void> {
-  if (DEMO_MODE) throw demoReadonly("Deleting datasets");
+  if (DEMO_MODE) throw demoReadonly(tr("app.api.demoAction.deleteDatasets"));
   await request<null>(`/api/files/${encodeURIComponent(id)}/`, { method: "DELETE", headers: ownerHeaders(ownerToken) });
 }
 
@@ -581,7 +477,7 @@ export interface UploadOptions {
  * (poll with `useFile`).
  */
 export function uploadFile(file: File, options: UploadOptions = {}): Promise<FileInfo> {
-  if (DEMO_MODE) return Promise.reject(demoReadonly("Uploading files"));
+  if (DEMO_MODE) return Promise.reject(demoReadonly(tr("app.api.demoAction.upload")));
   return new Promise<FileInfo>((resolve, reject) => {
     const form = new FormData();
     form.append("file", file, file.name);
@@ -634,16 +530,16 @@ export function uploadFile(file: File, options: UploadOptions = {}): Promise<Fil
     };
     xhr.onabort = () => {
       cleanup();
-      reject(new ApiError(0, "aborted", "The upload was cancelled."));
+      reject(new ApiError(0, "aborted", tr("app.api.uploadCancelled")));
     };
     xhr.ontimeout = () => {
       cleanup();
-      reject(new ApiError(0, "network_error", "The upload timed out."));
+      reject(new ApiError(0, "network_error", tr("app.api.uploadTimeout")));
     };
 
     if (options.signal?.aborted) {
       cleanup();
-      reject(new ApiError(0, "aborted", "The upload was cancelled."));
+      reject(new ApiError(0, "aborted", tr("app.api.uploadCancelled")));
       return;
     }
     xhr.send(form);
@@ -661,9 +557,9 @@ export async function loadSample(name: string): Promise<FileInfo> {
   if (DEMO_MODE) {
     const samples = await demo<SampleInfo[]>("samples.json");
     const sample = samples.find((s) => s.name === name);
-    if (!sample) throw new ApiError(404, "not_found", `Sample "${name}" is not part of the demo.`);
+    if (!sample) throw new ApiError(404, "not_found", tr("app.api.sampleMissing", { name }));
     if (!sample.dataset_id) {
-      throw new ApiError(404, "not_found", `Sample "${name}" has no pre-built dataset in the demo.`);
+      throw new ApiError(404, "not_found", tr("app.api.sampleNoDataset", { name }));
     }
     return getFile(sample.dataset_id);
   }
@@ -688,7 +584,7 @@ export async function createAnalysis<K extends AnalysisKind>(
   body: AnalysisRequest<K>,
   datasetToken?: string | null,
 ): Promise<AnalysisInfo<K>> {
-  if (DEMO_MODE) throw demoReadonly("Running new analyses");
+  if (DEMO_MODE) throw demoReadonly(tr("app.api.demoAction.run"));
   return request<AnalysisInfo<K>>("/api/analyses/", { method: "POST", json: body, headers: ownerHeaders(datasetToken) });
 }
 
@@ -727,13 +623,13 @@ export async function getAnalysis(id: string, signal?: AbortSignal): Promise<Ana
 
 /** POST /api/analyses/{id}/cancel/ (202) */
 export async function cancelAnalysis(id: string, ownerToken?: string | null): Promise<void> {
-  if (DEMO_MODE) throw demoReadonly("Cancelling analyses");
+  if (DEMO_MODE) throw demoReadonly(tr("app.api.demoAction.cancel"));
   await request<unknown>(`/api/analyses/${encodeURIComponent(id)}/cancel/`, { method: "POST", headers: ownerHeaders(ownerToken) });
 }
 
 /** DELETE /api/analyses/{id}/ (204) */
 export async function deleteAnalysis(id: string, ownerToken?: string | null): Promise<void> {
-  if (DEMO_MODE) throw demoReadonly("Deleting analyses");
+  if (DEMO_MODE) throw demoReadonly(tr("app.api.demoAction.deleteAnalyses"));
   await request<null>(`/api/analyses/${encodeURIComponent(id)}/`, { method: "DELETE", headers: ownerHeaders(ownerToken) });
 }
 
@@ -756,7 +652,7 @@ export function analysisExportUrl(
 
 /** GET /api/analyses/{id}/export/tables/ — the CSV tables of an analysis (the API only: none in the demo). */
 export async function getAnalysisTables(id: string, signal?: AbortSignal): Promise<ExportTableInfo[]> {
-  if (DEMO_MODE) throw new ApiError(0, "demo_unavailable", "CSV tables are built by the AirBrief API.");
+  if (DEMO_MODE) throw new ApiError(0, "demo_unavailable", tr("app.api.csvTables"));
   return request<ExportTableInfo[]>(`/api/analyses/${encodeURIComponent(id)}/export/tables/`, { signal });
 }
 
@@ -777,7 +673,7 @@ export async function createBrief(body: BriefRequest, signal?: AbortSignal): Pro
 
 /** POST /api/briefs/bundle/ → the zip and its file name (the API only). */
 export async function downloadBriefBundle(body: BriefRequest): Promise<{ blob: Blob; filename: string }> {
-  if (DEMO_MODE) throw demoReadonly("Downloading the brief bundle");
+  if (DEMO_MODE) throw demoReadonly(tr("app.api.demoAction.bundle"));
   let res: Response;
   try {
     res = await fetch(apiUrl("/api/briefs/bundle/"), {
@@ -797,7 +693,7 @@ export async function downloadBriefBundle(body: BriefRequest): Promise<{ blob: B
 
 /** POST /api/flightmd/fetch/ {url} → the FlightMD report JSON (server-side, SSRF-guarded). */
 export async function fetchFlightmd(url: string): Promise<Record<string, unknown>> {
-  if (DEMO_MODE) throw demoReadonly("Fetching FlightMD reports");
+  if (DEMO_MODE) throw demoReadonly(tr("app.api.demoAction.flightmd"));
   return request<Record<string, unknown>>("/api/flightmd/fetch/", { method: "POST", json: { url } });
 }
 
@@ -822,7 +718,7 @@ export async function getContext(
   if (DEMO_MODE) {
     // the export has the default rings only
     const all = await demoContextFile(signal);
-    if (!all) throw new ApiError(404, "not_found", "Context layers are not part of this demo build.");
+    if (!all) throw new ApiError(404, "not_found", tr("app.api.contextLayers"));
     return demoContext(all, params.bbox, params.layers);
   }
   return request<ContextResponse>("/api/context/", {
@@ -846,7 +742,7 @@ export async function getPlaces(q: string, limit = 10, signal?: AbortSignal): Pr
 export async function parseGeometry(body: GeometryParseRequest): Promise<GeometryParseResponse> {
   if (DEMO_MODE) {
     if (/^\s*(SRID\s*=|POINT|LINESTRING|POLYGON|MULTI|GEOMETRYCOLLECTION)/i.test(body.text)) {
-      throw new ApiError(0, "demo_unavailable", "Reading WKT needs the AirBrief API; the static demo reads GeoJSON and coordinates.");
+      throw new ApiError(0, "demo_unavailable", tr("app.api.wkt"));
     }
     try {
       return demoParseGeometry(body.text, body.shape ?? "auto");
@@ -855,6 +751,23 @@ export async function parseGeometry(body: GeometryParseRequest): Promise<Geometr
     }
   }
   return request<GeometryParseResponse>("/api/geometry/parse/", { method: "POST", json: body });
+}
+
+/** GET /api/datapacks/build/ — the pack build running, or the last one (null: none yet). */
+export async function getPackBuild(signal?: AbortSignal): Promise<PackBuild | null> {
+  if (DEMO_MODE) return null;
+  return request<PackBuild | null>("/api/datapacks/build/", { signal });
+}
+
+/** POST /api/datapacks/build/ */
+export async function startPackBuild(body: PackBuildRequest): Promise<PackBuild> {
+  if (DEMO_MODE) throw demoReadonly(tr("app.api.demoAction.buildPack"));
+  return request<PackBuild>("/api/datapacks/build/", { method: "POST", json: body });
+}
+
+/** DELETE /api/datapacks/build/ */
+export async function cancelPackBuild(): Promise<PackBuild> {
+  return request<PackBuild>("/api/datapacks/build/", { method: "DELETE" });
 }
 
 /** Everything above as one object, convenient for injection in tests. */

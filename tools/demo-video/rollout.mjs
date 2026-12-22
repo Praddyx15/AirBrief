@@ -8,8 +8,8 @@
  * the report's link filled in. Same apps, log and pack as flightmd.mjs (see its header).
  */
 
-import { FLIGHT, flightLogFile, setup as flightmdSetup, useSwissRules } from "./flightmd.mjs";
-import { kpi, openWorkspace, view } from "./scenes.mjs";
+import { FLIGHT, flightLogFile, setup as flightmdSetup } from "./flightmd.mjs";
+import { ending, kpi, openWorkspace, view } from "./scenes.mjs";
 
 export const FIXTURES = {};
 export const PACKS = ["zurich"];
@@ -59,7 +59,6 @@ export function buildScenes({ dataNote, config }) {
         // the brief needs a check to report: the airspace check of the planned area, off camera
         const check = page.getByRole("button", { name: "Check airspace", exact: true });
         await openWorkspace(s, page, view(ids, "area", "airspace"), check);
-        await useSwissRules(page);
         await check.click();
         await page.getByRole("group", { name: "Airspace summary", exact: true }).waitFor({ timeout: 180_000 });
         await s.goto(`/w/report?d=${encodeURIComponent(ids.area)}&mode=brief`, page.getByRole("button", { name: "Create brief", exact: true }));
@@ -98,10 +97,11 @@ export function buildScenes({ dataNote, config }) {
     },
     {
       id: "report",
-      say: "The report keeps the brief, so the flight traces back to its plan.",
+      say: "The report keeps the brief, and Open in AirBrief takes you straight back to it.",
+      speak: "The report keeps the brief, and Open in Air Brief takes you straight back to it.",
       run: async ({ s, page }) => {
         await s.hold(0.3);
-        await s.spotlight(page.locator("dt", { hasText: "Planning brief" }).locator(".."), "The brief this flight was planned with");
+        await s.spotlight(page.locator("dt", { hasText: "Planning brief" }).locator(".."), "The brief it was planned with, one click away");
       },
     },
     {
@@ -128,7 +128,6 @@ export function buildScenes({ dataNote, config }) {
       prepare: async ({ s, page }) => {
         await s.goto(run.audit, page.getByRole("button", { name: "Audit flight", exact: true }));
         await s.tilesQuiet();
-        await useSwissRules(page);
         await page.getByLabel("FlightMD report link").scrollIntoViewIfNeeded();
       },
       run: async ({ s, page }) => {
@@ -198,23 +197,14 @@ export function buildScenes({ dataNote, config }) {
         });
       },
     },
-    {
-      id: "end",
-      say: "Both are free and open source, on GitHub.",
-      tail: 2.0,
-      prepare: async ({ s }) => {
-        await s.card({});
-      },
-      run: async ({ s }) => {
-        await s.card({
-          wordmark: "FlightMD + AirBrief",
-          title: "Now linked both ways.",
-          cta: repos,
-          footnote:
-            "Flight: a public PX4 log from FlightMD's test corpus, flown hardware-in-the-loop at PX4's simulated Zurich home. " +
-            `${dataNote} Results are indicative and do not replace official authorisation.`,
-        });
-      },
-    },
+    ending({
+      cta: repos,
+      ctaLabel: "Try both free",
+      dataNote,
+      wordmark: "FlightMD + AirBrief",
+      title: "Before the flight, and after.",
+      credits: "Flight: a public PX4 log from FlightMD's test corpus, flown hardware-in-the-loop at PX4's simulated Zurich home. ",
+      home: false,
+    }),
   ];
 }

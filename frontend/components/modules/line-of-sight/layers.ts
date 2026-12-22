@@ -8,22 +8,23 @@
 import type { PickingInfo } from "@deck.gl/core";
 import { toneRgba } from "@/lib/colors";
 import { formatArea, formatHeight, formatLength, formatNumber, formatPercent } from "@/lib/format";
+import { tr } from "@/lib/messages";
 import type { LegendSpec, ModuleLayerContext, ModuleLayerInfo, ModuleLayerOutput } from "@/lib/modules";
 import { useUi } from "@/lib/store";
 import type { AnalysisInfo, FeatureCollection, Geometry, LineOfSightResult, LosObserver, LosRadioPath } from "@/lib/types";
 import { derived, geoJsonLayer, hatchZoneLayer, mapPalette, pathLayer, pointLayer, textLabelLayer } from "@/components/map/layers/common";
 import { currentUnits, resultLayer } from "../shared";
-import { ROLE_LABEL, formatFrequency, pathKey, radioBand, radioBandLabel } from "./model";
+import { RADIO_NOTE, ROLE_LABEL, formatFrequency, pathKey, radioBand, radioBandLabel } from "./model";
 
 export const LOS_LAYERS: readonly ModuleLayerInfo[] = [
-  { id: "line-of-sight:visible", label: "Visible area", resultLayer: "visible" },
-  { id: "line-of-sight:hidden", label: "Hidden area", resultLayer: "hidden" },
-  { id: "line-of-sight:hidden-patch", label: "Largest hidden patch", resultLayer: "hidden_patch" },
-  { id: "line-of-sight:input", label: "Operation area or route", resultLayer: "input" },
-  { id: "line-of-sight:route", label: "Route visibility", resultLayer: "route" },
-  { id: "line-of-sight:radio", label: "Radio paths", resultLayer: "radio_paths" },
-  { id: "line-of-sight:vlos", label: "VLOS guidance ring", resultLayer: "vlos_guidance" },
-  { id: "line-of-sight:observers", label: "Pilot, observers and ground station", resultLayer: "observers" },
+  { id: "line-of-sight:visible", label: tr("lineOfSight.layer.visible"), resultLayer: "visible" },
+  { id: "line-of-sight:hidden", label: tr("lineOfSight.layer.hidden"), resultLayer: "hidden" },
+  { id: "line-of-sight:hidden-patch", label: tr("lineOfSight.layer.hiddenPatch"), resultLayer: "hidden_patch" },
+  { id: "line-of-sight:input", label: tr("lineOfSight.layer.input"), resultLayer: "input" },
+  { id: "line-of-sight:route", label: tr("lineOfSight.layer.route"), resultLayer: "route" },
+  { id: "line-of-sight:radio", label: tr("lineOfSight.layer.radio"), resultLayer: "radio_paths" },
+  { id: "line-of-sight:vlos", label: tr("lineOfSight.layer.vlos"), resultLayer: "vlos_guidance" },
+  { id: "line-of-sight:observers", label: tr("lineOfSight.layer.observers"), resultLayer: "observers" },
 ];
 
 type AnyFc = FeatureCollection<Geometry | null, Record<string, unknown>>;
@@ -162,7 +163,7 @@ export function buildLineOfSightLayers(analysis: AnalysisInfo, ctx: ModuleLayerC
       id: "line-of-sight:vlos/labels",
       data: ringLabels,
       getPosition: (d) => d.position,
-      getText: (d) => `VLOS guidance ${formatLength(d.guidance, ctx.units)} (non-regulatory)`,
+      getText: (d) => tr("lineOfSight.ringLabel", { distance: formatLength(d.guidance, ctx.units) }),
       size: 11,
       baseline: "bottom",
       pixelOffset: [0, -4],
@@ -206,7 +207,8 @@ export function buildLineOfSightLayers(analysis: AnalysisInfo, ctx: ModuleLayerC
       id: "line-of-sight:observers/labels",
       data: result.observers,
       getPosition: (o) => [o.lon, o.lat],
-      getText: (o) => `${o.name}${o.assumed ? " (assumed)" : ""}${o.visible_pct === null ? "" : ` · ${formatPercent(o.visible_pct, { maximumFractionDigits: 0 })}`}`,
+      getText: (o) =>
+        `${o.assumed ? tr("lineOfSight.assumedName", { name: o.name }) : o.name}${o.visible_pct === null ? "" : ` · ${formatPercent(o.visible_pct, { maximumFractionDigits: 0 })}`}`,
       pixelOffset: [0, -18],
       size: 11,
       updateTriggers: [ctx.theme],
@@ -216,58 +218,60 @@ export function buildLineOfSightLayers(analysis: AnalysisInfo, ctx: ModuleLayerC
   const legends: LegendSpec[] = [
     {
       id: "line-of-sight:visible",
-      title: `Visibility at ${formatHeight(result.target_height_agl_m, ctx.units)} above ground`,
+      title: tr("lineOfSight.legend.visibility", { height: formatHeight(result.target_height_agl_m, ctx.units) }),
       kind: "categorical",
       layerId: "line-of-sight:visible",
       items: [
-        { label: "Seen by one pilot or observer", color: "var(--ok)" },
-        { label: "Seen by two or more", color: "var(--ok)", detail: "stronger tint" },
+        { label: tr("lineOfSight.legend.seenByOne"), color: "var(--ok)" },
+        { label: tr("lineOfSight.legend.seenByMore"), color: "var(--ok)", detail: tr("lineOfSight.legend.strongerTint") },
       ],
-      note: `Geometric evidence from a ${result.grid.dem_resolution_m ? `~${formatLength(result.grid.dem_resolution_m, ctx.units)} ` : ""}surface model, not a VLOS approval.`,
+      note: result.grid.dem_resolution_m
+        ? tr("lineOfSight.legend.evidenceResolution", { resolution: formatLength(result.grid.dem_resolution_m, ctx.units) })
+        : tr("lineOfSight.legend.evidence"),
     },
     {
       id: "line-of-sight:hidden",
-      title: "Hidden",
+      title: tr("lineOfSight.legend.hidden"),
       kind: "categorical",
       layerId: "line-of-sight:hidden",
-      items: [{ label: "Hidden from every pilot and observer (hatched)", color: "var(--warn)", zone: "yellow" }],
-      note: "Tint and hatch cover the whole analysed grid; the percentages count the operation area only.",
+      items: [{ label: tr("lineOfSight.legend.hiddenItem"), color: "var(--warn)", zone: "yellow" }],
+      note: tr("lineOfSight.legend.hiddenNote"),
     },
     {
       id: "line-of-sight:observers",
-      title: "Viewpoints",
+      title: tr("lineOfSight.legend.viewpoints"),
       kind: "categorical",
       layerId: "line-of-sight:observers",
       items: [
-        { label: "Pilot or visual observer", color: "var(--accent)", shape: "point" },
-        { label: "Ground station (radio)", color: "var(--warn)", shape: "point" },
-        { label: "VLOS guidance ring (non-regulatory)", color: "var(--text)", shape: "ring" },
+        { label: tr("lineOfSight.legend.pilotOrObserver"), color: "var(--accent)", shape: "point" },
+        { label: tr("lineOfSight.legend.station"), color: "var(--warn)", shape: "point" },
+        { label: tr("lineOfSight.legend.vlosRing"), color: "var(--text)", shape: "ring" },
       ],
     },
   ];
   if (radio && radio.paths.length > 0) {
     legends.push({
       id: "line-of-sight:radio",
-      title: `Radio paths, ${formatFrequency(radio.frequency_mhz)}`,
+      title: tr("lineOfSight.legend.radio", { frequency: formatFrequency(radio.frequency_mhz) }),
       kind: "categorical",
       layerId: "line-of-sight:radio",
       items: [
         { label: radioBandLabel("clear", threshold), color: "var(--ok)", shape: "line" },
-        { label: `Fresnel clearance below ${formatNumber(threshold)}%`, color: "var(--warn)", shape: "dashed-line" },
-        { label: "Line of sight cut", color: "var(--danger)", shape: "dashed-line" },
+        { label: tr("lineOfSight.legend.fresnelBelow", { threshold: formatNumber(threshold) }), color: "var(--warn)", shape: "dashed-line" },
+        { label: radioBandLabel("blocked", threshold), color: "var(--danger)", shape: "dashed-line" },
       ],
-      note: "Geometry only — not a link budget or coverage prediction.",
+      note: RADIO_NOTE,
     });
   }
   if (route.features.length > 0) {
     legends.push({
       id: "line-of-sight:route",
-      title: "Route",
+      title: tr("lineOfSight.legend.route"),
       kind: "categorical",
       layerId: "line-of-sight:route",
       items: [
-        { label: "Aircraft seen", color: "var(--ok)", shape: "line" },
-        { label: "Aircraft hidden", color: "var(--danger)", shape: "dashed-line" },
+        { label: tr("lineOfSight.legend.aircraftSeen"), color: "var(--ok)", shape: "line" },
+        { label: tr("lineOfSight.legend.aircraftHidden"), color: "var(--danger)", shape: "dashed-line" },
       ],
     });
   }
@@ -282,26 +286,43 @@ export function describeLineOfSightPick(info: PickingInfo): string | null {
   if (id.startsWith("line-of-sight:radio")) {
     const d = obj as unknown as PathDatum;
     if (!d.path) return null;
-    const clearance = d.path.worst_clearance_pct === null ? "no terrain data" : `worst clearance ${formatPercent(d.path.worst_clearance_pct, { maximumFractionDigits: 0 })}`;
-    return `${d.path.from_name} → ${d.path.to_name}: ${formatLength(d.path.distance_m, units)}, ${clearance}, FSPL ${formatNumber(d.path.fspl_db, { maximumFractionDigits: 1 })} dB`;
+    const clearance =
+      d.path.worst_clearance_pct === null
+        ? tr("lineOfSight.pick.noTerrain")
+        : tr("lineOfSight.pick.worstClearance", { pct: formatPercent(d.path.worst_clearance_pct, { maximumFractionDigits: 0 }) });
+    return tr("lineOfSight.pick.radio", {
+      from: d.path.from_name,
+      to: d.path.to_name,
+      distance: formatLength(d.path.distance_m, units),
+      clearance,
+      loss: formatNumber(d.path.fspl_db, { maximumFractionDigits: 1 }),
+    });
   }
   if (id.startsWith("line-of-sight:observers")) {
     const o = obj as unknown as LosObserver;
-    const seen = o.visible_pct === null ? "" : ` · sees ${formatPercent(o.visible_pct, { maximumFractionDigits: 1 })} of the area`;
-    return `${o.name} (${ROLE_LABEL[o.role]}${o.assumed ? ", assumed" : ""})${seen}`;
+    const seen = o.visible_pct === null ? "" : ` · ${tr("lineOfSight.pick.sees", { pct: formatPercent(o.visible_pct, { maximumFractionDigits: 1 }) })}`;
+    return `${tr(o.assumed ? "lineOfSight.pick.observerAssumed" : "lineOfSight.pick.observer", { name: o.name, role: ROLE_LABEL[o.role] })}${seen}`;
   }
   const props = (obj.properties ?? {}) as Record<string, unknown>;
   if (id === "line-of-sight:visible") {
     const n = Number(props.observers ?? 1);
-    return `Seen by ${n} pilot${n === 1 ? "" : "s"} or observer${n === 1 ? "" : "s"}`;
+    return tr("lineOfSight.pick.seenBy", { count: n });
   }
-  if (id.startsWith("line-of-sight:hidden-patch")) return `Largest hidden patch: ${formatArea(Number(props.area_m2), units)}`;
-  if (id.startsWith("line-of-sight:hidden")) return "Hidden from every pilot and observer";
+  if (id.startsWith("line-of-sight:hidden-patch")) return tr("lineOfSight.pick.hiddenPatch", { area: formatArea(Number(props.area_m2), units) });
+  if (id.startsWith("line-of-sight:hidden")) return tr("lineOfSight.pick.hidden");
   if (id.startsWith("line-of-sight:route")) {
     const p = props as RouteProps;
-    return `${p.visible ? "Seen" : "Hidden"}: ${formatLength(p.start_m ?? null, units)} to ${formatLength(p.end_m ?? null, units)} along the route`;
+    return tr(p.visible ? "lineOfSight.pick.routeSeen" : "lineOfSight.pick.routeHidden", {
+      from: formatLength(p.start_m ?? null, units),
+      to: formatLength(p.end_m ?? null, units),
+    });
   }
-  if (id.startsWith("line-of-sight:vlos")) return `VLOS guidance ${formatLength(Number(props.guidance_m), units)} from ${String(props.observer ?? "the pilot")} (non-regulatory)`;
+  if (id.startsWith("line-of-sight:vlos")) {
+    return tr("lineOfSight.pick.vlos", {
+      distance: formatLength(Number(props.guidance_m), units),
+      observer: String(props.observer ?? tr("lineOfSight.pick.thePilot")),
+    });
+  }
   return null;
 }
 

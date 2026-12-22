@@ -34,7 +34,10 @@ MAX_LIST_IDS = 100
 
 
 def parse_ids(text: str | None) -> list[str] | None:
-    """Parse ``?ids=a,b,c`` (comma separated, at most :data:`MAX_LIST_IDS`), or None when absent."""
+    """Parse ``?ids=a,b,c`` (comma separated, at most :data:`MAX_LIST_IDS`), or None when absent.
+
+    @relation(LLR-API-014, scope=function)
+    """
     from ..errors import ApiError
 
     if text is None:
@@ -50,7 +53,10 @@ def parse_ids(text: str | None) -> list[str] | None:
 
 
 def require_scope(scoped: bool, allowed: bool, what: str) -> None:
-    """Refuse an unscoped listing when global listing is disabled (public instances)."""
+    """Refuse an unscoped listing when global listing is disabled (public instances).
+
+    @relation(LLR-API-014, scope=function)
+    """
     from ..errors import ApiError
 
     if not scoped and not allowed:

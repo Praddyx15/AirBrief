@@ -94,7 +94,10 @@ test.describe("workspace", () => {
   test("flight audit: FlightMD sample exceeds 120 m once", async ({ page }) => {
     await page.goto("/w/view?m=flight-audit&sample=flightmd_report_v15");
     await expect(page.getByText("GPS points")).toBeVisible();
+    const sent = page.waitForRequest((r) => r.url().endsWith("/api/analyses/") && r.method() === "POST");
     await page.getByRole("button", { name: "Audit flight" }).click();
+    // rules nobody picked are left to the API, which takes them from the pack under the track
+    expect((await sent).postDataJSON().params).not.toHaveProperty("zone_profile");
     await expect(page.getByText("Exceedances (1)")).toBeVisible({ timeout: 90_000 });
     await expectNoSeriousA11yViolations(page);
   });

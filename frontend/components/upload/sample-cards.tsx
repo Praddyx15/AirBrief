@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CopyPlus, Download, Loader2, Route } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
@@ -43,6 +44,7 @@ function SampleCard({
   onOpen: () => void;
   onOpenCopy: () => void;
 }) {
+  const t = useTranslations("upload.samples");
   const moduleId = sampleModule(sample);
   const download = sampleDownloadUrl(sample);
   const file = sample.filename.split("/").pop() ?? sample.filename;
@@ -62,27 +64,30 @@ function SampleCard({
       <p className="truncate font-mono text-xs text-fg-muted">{file}</p>
       {existing ? (
         <p className="text-xs text-fg-muted">
-          Opens your copy from <time dateTime={existing.created_at}>{formatRelative(existing.created_at)}</time>.
+          {t.rich("opensCopy", {
+            when: formatRelative(existing.created_at),
+            time: (chunks) => <time dateTime={existing.created_at}>{chunks}</time>,
+          })}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" onClick={onOpen} disabled={disabled} aria-busy={pending || undefined}>
           {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : null}
-          {pending ? "Opening…" : "Open"}
-          <span className="sr-only"> sample {sample.title}</span>
+          {pending ? t("opening") : t("open")}
+          <span className="sr-only"> {t("openSr", { title: sample.title })}</span>
         </Button>
         {existing ? (
           <Button size="sm" variant="ghost" onClick={onOpenCopy} disabled={disabled}>
             <CopyPlus aria-hidden />
-            New copy
-            <span className="sr-only"> of sample {sample.title}</span>
+            {t("newCopy")}
+            <span className="sr-only"> {t("newCopySr", { title: sample.title })}</span>
           </Button>
         ) : null}
         {download ? (
           <Button size="sm" variant="ghost" asChild>
             <a href={download} download={file}>
               <Download aria-hidden />
-              Download
+              {t("download")}
               <span className="sr-only"> {file}</span>
             </a>
           </Button>
@@ -108,6 +113,7 @@ function SkeletonCards({ count }: { count: number }) {
 }
 
 export function SampleCards({ className }: { className?: string }) {
+  const t = useTranslations("upload.samples");
   const router = useRouter();
   const samples = useSamples();
   // Same query (and cache entry) as the first page of Recent datasets.
@@ -209,19 +215,17 @@ export function SampleCards({ className }: { className?: string }) {
   const flightAuditCard = (
     <li className={cn(cardClass, "border-dashed")}>
       <div className="flex items-start justify-between gap-2">
-        <h4 className="text-sm font-semibold leading-snug">Audit a FlightMD flight</h4>
+        <h4 className="text-sm font-semibold leading-snug">{t("flightAuditTitle")}</h4>
         <Badge variant="outline" className="shrink-0">
           <Route aria-hidden />
-          Flight audit
+          {t("flightAudit")}
         </Badge>
       </div>
-      <p className="flex-1 text-sm leading-relaxed text-fg-muted">
-        Paste a FlightMD report URL or drop its JSON to check height above ground, the 120 m limit and zones crossed.
-      </p>
+      <p className="flex-1 text-sm leading-relaxed text-fg-muted">{t("flightAuditBody")}</p>
       <div>
         <Button size="sm" variant="secondary" asChild>
           <Link href={workspaceHref({ module: "flight-audit" })}>
-            Start a flight audit
+            {t("flightAuditStart")}
             <ArrowRight aria-hidden />
           </Link>
         </Button>
@@ -233,18 +237,15 @@ export function SampleCards({ className }: { className?: string }) {
     <section id="samples" aria-labelledby="samples-title" className={cn("scroll-mt-20 space-y-4", className)}>
       <div>
         <h2 id="samples-title" className="text-base font-semibold">
-          Start from a sample
+          {t("title")}
         </h2>
-        <p className="mt-1 text-sm text-fg-muted">
-          Each sample has a known answer, so you can check the numbers. Opening one creates a dataset, or reopens
-          your copy.
-        </p>
+        <p className="mt-1 text-sm text-fg-muted">{t("intro")}</p>
       </div>
 
       {failed ? (
         <ErrorState
           error={failed.error}
-          title={`Could not open "${failed.title}"`}
+          title={t("openFailed", { title: failed.title })}
           onRetry={() => {
             const sample = samples.data?.find((s) => s.name === failed.name);
             if (sample) open(sample, { fresh: true });
@@ -256,7 +257,7 @@ export function SampleCards({ className }: { className?: string }) {
       {samples.isPending ? (
         <div className="space-y-3" aria-busy="true">
           <span className="sr-only" role="status">
-            Loading samples…
+            {t("loading")}
           </span>
           <SkeletonCards count={3} />
         </div>
@@ -271,7 +272,7 @@ export function SampleCards({ className }: { className?: string }) {
             <div className="space-y-2">
               <h3 className="flex items-center gap-2 text-sm font-medium text-fg-muted">
                 <ModuleIcon module="measure" className="size-4" />
-                Measure
+                {t("measure")}
               </h3>
               {renderGroup(groups.measure)}
             </div>
@@ -279,7 +280,7 @@ export function SampleCards({ className }: { className?: string }) {
           <div className="space-y-2">
             <h3 className="flex items-center gap-2 text-sm font-medium text-fg-muted">
               <ModuleIcon module="airspace" className="size-4" />
-              Modules
+              {t("modules")}
             </h3>
             {renderGroup(groups.modules, flightAuditCard)}
           </div>

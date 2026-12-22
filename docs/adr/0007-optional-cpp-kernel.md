@@ -8,8 +8,8 @@
 
 Drone-show validation checks the minimum 3D separation between every pair of drones at 10 Hz over
 the whole show. For 50 drones over a few minutes that is millions of pair-distance checks. Bulk
-point-in-zone tests also appear in several modules. A compiled kernel is faster, and it gives the
-suite a C++ path that can later move into a UAOP service. But a required compiler would make
+point-in-zone tests also appear in several modules. A compiled kernel is faster, and it gives
+AirBrief a C++ path that can later move into a UAOP service. But a required compiler would make
 installation much harder, especially on Windows, which conflicts with the native-first,
 zero-friction goal.
 
@@ -30,7 +30,7 @@ zero-friction goal.
 
 | Option | Why not |
 |---|---|
-| **Pure Python only** | Simpler, but no C++ story for the suite, and slower sweeps for large shows. |
+| **Pure Python only** | Simpler, but no C++ path towards UAOP, and slower sweeps for large shows. |
 | **C++ required** | Fastest everywhere, but installation then needs a compiler and CMake, which breaks "pip install and run". |
 | **Cython or Numba** | Cython is a third language with its own build quirks; Numba adds a heavy JIT dependency and does not transfer into a UAOP C++ service. |
 | **pybind11** | Mature, but nanobind is smaller, compiles faster and produces smaller binaries for the same API. |

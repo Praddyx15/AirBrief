@@ -11,6 +11,7 @@
 import * as React from "react";
 import type { PickingInfo } from "@deck.gl/core";
 import { Crosshair, Pause, Play, Plane, SkipBack, SkipForward, Sparkles } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { DEMO_MODE } from "@/lib/api";
 import { formatArea, formatClock, formatCoord, formatDuration, formatHeight, formatLength, formatNumber, formatSpeed, heightParts, lengthParts, localizeUnits } from "@/lib/format";
 import {
@@ -23,6 +24,7 @@ import {
   type ModulePanelProps,
   type ModuleResultsProps,
 } from "@/lib/modules";
+import { tr } from "@/lib/messages";
 import { usePrefersReducedMotion } from "@/lib/motion";
 import { usePlan } from "@/lib/plan-store";
 import { PLAYBACK_SPEEDS, useUi, useUnits, type Units } from "@/lib/store";
@@ -72,40 +74,18 @@ import {
 } from "../shared";
 import { ResetFormButton, paramChoice, paramNumber, useFormFromAnalysis } from "../analysis-form";
 
-const VIOLATION_LABEL: Record<ShowViolation["kind"], string> = {
-  speed_h: "Horizontal speed",
-  climb: "Climb rate",
-  descent: "Descent rate",
-  acceleration: "Acceleration",
-  geofence: "Outside show box",
-  audience: "Inside audience buffer",
-  ceiling: "Above ceiling",
-  endurance: "Airborne longer than endurance",
-  low_altitude_motion: "Moving below navigation height",
-};
-
-const AUDIENCE_RULE_LABEL: Record<ShowAudienceRule, string> = {
-  fixed: "Fixed",
-  one_to_one: "1:1 height",
-  ballistic: "Ballistic",
-};
-
 const AUDIENCE_RULES: readonly ShowAudienceRule[] = ["fixed", "one_to_one", "ballistic"];
 
 type AltitudeChoice = "auto" | "relative" | "absolute";
-
-const ALTITUDE_LABEL: Record<AltitudeChoice, string> = {
-  auto: "From the file",
-  relative: "Relative to the origin",
-  absolute: "Above sea level",
-};
 
 /** "Peak / limit" of a violation in its own unit. */
 function violationValue(v: ShowViolation, units: Units): string {
   if (v.kind === "endurance") return `${formatDuration(v.peak_value)} / ${formatDuration(v.limit)}`;
   if (v.kind === "geofence" || v.kind === "audience") return `${formatLength(v.peak_value, units, { maximumFractionDigits: 2 })} / ${formatLength(v.limit, units, { maximumFractionDigits: 2 })}`;
   if (v.kind === "ceiling") return `${formatHeight(v.peak_value, units, { maximumFractionDigits: 2 })} / ${formatHeight(v.limit, units, { maximumFractionDigits: 2 })}`;
-  if (v.kind === "acceleration") return `${formatNumber(v.peak_value, { maximumFractionDigits: 2 })} / ${formatNumber(v.limit, { maximumFractionDigits: 2 })} m/s²`;
+  if (v.kind === "acceleration") {
+    return tr("shows.accelerationValue", { peak: formatNumber(v.peak_value, { maximumFractionDigits: 2 }), limit: formatNumber(v.limit, { maximumFractionDigits: 2 }) });
+  }
   return `${formatSpeed(v.peak_value, units)} / ${formatSpeed(v.limit, units)}`;
 }
 
@@ -210,6 +190,7 @@ const SHOW_DEFAULTS = {
 };
 
 function ShowsPanel({ file, features, analysis }: ModulePanelProps) {
+  const t = useTranslations("shows");
   const runner = useAnalysisRunner();
   const form = useFormErrors();
   const [minSep, setMinSep] = React.useState<number | null>(SHOW_DEFAULTS.minSep);
@@ -252,11 +233,11 @@ function ShowsPanel({ file, features, analysis }: ModulePanelProps) {
 
   const ready = file?.status === "COMPLETED";
   const disabledReason = !file
-    ? "Open a show file (KML with gx:Track per drone, or CSV drone_id,t,x,y,z)."
+    ? t("panel.noFile")
     : !ready
-      ? "Wait for the dataset to finish processing."
+      ? t("panel.processing")
       : trackCount === 0
-        ? "This dataset has no drone tracks."
+        ? t("panel.noTracks")
         : null;
 
   // The fields follow the analysis on screen (reopened, from History or a shared link); an
@@ -309,22 +290,22 @@ function ShowsPanel({ file, features, analysis }: ModulePanelProps) {
           setOriginSet(true);
           setOriginLon(Math.round(point[0] * 1e7) / 1e7);
           setOriginLat(Math.round(point[1] * 1e7) / 1e7);
-          announce(`Show origin set to ${formatCoord(point[0], point[1])}.`);
+          announce(t("panel.originSet", { coord: formatCoord(point[0], point[1]) }));
         }
       } else {
         // Escape, another plan tool, the coordinates dialog or a module's own map pick.
-        announce("Picking the origin was cancelled.");
+        announce(t("panel.pickCancelled"));
       }
     });
     return () => {
       stop();
       if (usePlan.getState().drawing === "pin") usePlan.getState().cancelDrawing();
     };
-  }, [picking]);
+  }, [picking, t]);
   const pickOnMap = () => {
     setPicking(true);
     usePlan.getState().startDrawing("pin");
-    announce("Click the map where the show origin is, or press Space to use the map centre. Escape cancels.");
+    announce(t("panel.pickPrompt"));
   };
 
   const onRun = form.guard(() => {
@@ -361,26 +342,23 @@ function ShowsPanel({ file, features, analysis }: ModulePanelProps) {
   });
 
   return (
-    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label="Drone-show validation">
-      <InputHint>
-        Tracks come from the dataset ({formatNumber(trackCount)} found). Polygons named &quot;Show box&quot; and &quot;Audience&quot; are
-        used for the site checks; without a show box, one is derived from the tracks.
-      </InputHint>
+    <form className="space-y-4 text-sm" onSubmit={(e) => e.preventDefault()} aria-label={t("panel.form")}>
+      <InputHint>{t("panel.tracks", { count: formatNumber(trackCount) })}</InputHint>
       <FormErrorSummary form={form} />
       <React.Fragment key={fieldsKey}>
-        <ModuleSection title="Safety limits">
-          <NumField label="Minimum separation" unit="m" value={minSep} onChange={setMinSep} min={0.1} max={100} step={0.1} form={form} />
-          <NumField label="Max horizontal speed" unit="m/s" value={hSpeed} onChange={setHSpeed} min={0.1} max={100} form={form} />
-          <NumField label="Max climb rate" unit="m/s" value={climb} onChange={setClimb} min={0.1} max={50} form={form} />
-          <NumField label="Max descent rate" unit="m/s" value={descent} onChange={setDescent} min={0.1} max={50} form={form} />
-          <NumField label="Max acceleration" unit="m/s²" value={accel} onChange={setAccel} min={0.1} max={100} form={form} />
-          <NumField label="Ceiling" unit="m" value={ceiling} onChange={setCeiling} min={1} max={2000} hint="Above the show origin." form={form} />
+        <ModuleSection title={t("panel.safetyLimits")}>
+          <NumField label={t("panel.minSeparation")} unit="m" value={minSep} onChange={setMinSep} min={0.1} max={100} step={0.1} form={form} />
+          <NumField label={t("panel.maxHorizontalSpeed")} unit="m/s" value={hSpeed} onChange={setHSpeed} min={0.1} max={100} form={form} />
+          <NumField label={t("panel.maxClimb")} unit="m/s" value={climb} onChange={setClimb} min={0.1} max={50} form={form} />
+          <NumField label={t("panel.maxDescent")} unit="m/s" value={descent} onChange={setDescent} min={0.1} max={50} form={form} />
+          <NumField label={t("panel.maxAcceleration")} unit="m/s²" value={accel} onChange={setAccel} min={0.1} max={100} form={form} />
+          <NumField label={t("panel.ceiling")} unit="m" value={ceiling} onChange={setCeiling} min={1} max={2000} hint={t("panel.ceilingHint")} form={form} />
         </ModuleSection>
 
-        <ModuleSection title="Audience">
+        <ModuleSection title={t("panel.audience")}>
           <div className="space-y-1.5">
             <p className="text-sm font-medium" id="show-audience-rule">
-              Audience distance
+              {t("panel.audienceDistance")}
             </p>
             <ToggleGroup
               type="single"
@@ -391,48 +369,44 @@ function ShowsPanel({ file, features, analysis }: ModulePanelProps) {
             >
               {AUDIENCE_RULES.map((r) => (
                 <ToggleGroupItem key={r} value={r}>
-                  {AUDIENCE_RULE_LABEL[r]}
+                  {t(`audienceRule.${r}`)}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
             <p id="show-audience-rule-hint" className="text-xs text-fg-muted">
-              {audienceRule === "fixed"
-                ? "A distance you set."
-                : audienceRule === "one_to_one"
-                  ? "The show's greatest height above the origin (the 1:1 rule)."
-                  : "Fall-out distance v·√(2h/g) from the show's greatest height and horizontal speed (no drag)."}
+              {t(`panel.ruleHint.${audienceRule}`)}
             </p>
           </div>
           {audienceRule === "fixed" ? (
-            <NumField label="Audience buffer" unit="m" value={audienceBuffer} onChange={setAudienceBuffer} min={0} max={2000} form={form} />
+            <NumField label={t("panel.audienceBuffer")} unit="m" value={audienceBuffer} onChange={setAudienceBuffer} min={0} max={2000} form={form} />
           ) : null}
           <NumField
-            label="Safety factor"
+            label={t("panel.safetyFactor")}
             unit="%"
             value={breachPct}
             onChange={setBreachPct}
             min={0}
             max={500}
-            presets={{ metric: [0, 25, 50], label: "Safety factor presets" }}
-            hint="Added to the audience distance (e.g. +50 %): a margin you choose, not a regulatory value."
+            presets={{ metric: [0, 25, 50], label: t("panel.safetyFactorPresets") }}
+            hint={t("panel.safetyFactorHint")}
             form={form}
           />
           <NumField
-            label="Derived show box margin"
+            label={t("panel.boxMargin")}
             unit="m"
             value={boxMargin}
             onChange={setBoxMargin}
             min={0.1}
             max={500}
-            hint={hasShowBox ? "Not used: the dataset has a “Show box” polygon." : "Added around the tracks' extent when there is no “Show box” polygon."}
+            hint={hasShowBox ? t("panel.boxMarginUnused") : t("panel.boxMarginHint")}
             form={form}
           />
         </ModuleSection>
 
-        <ModuleSection title="Pads and endurance">
-          <NumField label="Minimum pad spacing" unit="m" value={padSpacing} onChange={setPadSpacing} min={0.1} max={100} step={0.1} hint="Between drones on the ground at take-off and at landing." form={form} />
+        <ModuleSection title={t("panel.padsEndurance")}>
+          <NumField label={t("panel.padSpacing")} unit="m" value={padSpacing} onChange={setPadSpacing} min={0.1} max={100} step={0.1} hint={t("panel.padSpacingHint")} form={form} />
           <NumField
-            label="Endurance per drone"
+            label={t("panel.endurance")}
             unit="s"
             value={endurance}
             onChange={setEndurance}
@@ -440,14 +414,14 @@ function ShowsPanel({ file, features, analysis }: ModulePanelProps) {
             max={36_000}
             optional
             integer
-            hint="Airborne time a battery allows; leave empty to skip."
+            hint={t("panel.enduranceHint")}
             form={form}
           />
         </ModuleSection>
 
-        <ModuleSection title="Origin and heights">
+        <ModuleSection title={t("panel.originHeights")}>
           <div className="space-y-1.5">
-            <Label htmlFor="show-altitude">Track heights</Label>
+            <Label htmlFor="show-altitude">{t("panel.trackHeights")}</Label>
             <Select value={altitudeChoice} onValueChange={(v) => setAltitudeChoice(v === "relative" || v === "absolute" ? v : "auto")}>
               <SelectTrigger id="show-altitude" aria-describedby="show-altitude-hint">
                 <SelectValue />
@@ -455,43 +429,42 @@ function ShowsPanel({ file, features, analysis }: ModulePanelProps) {
               <SelectContent>
                 {(["auto", "relative", "absolute"] as const).map((c) => (
                   <SelectItem key={c} value={c}>
-                    {ALTITUDE_LABEL[c]}
+                    {t(`altitude.${c}`)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <p id="show-altitude-hint" className="text-xs text-fg-muted">
-              “From the file” uses its altitude mode: absolute altitudes are measured from the lowest take-off pad. Above sea level
-              subtracts the origin&apos;s ground altitude.
+              {t("panel.trackHeightsHint")}
             </p>
           </div>
           <SwitchField
-            label="Set the origin"
+            label={t("panel.setOrigin")}
             checked={originSet}
             onChange={(on) => {
               setOriginSet(on);
               // The fields (and the map pick) go away with the switch: end a pending pick too.
               if (!on && picking && usePlan.getState().drawing === "pin") usePlan.getState().cancelDrawing();
             }}
-            hint="Otherwise the origin is the mean first position (or, for absolute altitudes, the take-off pads)."
+            hint={t("panel.setOriginHint")}
           />
           {originSet ? (
             <div className="space-y-3">
-              <NumField label="Origin longitude" unit="°" value={originLon} onChange={setOriginLon} min={-180} max={180} step={0.0001} decimals={7} form={form} />
-              <NumField label="Origin latitude" unit="°" value={originLat} onChange={setOriginLat} min={-90} max={90} step={0.0001} decimals={7} form={form} />
+              <NumField label={t("panel.originLongitude")} unit="°" value={originLon} onChange={setOriginLon} min={-180} max={180} step={0.0001} decimals={7} form={form} />
+              <NumField label={t("panel.originLatitude")} unit="°" value={originLat} onChange={setOriginLat} min={-90} max={90} step={0.0001} decimals={7} form={form} />
               <NumField
-                label="Origin ground altitude"
+                label={t("panel.originGround")}
                 unit="m"
                 value={originGround}
                 onChange={setOriginGround}
                 min={-500}
                 max={9000}
                 optional
-                hint="Above sea level; used with absolute altitudes. Leave empty to measure from the lowest take-off position."
+                hint={t("panel.originGroundHint")}
                 form={form}
               />
               <Button type="button" variant="outline" size="sm" className="w-full" onClick={pickOnMap} disabled={picking}>
-                <Crosshair aria-hidden /> {picking ? "Click the map…" : "Pick the origin on the map"}
+                <Crosshair aria-hidden /> {picking ? t("panel.picking") : t("panel.pickOrigin")}
               </Button>
             </div>
           ) : null}
@@ -499,64 +472,65 @@ function ShowsPanel({ file, features, analysis }: ModulePanelProps) {
 
         <Advanced form={form}>
           <NumField
-            label="Minimum navigation height"
+            label={t("panel.minNavigation")}
             unit="m"
             value={minNavAltitude}
             onChange={setMinNavAltitude}
             min={0.1}
             max={500}
             optional
-            hint="Flags horizontal motion below this height (drones should climb vertically first); leave empty to skip."
+            hint={t("panel.minNavigationHint")}
             form={form}
           />
           {minNavAltitude !== null ? (
-            <NumField label="Horizontal speed tolerance" unit="m/s" value={lowSpeedTolerance} onChange={setLowSpeedTolerance} min={0.01} max={20} step={0.1} form={form} />
+            <NumField label={t("panel.speedTolerance")} unit="m/s" value={lowSpeedTolerance} onChange={setLowSpeedTolerance} min={0.01} max={20} step={0.1} form={form} />
           ) : null}
-          <NumField label="Check sample rate" unit="Hz" value={sampleRate} onChange={setSampleRate} min={1} max={50} step={0.5} decimals={1} form={form} />
+          <NumField label={t("panel.sampleRate")} unit="Hz" value={sampleRate} onChange={setSampleRate} min={1} max={50} step={0.5} decimals={1} form={form} />
           <NumField
-            label="Dynamics window"
+            label={t("panel.dynamicsWindow")}
             unit="s"
             value={dynamicsWindow}
             onChange={setDynamicsWindow}
             min={0.1}
             max={10}
             step={0.1}
-            hint="Speeds, climb rates and accelerations are averaged over this window; a longer one smooths peaks away (the brief flags more than 1 s)."
+            hint={t("panel.dynamicsWindowHint")}
             form={form}
           />
           <NumField
-            label="Airborne threshold"
+            label={t("panel.airborneThreshold")}
             unit="m"
             value={airborneThreshold}
             onChange={setAirborneThreshold}
             min={0}
             max={50}
             step={0.5}
-            hint="Drones at or below this height count as on the ground: no separation check, and pads are measured there (the brief flags more than 1 m)."
+            hint={t("panel.airborneThresholdHint")}
             form={form}
           />
           <NumField
-            label="Events listed"
+            label={t("panel.maxEvents")}
             value={maxEvents}
             onChange={setMaxEvents}
             min={1}
             max={10_000}
             decimals={0}
             integer
-            hint="Most conflicts and violations listed (conflicts first); the result says when more were found."
+            hint={t("panel.maxEventsHint")}
             form={form}
           />
-          <NumField label="Playback frame rate" unit="Hz" value={playbackRate} onChange={setPlaybackRate} min={0.5} max={20} form={form} />
+          <NumField label={t("panel.playbackRate")} unit="Hz" value={playbackRate} onChange={setPlaybackRate} min={0.5} max={20} form={form} />
         </Advanced>
       </React.Fragment>
-      {runner.error ? <ErrorState compact error={runner.error} title="Show validation could not start" onRetry={disabledReason ? undefined : onRun} retrying={runner.isPending} /> : null}
-      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label="Validate show" />
+      {runner.error ? <ErrorState compact error={runner.error} title={t("panel.couldNotStart")} onRetry={disabledReason ? undefined : onRun} retrying={runner.isPending} /> : null}
+      <RunButton onRun={onRun} pending={runner.isPending} disabledReason={disabledReason} label={t("panel.run")} />
       <ResetFormButton onReset={() => setFields({})} />
     </form>
   );
 }
 
 function TransportBar({ result }: { result: ShowResult }) {
+  const t = useTranslations("shows.playback");
   const { start, end, step } = showBounds(result.frames);
   const playback = useUi((s) => s.playback);
   const setPlaying = useUi((s) => s.setPlaying);
@@ -588,7 +562,7 @@ function TransportBar({ result }: { result: ShowResult }) {
         setPlaybackTime(end);
         setPlaying(false);
         setTime(end);
-        announce("Playback finished.");
+        announce(t("finished"));
         return;
       }
       setPlaybackTime(next);
@@ -596,7 +570,7 @@ function TransportBar({ result }: { result: ShowResult }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playback.playing, end, setPlaybackTime, setPlaying, setTime]);
+  }, [playback.playing, end, setPlaybackTime, setPlaying, setTime, t]);
 
   const seek = React.useCallback(
     (t: number) => {
@@ -645,20 +619,20 @@ function TransportBar({ result }: { result: ShowResult }) {
   return (
     <div
       role="group"
-      aria-label="Show playback"
+      aria-label={t("group")}
       className="space-y-2 rounded border border-border bg-surface p-2"
       onKeyDown={onKeyDown}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="icon-sm" variant="outline" aria-label="Previous frame" onClick={() => { setPlaying(false); seek(playback.time - step); }}>
+        <Button type="button" size="icon-sm" variant="outline" aria-label={t("previousFrame")} onClick={() => { setPlaying(false); seek(playback.time - step); }}>
           <SkipBack aria-hidden />
         </Button>
         {/* A plain button whose label says what it does (not a toggle: its name changes with the state). */}
         <Button type="button" size="sm" onClick={toggle}>
           {playback.playing ? <Pause aria-hidden /> : <Play aria-hidden />}
-          {playback.playing ? "Pause" : "Play"}
+          {playback.playing ? t("pause") : t("play")}
         </Button>
-        <Button type="button" size="icon-sm" variant="outline" aria-label="Next frame" onClick={() => { setPlaying(false); seek(playback.time + step); }}>
+        <Button type="button" size="icon-sm" variant="outline" aria-label={t("nextFrame")} onClick={() => { setPlaying(false); seek(playback.time + step); }}>
           <SkipForward aria-hidden />
         </Button>
         <span className="num text-sm" aria-live="off">
@@ -666,7 +640,7 @@ function TransportBar({ result }: { result: ShowResult }) {
         </span>
         <div className="ml-auto flex items-center gap-1.5">
           <label htmlFor="show-speed" className="text-xs text-fg-muted">
-            Speed
+            {t("speed")}
           </label>
           <Select value={String(playback.speed)} onValueChange={(v) => setPlaybackSpeed(Number(v))}>
             <SelectTrigger id="show-speed" className="h-8 w-20">
@@ -693,18 +667,17 @@ function TransportBar({ result }: { result: ShowResult }) {
             setPlaybackTime(v[0] ?? start);
           }}
           onValueCommit={(v) => seek(v[0] ?? start)}
-          thumbLabels={["Show time"]}
-          getValueText={(v) => `${formatNumber(v, { maximumFractionDigits: 1 })} s of ${formatNumber(end, { maximumFractionDigits: 0 })} s`}
+          thumbLabels={[t("time")]}
+          getValueText={(v) => t("timeValue", { time: formatNumber(v, { maximumFractionDigits: 1 }), end: formatNumber(end, { maximumFractionDigits: 0 }) })}
         />
         <div aria-hidden className="pointer-events-none absolute inset-x-1 -bottom-2 h-2">
-          {ticks.map((t) => (
-            <span key={t.key} className="absolute h-2 w-0.5 bg-danger" style={{ left: `${t.left}%` }} />
+          {ticks.map((tick) => (
+            <span key={tick.key} className="absolute h-2 w-0.5 bg-danger" style={{ left: `${tick.left}%` }} />
           ))}
         </div>
       </div>
       <p className="text-xs text-fg-muted">
-        {ticks.length > 0 ? "Red ticks mark conflicts. " : ""}Space plays or pauses; arrow keys step one frame; Shift+arrows jump 5 s.
-        {reducedMotion ? " Reduced motion: the camera never follows drones." : ""}
+        {[ticks.length > 0 ? t("ticksNote") : null, t("keysNote"), reducedMotion ? t("reducedMotion") : null].filter(Boolean).join(" ")}
       </p>
     </div>
   );
@@ -722,16 +695,16 @@ function minPadSpacing(result: ShowResult): number | null {
 function describeOrigin(result: ShowResult, units: Units): string {
   const [lon, lat, ground] = result.frames.origin;
   // Results saved before the origin source was recorded do not say where the origin came from.
-  const source =
-    result.origin_source === "inferred" ? " (the mean first position)" : result.origin_source === "given" ? " (given)" : "";
   const heights =
     result.altitude_reference === "absolute"
-      ? `heights above sea level, measured from ${formatHeight(ground ?? 0, units)} at the origin`
-      : "heights relative to the origin";
-  return `Origin ${formatCoord(lon, lat)}${source} · ${heights}.`;
+      ? tr("shows.origin.absolute", { height: formatHeight(ground ?? 0, units) })
+      : tr("shows.origin.relative");
+  const source = result.origin_source === "inferred" ? "inferred" : result.origin_source === "given" ? "given" : "plain";
+  return tr(`shows.origin.${source}`, { coord: formatCoord(lon, lat), heights });
 }
 
 function ShowsResults({ analysis }: ModuleResultsProps) {
+  const t = useTranslations("shows");
   const units = useUnits();
   const result = analysisResult(analysis, "show");
   const setPlaying = useUi((s) => s.setPlaying);
@@ -754,44 +727,44 @@ function ShowsResults({ analysis }: ModuleResultsProps) {
 
   const conflictColumns = React.useMemo<DataTableColumn<ShowConflict>[]>(
     () => [
-      { id: "time", header: "Time", numeric: true, cell: (c) => formatClock(c.t_min_s), sortValue: (c) => c.t_min_s },
-      { id: "pair", header: "Drones", rowHeader: true, cell: (c) => `${c.drone_a} – ${c.drone_b}`, sortValue: (c) => `${c.drone_a}-${c.drone_b}` },
-      { id: "distance", header: "Closest", numeric: true, cell: (c) => formatLength(c.min_distance_m, units, { maximumFractionDigits: 2 }), sortValue: (c) => c.min_distance_m },
+      { id: "time", header: t("results.time"), numeric: true, cell: (c) => formatClock(c.t_min_s), sortValue: (c) => c.t_min_s },
+      { id: "pair", header: t("results.drones"), rowHeader: true, cell: (c) => `${c.drone_a} – ${c.drone_b}`, sortValue: (c) => `${c.drone_a}-${c.drone_b}` },
+      { id: "distance", header: t("results.closest"), numeric: true, cell: (c) => formatLength(c.min_distance_m, units, { maximumFractionDigits: 2 }), sortValue: (c) => c.min_distance_m },
       {
         id: "duration",
-        header: "Duration",
+        header: t("results.duration"),
         numeric: true,
         // A conflict seen at a single check sample lasted less than one sample interval, not 0 s.
         cell: (c) => {
           const duration = c.end_s - c.start_s;
           const interval = sampleRate && sampleRate > 0 ? 1 / sampleRate : 0;
           return duration < interval - 1e-9
-            ? `< ${formatNumber(interval, { maximumFractionDigits: 2 })} s`
-            : `${formatNumber(duration, { maximumFractionDigits: 1 })} s`;
+            ? t("results.underInterval", { value: formatNumber(interval, { maximumFractionDigits: 2 }) })
+            : t("results.seconds", { value: formatNumber(duration, { maximumFractionDigits: 1 }) });
         },
         sortValue: (c) => c.end_s - c.start_s,
       },
     ],
-    [units, sampleRate],
+    [units, sampleRate, t],
   );
 
   const violationColumns = React.useMemo<DataTableColumn<ShowViolation>[]>(
     () => [
-      { id: "time", header: "From", numeric: true, cell: (v) => formatClock(v.start_s), sortValue: (v) => v.start_s },
-      { id: "kind", header: "Check", rowHeader: true, cell: (v) => VIOLATION_LABEL[v.kind], sortValue: (v) => v.kind },
-      { id: "drone", header: "Drone", cell: (v) => v.drone, sortValue: (v) => v.drone },
-      { id: "peak", header: "Peak / limit", numeric: true, cell: (v) => violationValue(v, units) },
+      { id: "time", header: t("results.from"), numeric: true, cell: (v) => formatClock(v.start_s), sortValue: (v) => v.start_s },
+      { id: "kind", header: t("results.check"), rowHeader: true, cell: (v) => t(`violation.${v.kind}`), sortValue: (v) => v.kind },
+      { id: "drone", header: t("results.drone"), cell: (v) => v.drone, sortValue: (v) => v.drone },
+      { id: "peak", header: t("results.peak"), numeric: true, cell: (v) => violationValue(v, units) },
     ],
-    [units],
+    [units, t],
   );
 
   const padColumns = React.useMemo<DataTableColumn<ShowPadConflict>[]>(
     () => [
-      { id: "phase", header: "When", cell: (c) => (c.phase === "takeoff" ? "Take-off" : "Landing"), sortValue: (c) => c.phase },
-      { id: "pair", header: "Drones", rowHeader: true, cell: (c) => `${c.drone_a} – ${c.drone_b}`, sortValue: (c) => `${c.drone_a}-${c.drone_b}` },
-      { id: "distance", header: "Apart", numeric: true, cell: (c) => formatLength(c.distance_m, units, { maximumFractionDigits: 2 }), sortValue: (c) => c.distance_m },
+      { id: "phase", header: t("results.when"), cell: (c) => (c.phase === "takeoff" ? t("results.takeoff") : t("results.landing")), sortValue: (c) => c.phase },
+      { id: "pair", header: t("results.drones"), rowHeader: true, cell: (c) => `${c.drone_a} – ${c.drone_b}`, sortValue: (c) => `${c.drone_a}-${c.drone_b}` },
+      { id: "distance", header: t("results.apart"), numeric: true, cell: (c) => formatLength(c.distance_m, units, { maximumFractionDigits: 2 }), sortValue: (c) => c.distance_m },
     ],
-    [units],
+    [units, t],
   );
 
   // "Check airspace for this show box": an airspace check of the box at the show ceiling. It
@@ -807,70 +780,94 @@ function ShowsResults({ analysis }: ModuleResultsProps) {
 
   const droneColumns = React.useMemo<DataTableColumn<DroneStats>[]>(
     () => [
-      { id: "drone", header: "Drone", rowHeader: true, cell: (d) => d.drone, sortValue: (d) => d.drone },
-      { id: "airborne", header: "Airborne", numeric: true, cell: (d) => formatClock(d.airborne_s), sortValue: (d) => d.airborne_s },
-      { id: "distance", header: "Distance", numeric: true, cell: (d) => formatLength(d.distance_m, units), sortValue: (d) => d.distance_m },
-      { id: "alt", header: "Max height", numeric: true, cell: (d) => formatHeight(d.max_altitude_m, units), sortValue: (d) => d.max_altitude_m },
-      { id: "speed", header: "Max speed", numeric: true, cell: (d) => formatSpeed(d.max_horizontal_speed_ms, units), sortValue: (d) => d.max_horizontal_speed_ms },
-      { id: "accel", header: "Max accel.", numeric: true, cell: (d) => `${formatNumber(d.max_acceleration_ms2, { maximumFractionDigits: 2 })} m/s²`, sortValue: (d) => d.max_acceleration_ms2 },
+      { id: "drone", header: t("results.drone"), rowHeader: true, cell: (d) => d.drone, sortValue: (d) => d.drone },
+      { id: "airborne", header: t("results.airborne"), numeric: true, cell: (d) => formatClock(d.airborne_s), sortValue: (d) => d.airborne_s },
+      { id: "distance", header: t("results.distance"), numeric: true, cell: (d) => formatLength(d.distance_m, units), sortValue: (d) => d.distance_m },
+      { id: "alt", header: t("results.maxHeight"), numeric: true, cell: (d) => formatHeight(d.max_altitude_m, units), sortValue: (d) => d.max_altitude_m },
+      { id: "speed", header: t("results.maxSpeed"), numeric: true, cell: (d) => formatSpeed(d.max_horizontal_speed_ms, units), sortValue: (d) => d.max_horizontal_speed_ms },
+      {
+        id: "accel",
+        header: t("results.maxAcceleration"),
+        numeric: true,
+        cell: (d) => t("acceleration", { value: formatNumber(d.max_acceleration_ms2, { maximumFractionDigits: 2 }) }),
+        sortValue: (d) => d.max_acceleration_ms2,
+      },
     ],
-    [units],
+    [units, t],
   );
 
   if (!analysis) return null;
   if (!result) {
-    return analysis.status === "COMPLETED" ? <EmptyState compact icon={<Sparkles />} title="No result" /> : null;
+    return analysis.status === "COMPLETED" ? <EmptyState compact icon={<Sparkles />} title={t("results.noResult")} /> : null;
   }
 
   const summary =
     result.conflicts.length === 0 && result.violations.length === 0
-      ? `No conflicts or limit violations across ${formatNumber(result.frames_checked)} frames.`
-      : `${result.conflicts.length} conflict${result.conflicts.length === 1 ? "" : "s"} and ${result.violations.length} violation${result.violations.length === 1 ? "" : "s"}.`;
+      ? t("results.clean", { frames: formatNumber(result.frames_checked) })
+      : t("results.counts", { conflicts: result.conflicts.length, violations: result.violations.length });
 
   return (
     <div className="space-y-4">
-      <VerdictBanner verdict={result.verdict} title="Show" summary={summary} />
+      <VerdictBanner verdict={result.verdict} title={t("results.verdict")} summary={summary} />
       {/* Pinned to the top of the drawer, so the clock, Play and frame steps stay at hand while
           the conflict and violation tables below are reviewed. */}
       <div className="sticky top-0 z-10 bg-surface pb-1">
         <TransportBar key={analysis.id} result={result} />
       </div>
-      <KpiGrid label="Show summary">
-        <KpiTile label="Drones" value={formatNumber(result.drone_count)} explanation={`${formatClock(result.duration_s)} long`} />
+      <KpiGrid label={t("results.summary")}>
+        <KpiTile label={t("results.drones")} value={formatNumber(result.drone_count)} explanation={t("results.long", { duration: formatClock(result.duration_s) })} />
         <KpiTile
-          label="Minimum separation"
+          label={t("results.minSeparation")}
           value={lengthParts(result.min_separation_m, units, { maximumFractionDigits: 2 })}
-          explanation={result.min_separation_pair ? `${result.min_separation_pair.join(" – ")} at ${formatClock(result.min_separation_at_s)}` : undefined}
+          explanation={result.min_separation_pair ? t("results.pairAt", { pair: result.min_separation_pair.join(" – "), time: formatClock(result.min_separation_at_s) }) : undefined}
         />
-        <KpiTile label="Conflicts" value={formatNumber(result.conflicts.length)} tone={result.conflicts.length > 0 ? "danger" : "ok"} toneLabel={result.conflicts.length > 0 ? "Too close" : "None"} />
-        <KpiTile label="Limit violations" value={formatNumber(result.violations.length)} tone={result.violations.length > 0 ? "danger" : "ok"} toneLabel={result.violations.length > 0 ? "Check table" : "None"} />
-        <KpiTile label="Checked at" value={formatNumber(result.sample_rate_hz)} unit="Hz" explanation={`${result.backend === "cpp" ? "C++" : "Python"} kernel`} />
+        <KpiTile
+          label={t("results.conflicts")}
+          value={formatNumber(result.conflicts.length)}
+          tone={result.conflicts.length > 0 ? "danger" : "ok"}
+          toneLabel={result.conflicts.length > 0 ? t("results.tooClose") : t("results.none")}
+        />
+        <KpiTile
+          label={t("results.violations")}
+          value={formatNumber(result.violations.length)}
+          tone={result.violations.length > 0 ? "danger" : "ok"}
+          toneLabel={result.violations.length > 0 ? t("results.checkTable") : t("results.none")}
+        />
+        <KpiTile label={t("results.checkedAt")} value={formatNumber(result.sample_rate_hz)} unit="Hz" explanation={t("results.kernel", { backend: result.backend === "cpp" ? "C++" : "Python" })} />
         {typeof result.max_altitude_m === "number" ? (
-          <KpiTile label="Max height" value={heightParts(result.max_altitude_m, units, { maximumFractionDigits: 1 })} explanation="Above the show origin" />
+          <KpiTile label={t("results.maxHeight")} value={heightParts(result.max_altitude_m, units, { maximumFractionDigits: 1 })} explanation={t("results.aboveOrigin")} />
         ) : null}
         {result.pads ? (
           <KpiTile
-            label="Pad spacing"
+            label={t("results.padSpacing")}
             value={lengthParts(minPadSpacing(result), units, { maximumFractionDigits: 2 })}
             tone={result.pads.conflicts.length > 0 ? "danger" : "ok"}
-            toneLabel={result.pads.conflicts.length > 0 ? `Below ${formatLength(result.pads.limit_m, units)}` : "Clear"}
-            explanation={`${formatNumber(result.pads.takeoff_pads)} take-off, ${formatNumber(result.pads.landing_pads)} landing pads`}
+            toneLabel={result.pads.conflicts.length > 0 ? t("results.below", { length: formatLength(result.pads.limit_m, units) }) : t("results.clear")}
+            explanation={t("results.pads", { takeoff: formatNumber(result.pads.takeoff_pads), landing: formatNumber(result.pads.landing_pads) })}
           />
         ) : null}
       </KpiGrid>
-      {result.events_truncated ? <p className="text-xs text-warn">More events exist than are listed (event limit reached).</p> : null}
+      {result.events_truncated ? <p className="text-xs text-warn">{t("results.truncated")}</p> : null}
       <p className="text-xs text-fg-muted">{describeOrigin(result, units)}</p>
 
       {/* Rows scrolled into view stop below the pinned transport bar. */}
-      <ModuleSection title={`Conflicts (${result.conflicts.length})`} className="[&_tr]:scroll-mt-40">
+      <ModuleSection title={t("results.conflictsTitle", { count: result.conflicts.length })} className="[&_tr]:scroll-mt-40">
         <DataTable
           data={result.conflicts}
           columns={conflictColumns}
           getRowId={conflictKey}
-          caption="Separation conflicts"
+          caption={t("results.conflictsCaption")}
           onRowClick={(c) => {
             setHighlight(conflictKey(c));
-            seekTo(c.t_min_s, `Conflict between ${c.drone_a} and ${c.drone_b} at ${formatNumber(c.t_min_s, { maximumFractionDigits: 1 })} seconds, ${formatNumber(c.min_distance_m, { maximumFractionDigits: 2 })} metres apart.`);
+            seekTo(
+              c.t_min_s,
+              t("results.conflictSeek", {
+                a: c.drone_a,
+                b: c.drone_b,
+                time: formatNumber(c.t_min_s, { maximumFractionDigits: 1 }),
+                distance: formatNumber(c.min_distance_m, { maximumFractionDigits: 2 }),
+              }),
+            );
             // Centre the map on the pair at closest approach (zooming with + keeps them in view).
             const [east, north] = c.position_enu;
             if (typeof east === "number" && typeof north === "number" && Number.isFinite(east) && Number.isFinite(north)) {
@@ -879,95 +876,102 @@ function ShowsResults({ analysis }: ModuleResultsProps) {
             }
           }}
           selectedRowIds={highlight?.startsWith("conflict-") ? [highlight] : []}
-          getRowLabel={(c) => `Go to conflict between ${c.drone_a} and ${c.drone_b}`}
+          getRowLabel={(c) => t("results.conflictRow", { a: c.drone_a, b: c.drone_b })}
           initialSort={{ columnId: "time", direction: "asc" }}
           dense
-          emptyState={<EmptyState compact title="No conflicts" description="Every pair kept the minimum separation." />}
+          emptyState={<EmptyState compact title={t("results.noConflicts")} description={t("results.noConflictsDescription")} />}
         />
       </ModuleSection>
 
-      <ModuleSection title={`Limit violations (${result.violations.length})`} className="[&_tr]:scroll-mt-40">
+      <ModuleSection title={t("results.violationsTitle", { count: result.violations.length })} className="[&_tr]:scroll-mt-40">
         <DataTable
           data={result.violations}
           columns={violationColumns}
           getRowId={(v, i) => `${v.kind}-${v.drone}-${v.start_s}-${i}`}
-          caption="Speed, acceleration, geofence, audience, ceiling, endurance and low-height motion violations"
-          onRowClick={(v) => seekTo(v.start_s, `${VIOLATION_LABEL[v.kind]} by ${v.drone} at ${formatNumber(v.start_s, { maximumFractionDigits: 1 })} seconds.`)}
-          getRowLabel={(v) => `Go to ${VIOLATION_LABEL[v.kind]} of ${v.drone}`}
+          caption={t("results.violationsCaption")}
+          onRowClick={(v) => seekTo(v.start_s, t("results.violationSeek", { check: t(`violation.${v.kind}`), drone: v.drone, time: formatNumber(v.start_s, { maximumFractionDigits: 1 }) }))}
+          getRowLabel={(v) => t("results.violationRow", { check: t(`violation.${v.kind}`), drone: v.drone })}
           dense
-          emptyState={<EmptyState compact title="No violations" />}
+          emptyState={<EmptyState compact title={t("results.noViolations")} />}
         />
       </ModuleSection>
 
-      <ModuleSection title="Site">
+      <ModuleSection title={t("results.site")}>
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-          <dt className="text-fg-muted">Show box</dt>
-          <dd className="num text-right">{result.site.show_box_area_m2 === null || result.site.show_box_area_m2 === undefined ? "Not defined" : formatArea(result.site.show_box_area_m2, units)}</dd>
+          <dt className="text-fg-muted">{t("results.showBox")}</dt>
+          <dd className="num text-right">{result.site.show_box_area_m2 === null || result.site.show_box_area_m2 === undefined ? t("results.notDefined") : formatArea(result.site.show_box_area_m2, units)}</dd>
           {result.site.show_box_source ? (
             <>
-              <dt className="text-fg-muted">Box source</dt>
+              <dt className="text-fg-muted">{t("results.boxSource")}</dt>
               <dd className="text-right">
                 {result.site.show_box_source === "derived"
-                  ? `Derived from the tracks (+${formatLength(result.site.show_box_margin_m ?? 0, units)} margin)`
-                  : "“Show box” polygon"}
+                  ? t("results.derivedBox", { margin: formatLength(result.site.show_box_margin_m ?? 0, units) })
+                  : t("results.polygonBox")}
               </dd>
             </>
           ) : null}
           {result.site.audience_buffer ? (
             <>
-              <dt className="text-fg-muted">Audience distance</dt>
+              <dt className="text-fg-muted">{t("results.audienceDistance")}</dt>
               <dd className="num text-right">
-                {formatLength(result.site.audience_buffer.distance_m, units, { maximumFractionDigits: 1 })} ({AUDIENCE_RULE_LABEL[result.site.audience_buffer.rule]})
+                {formatLength(result.site.audience_buffer.distance_m, units, { maximumFractionDigits: 1 })} ({t(`audienceRule.${result.site.audience_buffer.rule}`)})
               </dd>
             </>
           ) : null}
-          <dt className="text-fg-muted">Box to audience</dt>
+          <dt className="text-fg-muted">{t("results.boxToAudience")}</dt>
           <dd className="num text-right">{formatLength(result.site.box_audience_distance_m ?? null, units)}</dd>
-          <dt className="text-fg-muted">Audience buffer</dt>
+          <dt className="text-fg-muted">{t("results.audienceBuffer")}</dt>
           <dd className="text-right">
             {result.site.audience_area_m2 === null || result.site.audience_area_m2 === undefined ? (
-              "No audience area"
+              t("results.noAudience")
             ) : (
-              <ToneBadge tone={result.site.box_overlaps_audience_buffer ? "danger" : "ok"} label={result.site.box_overlaps_audience_buffer ? "Overlaps the box" : "Clear of the box"} />
+              <ToneBadge tone={result.site.box_overlaps_audience_buffer ? "danger" : "ok"} label={result.site.box_overlaps_audience_buffer ? t("results.overlaps") : t("results.clearOfBox")} />
             )}
           </dd>
         </dl>
         {result.site.audience_buffer ? <p className="text-xs text-fg-muted">{localizeUnits(result.site.audience_buffer.formula, units)}</p> : null}
         <div className="space-y-1.5 pt-1">
           <Button type="button" size="sm" variant="secondary" className="w-full" onClick={checkAirspace} disabled={!boxGeometry || DEMO_MODE || runner.isPending} aria-describedby="show-airspace-hint">
-            <Plane aria-hidden /> Check airspace for this show box
+            <Plane aria-hidden /> {t("results.checkAirspace")}
           </Button>
           <p id="show-airspace-hint" className="text-xs text-fg-muted">
             {DEMO_MODE
-              ? "The public demo is read-only: run AirBrief yourself to check the airspace."
+              ? t("results.checkAirspaceDemo")
               : boxGeometry
-                ? `Runs the airspace check on the show box at the ${formatHeight(showCeiling, units)} ceiling (taken as height above ground) and opens it.`
-                : "This result has no show box (it was validated before boxes were derived from the tracks): validate the show again to check its airspace."}
+                ? t("results.checkAirspaceHint", { height: formatHeight(showCeiling, units) })
+                : t("results.checkAirspaceNoBox")}
           </p>
         </div>
       </ModuleSection>
 
       {result.pads && result.pads.conflicts.length > 0 ? (
-        <ModuleSection title={`Pad spacing (${result.pads.conflicts.length}${result.pads.conflicts_truncated ? "+" : ""})`}>
+        <ModuleSection title={t("results.padTitle", { count: `${result.pads.conflicts.length}${result.pads.conflicts_truncated ? "+" : ""}` })}>
           <DataTable
             data={result.pads.conflicts}
             columns={padColumns}
             getRowId={(c, i) => `pad-${c.phase}-${c.drone_a}-${c.drone_b}-${i}`}
-            caption={`Drones closer than ${formatLength(result.pads.limit_m, units)} on the ground`}
+            caption={t("results.padCaption", { length: formatLength(result.pads.limit_m, units) })}
             onRowClick={(c, i) => {
-              seekTo(c.time_s, `${c.phase === "takeoff" ? "Take-off" : "Landing"} pads of ${c.drone_a} and ${c.drone_b}, ${formatNumber(c.distance_m, { maximumFractionDigits: 2 })} metres apart.`);
+              seekTo(
+                c.time_s,
+                t(c.phase === "takeoff" ? "results.padSeekTakeoff" : "results.padSeekLanding", {
+                  a: c.drone_a,
+                  b: c.drone_b,
+                  distance: formatNumber(c.distance_m, { maximumFractionDigits: 2 }),
+                }),
+              );
               const feature = resultLayer(result.layers, "pad_conflicts").features[i];
               if (feature) focus(feature);
             }}
-            getRowLabel={(c) => `Go to the ${c.phase === "takeoff" ? "take-off" : "landing"} pads of ${c.drone_a} and ${c.drone_b}`}
+            getRowLabel={(c) => t(c.phase === "takeoff" ? "results.padRowTakeoff" : "results.padRowLanding", { a: c.drone_a, b: c.drone_b })}
             dense
             maxHeight={240}
           />
         </ModuleSection>
       ) : null}
 
-      <ModuleSection title="Per drone">
-        <DataTable data={result.drones} columns={droneColumns} getRowId={(d) => d.drone} caption="Per-drone statistics" dense maxHeight={320} />
+      <ModuleSection title={t("results.perDrone")}>
+        <DataTable data={result.drones} columns={droneColumns} getRowId={(d) => d.drone} caption={t("results.perDroneCaption")} dense maxHeight={320} />
       </ModuleSection>
 
       <IssueList issues={result.issues} />
@@ -976,11 +980,11 @@ function ShowsResults({ analysis }: ModuleResultsProps) {
 }
 
 const LAYERS = [
-  { id: "shows:site", label: "Show box and audience buffer" },
-  { id: "shows:audience-line", label: "Audience line", resultLayer: "audience_line" },
-  { id: "shows:pads", label: "Pads too close", resultLayer: "pad_conflicts" },
-  { id: "shows:paths", label: "Flight paths", resultLayer: "paths" },
-  { id: "shows:drones", label: "Drones at current time" },
+  { id: "shows:site", label: tr("shows.layer.site") },
+  { id: "shows:audience-line", label: tr("shows.layer.audienceLine"), resultLayer: "audience_line" },
+  { id: "shows:pads", label: tr("shows.layer.pads"), resultLayer: "pad_conflicts" },
+  { id: "shows:paths", label: tr("shows.layer.paths"), resultLayer: "paths" },
+  { id: "shows:drones", label: tr("shows.layer.drones") },
 ] as const;
 
 type AnyFc = FeatureCollection<Geometry | null, Record<string, unknown>>;
@@ -1073,26 +1077,33 @@ function buildShowLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Modul
   ];
 
   const siteItems: LegendItem[] = [
-    { label: "Drone", color: "var(--accent-text)", shape: "point" },
-    { label: "Drone in a conflict (ring + label)", color: "var(--danger)", shape: "ring" },
-    { label: derivedBox ? "Show box (derived from the tracks)" : "Show box", color: "var(--accent)", shape: derivedBox ? "dashed-line" : "line" },
-    { label: "Audience buffer", color: "var(--danger)", zone: "red" },
+    { label: tr("shows.legend.drone"), color: "var(--accent-text)", shape: "point" },
+    { label: tr("shows.legend.droneConflict"), color: "var(--danger)", shape: "ring" },
+    { label: derivedBox ? tr("shows.legend.showBoxDerived") : tr("shows.legend.showBox"), color: "var(--accent)", shape: derivedBox ? "dashed-line" : "line" },
+    { label: tr("shows.legend.audienceBuffer"), color: "var(--danger)", zone: "red" },
   ];
   if (resultLayer(result.layers, "audience_line").features.length > 0) {
     const distance = result.site.audience_buffer?.distance_m ?? null;
-    siteItems.push({ label: `Audience line${distance === null ? "" : ` (${formatLength(distance, ctx.units, { maximumFractionDigits: 0 })} from the box)`}`, color: "var(--warn)", shape: "dashed-line" });
+    siteItems.push({
+      label:
+        distance === null
+          ? tr("shows.legend.audienceLine")
+          : tr("shows.legend.audienceLineDistance", { distance: formatLength(distance, ctx.units, { maximumFractionDigits: 0 }) }),
+      color: "var(--warn)",
+      shape: "dashed-line",
+    });
   }
   if (resultLayer(result.layers, "pad_conflicts").features.length > 0) {
-    siteItems.push({ label: "Pads closer than the spacing", color: "var(--danger)", shape: "line" });
+    siteItems.push({ label: tr("shows.legend.padsClose"), color: "var(--danger)", shape: "line" });
   }
   const legends: LegendSpec[] = [
     {
       id: "shows:drones",
-      title: "Drone show",
+      title: tr("shows.legend.title"),
       kind: "categorical",
       layerId: "shows:drones",
       items: siteItems,
-      note: `Time ${formatClock(t)}`,
+      note: tr("shows.legend.time", { time: formatClock(t) }),
     },
   ];
   return { layers, legends };
@@ -1101,7 +1112,7 @@ function buildShowLayers(analysis: AnalysisInfo, ctx: ModuleLayerContext): Modul
 function describeShowPick(info: PickingInfo): string | null {
   if (!(info.layer?.id ?? "").startsWith("shows:drones") || !info.object) return null;
   const d = info.object as { id: string; position: [number, number, number] };
-  return `${d.id}: ${formatHeight(d.position[2], currentUnits(), { maximumFractionDigits: 1 })} up`;
+  return tr("shows.pick", { drone: d.id, height: formatHeight(d.position[2], currentUnits(), { maximumFractionDigits: 1 }) });
 }
 
 export const definition: ModuleDefinition = {
