@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A FlightMD report that declares schema 1.10 or later is no longer taken for a 1.0 or 1.1 one.
 - An MCP server, for AI assistants: `python -m airbrief_core.mcp_server` (the `mcp` extra) lists
   the analyses and data packs, measures a file, runs any analysis on a pin, an area or a file the
   user points at, audits a FlightMD report and builds the brief, with the API's validation, limits
