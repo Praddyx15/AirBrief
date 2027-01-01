@@ -20,7 +20,7 @@ import { tr } from "@/lib/messages";
 import { analysisParamsSummary, type ModuleDefinition } from "@/lib/modules";
 import { useAddedByVisitor, useMeta } from "@/lib/queries";
 import { DRAWER_MIN_HEIGHT, useUnits } from "@/lib/store";
-import type { AnalysisInfo, DatasetFeatureCollection, FeatureCollection, FileInfo } from "@/lib/types";
+import type { AnalysisInfo, AnalysisListItem, DatasetFeatureCollection, FeatureCollection, FileInfo } from "@/lib/types";
 import { clamp, cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
@@ -263,9 +263,9 @@ export interface ResultsDrawerProps {
   repairedFeatures?: ReadonlySet<number>;
   onSelectFeature: (index: number) => void;
   onHoverFeature: (index: number | null) => void;
-  history: readonly AnalysisInfo[];
+  history: readonly AnalysisListItem[];
   historyLoading?: boolean;
-  onOpenAnalysis: (analysis: AnalysisInfo) => void;
+  onOpenAnalysis: (analysis: AnalysisListItem) => void;
   onCancelAnalysis?: (analysis: AnalysisInfo) => void;
   cancelling?: boolean;
   /** open the inspector and move focus to the module form (offered in the empty states) */
@@ -590,16 +590,16 @@ function HistoryTable({
   current,
   onOpen,
 }: {
-  history: readonly AnalysisInfo[];
+  history: readonly AnalysisListItem[];
   loading: boolean;
   current: string | null;
-  onOpen: (analysis: AnalysisInfo) => void;
+  onOpen: (analysis: AnalysisListItem) => void;
 }) {
   const t = useTranslations("workspace.drawer");
   const units = useUnits();
   const cameras = useMeta().data?.cameras;
   const addedByVisitor = useAddedByVisitor();
-  const columns = React.useMemo<DataTableColumn<AnalysisInfo>[]>(
+  const columns = React.useMemo<DataTableColumn<AnalysisListItem>[]>(
     () => [
       {
         id: "kind",
@@ -655,8 +655,8 @@ function HistoryTable({
         id: "features",
         header: t("features"),
         numeric: true,
-        cell: (a) => (a.feature_indices && a.feature_indices.length > 0 ? formatNumber(a.feature_indices.length) : t("all")),
-        sortValue: (a) => a.feature_indices?.length ?? null,
+        cell: (a) => (a.summary?.feature_count ? formatNumber(a.summary.feature_count) : t("all")),
+        sortValue: (a) => a.summary?.feature_count ?? null,
       },
     ],
     [addedByVisitor, cameras, units, t],

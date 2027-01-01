@@ -21,7 +21,7 @@ cryptography==50.0.2
 cyclonedx-python-lib==11.12.0
 defusedxml==0.7.1
 fastapi==0.163.0
-filelock==4.2.10
+filelock==4.7.0
 h11==0.16.0
 h3==4.5.0
 httpcore==1.0.9

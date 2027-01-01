@@ -85,3 +85,15 @@ ALLOCATION: web
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-SEC-003
+
+[REQUIREMENT]
+UID: LLR-WEB-007
+STATUS: Active
+STATEMENT: >>>
+While analyses run, `pollActiveAnalyses` and `refreshAnalysis` ask for the status of the running ones only. When one has finished, failed, been cancelled or been deleted, the lists are fetched once more and the analysis is fetched in full once and then kept; an answer that arrives late never puts a finished analysis back to running. `analysisParamsSummary` reads the stored summary.
+<<<
+VERIFICATION: Test
+ALLOCATION: web
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-WEB-001

@@ -65,7 +65,8 @@ def test_listings_carry_a_feature_count_instead_of_the_features(api_client: Test
 
     listed = api_client.get("/api/analyses/", params={"ids": info["id"]}).json()["items"]
     single = api_client.get(f"/api/analyses/{info['id']}/").json()
-    for shown in (created.json(), listed[0], single):
+    assert listed[0]["summary"]["per_feature"] is True and listed[0]["summary"]["batch_feature_count"] == 50
+    for shown in (created.json(), single):
         batch = shown["params"]["batch"]
         assert "features" not in batch and batch["feature_count"] == 50 and batch["key_property"] == "name"
     assert len(single["result"]["items"]) == 50

@@ -29,6 +29,7 @@ The data pack is ``DataPackRegistry.select(bbox_of_inputs, preferred=DEFAULT_DAT
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -41,7 +42,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ValidationError
 from shapely.geometry.base import BaseGeometry
 from sqlalchemy import delete, func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from airbrief_core import __version__
 from airbrief_core.analyses import REGISTRY
@@ -66,13 +67,14 @@ from ..deps import AppContext
 from ..errors import ApiError, invalid_params_error, not_found
 from ..models import Analysis, Dataset, Feature, as_utc, utcnow
 from ..ownership import new_owner_token, owner_token_matches
-from ..schemas import AnalysesPage, AnalysisInfo, AnalysisRequest, ErrorInfo
+from ..schemas import AnalysesPage, AnalysisInfo, AnalysisListItem, AnalysisRequest, ErrorInfo, FullAnalysesPage
 from .batch import resolve_batch
 from .datasets import export_basename, get_dataset, load_features
 from .exports import analysis_kml, evidence_labels, geojson_document, table_catalog, table_csv
 from .exports import h3_layers as h3_layers  # re-exported: the export layers live in .exports
 from .exports import merged_layers as merged_layers
 from .line_of_sight import resolve_line_of_sight
+from .summaries import summarize
 from .tracks import resolve_flight_audit_track
 from .zones import ZONE_PROFILE_KINDS, analysis_ed318, record_zone_profile, resolve_zone_inputs
 
@@ -438,6 +440,7 @@ def create_analysis(ctx: AppContext, request: AnalysisRequest, dataset_token: st
             model = validate_params(kind, params)
 
     owner_token, owner_token_hash = new_owner_token()
+    stored = jsonable_encoder(params)
     row = Analysis(
         id=str(uuid.uuid4()),
         kind=kind,
@@ -446,8 +449,9 @@ def create_analysis(ctx: AppContext, request: AnalysisRequest, dataset_token: st
         stage="queued",
         dataset_id=request.dataset_id,
         feature_indices=indices,
-        params=jsonable_encoder(params),
+        params=stored,
         result=None,
+        summary=summarize(stored, None, indices),
         datapack=pack.name if pack is not None else None,
         datapack_synthetic=bool(pack.synthetic) if pack is not None else False,
         backend=None,
@@ -478,34 +482,61 @@ def _shown_params(params: dict[str, Any]) -> dict[str, Any]:
     return {**params, "batch": shown}
 
 
-def to_analysis_info(row: Analysis) -> AnalysisInfo:
+def _list_fields(row: Analysis) -> dict[str, Any]:
+    """What a listing shows of a row; reads none of the big columns."""
     error = None
     if row.error_code:
         error = ErrorInfo(code=row.error_code, message=row.error_message or row.error_code)
     created = as_utc(row.created_at)
     assert created is not None
+    return {
+        "id": row.id,
+        "kind": row.kind,
+        "status": row.status,
+        "progress": float(row.progress or 0.0),
+        "stage": row.stage,
+        "dataset_id": row.dataset_id,
+        "by_dataset_owner": bool(row.by_dataset_owner),
+        "summary": row.summary,
+        "error": error,
+        "datapack": row.datapack,
+        "datapack_synthetic": bool(row.datapack_synthetic),
+        "backend": row.backend,
+        "created_at": created,
+        "started_at": as_utc(row.started_at),
+        "finished_at": as_utc(row.finished_at),
+        "duration_ms": row.duration_ms,
+    }
+
+
+def to_analysis_info(row: Analysis) -> AnalysisInfo:
     return AnalysisInfo.model_validate(
         {
-            "id": row.id,
-            "kind": row.kind,
-            "status": row.status,
-            "progress": float(row.progress or 0.0),
-            "stage": row.stage,
-            "dataset_id": row.dataset_id,
-            "by_dataset_owner": bool(row.by_dataset_owner),
+            **_list_fields(row),
             "feature_indices": row.feature_indices,
             "params": _shown_params(row.params or {}),
             "result": row.result,
-            "error": error,
-            "datapack": row.datapack,
-            "datapack_synthetic": bool(row.datapack_synthetic),
-            "backend": row.backend,
-            "created_at": created,
-            "started_at": as_utc(row.started_at),
-            "finished_at": as_utc(row.finished_at),
-            "duration_ms": row.duration_ms,
         }
     )
+
+
+# Not loaded for a listing; touching one on such a row raises instead of fetching it.
+_LIGHT = [defer(column, raiseload=True) for column in (Analysis.feature_indices, Analysis.params, Analysis.result)]
+
+
+def analysis_etag(session: Session, analysis_id: str) -> str:
+    """The ETag of one analysis, from its light columns: inputs never change, and a result only
+    arrives together with a new status.
+
+    @relation(LLR-API-029, scope=function)
+    """
+    row = session.scalars(select(Analysis).options(*_LIGHT).where(Analysis.id == analysis_id)).one_or_none()
+    if row is None:
+        raise not_found("Analysis", analysis_id)
+    item = AnalysisListItem.model_validate(_list_fields(row))
+    session.expunge(row)  # the caller may load the same row in full next
+    basis = f"{__version__}\n{item.model_dump_json()}"
+    return f'W/"{hashlib.sha256(basis.encode("utf-8")).hexdigest()[:24]}"'
 
 
 def get_analysis(session: Session, analysis_id: str) -> Analysis:
@@ -513,6 +544,14 @@ def get_analysis(session: Session, analysis_id: str) -> Analysis:
     if row is None:
         raise not_found("Analysis", analysis_id)
     return row
+
+
+def owner_hash(session: Session, analysis_id: str) -> str | None:
+    """The stored hash of an analysis' owner token."""
+    row = session.execute(select(Analysis.owner_token_hash).where(Analysis.id == analysis_id)).one_or_none()
+    if row is None:
+        raise not_found("Analysis", analysis_id)
+    return row[0]
 
 
 def list_analyses(
@@ -523,13 +562,15 @@ def list_analyses(
     *,
     ids: list[str] | None = None,
     owner_only: bool = False,
-) -> AnalysesPage:
-    """Analyses newest first: one dataset's, or the given ``ids``.
+    full: bool = False,
+) -> AnalysesPage | FullAnalysesPage:
+    """Analyses newest first: one dataset's, or the given ``ids``. Their params and results are
+    only read with ``full``.
 
     With ``owner_only`` (owner tokens enforced) a dataset lists only its owner's analyses, plus
     those of ``ids`` on that dataset. Without it a dataset lists everything run on it.
 
-    @relation(LLR-API-014, scope=function)
+    @relation(LLR-API-014, LLR-API-029, scope=function)
     """
     query = select(Analysis)
     count = select(func.count()).select_from(Analysis)
@@ -544,10 +585,11 @@ def list_analyses(
         query = query.where(Analysis.id.in_(ids))
         count = count.where(Analysis.id.in_(ids))
     total = int(session.scalar(count) or 0)
-    rows = session.scalars(
-        query.order_by(Analysis.created_at.desc(), Analysis.id).limit(limit).offset(offset)
-    )
-    return AnalysesPage(items=[to_analysis_info(r) for r in rows], total=total)
+    query = query.order_by(Analysis.created_at.desc(), Analysis.id).limit(limit).offset(offset)
+    if full:
+        return FullAnalysesPage(items=[to_analysis_info(r) for r in session.scalars(query)], total=total)
+    rows = session.scalars(query.options(*_LIGHT))
+    return AnalysesPage(items=[AnalysisListItem.model_validate(_list_fields(r)) for r in rows], total=total)
 
 
 def cancel_analysis(ctx: AppContext, analysis_id: str) -> AnalysisInfo:

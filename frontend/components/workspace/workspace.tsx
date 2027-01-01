@@ -35,7 +35,7 @@ import {
   useMyDatasetAnalysisIds,
 } from "@/lib/queries";
 import { moduleAnalysisKey, useUi } from "@/lib/store";
-import { isAnalysisActive, isFileActive, type AnalysisInfo, type BBoxList, type FileStatus } from "@/lib/types";
+import { isAnalysisActive, isFileActive, type AnalysisInfo, type AnalysisListItem, type BBoxList, type FileStatus } from "@/lib/types";
 import { PARAM, useWorkspaceParams } from "@/lib/url-state";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -453,14 +453,14 @@ export function Workspace() {
     [isMobile, moduleLayerInfos, setDrawerOpen],
   );
 
-  const history = React.useMemo<AnalysisInfo[]>(() => {
+  const history = React.useMemo<AnalysisListItem[]>(() => {
     const items = historyQ.data?.items ?? [];
     return datasetId ? items : items.filter((a) => a.dataset_id === null);
   }, [historyQ.data, datasetId]);
 
   /** Show an analysis (History row, or a finished job's toast): its module, and its dataset. */
   const openAnalysis = React.useCallback(
-    (a: AnalysisInfo) => {
+    (a: AnalysisListItem) => {
       // Compared with the URL when it runs: a finished job's toast can be clicked after the
       // user moved on to another dataset, or left the workspace.
       const currentDataset = new URLSearchParams(window.location.search).get(PARAM.dataset);

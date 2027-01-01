@@ -203,9 +203,10 @@ def detect_schema_version(report: Mapping[str, Any]) -> tuple[str | None, str | 
         if "gps_path" in report and not meta:
             return "1.0", "FlightMD schema not declared; the 1.0 layout (top-level gps_path) was detected."
         return None, "FlightMD report does not declare a schema_version."
-    if declared.startswith("1.2"):
+    minor = _version_key(declared)[:2]  # numbers, not text: 1.10 is not a 1.1
+    if minor == (1, 2):
         return declared, "FlightMD schema 1.2 detected (no letter grade or HDOP series)."
-    if declared.startswith("1.0") or declared.startswith("1.1"):
+    if minor in ((1, 0), (1, 1)):
         return declared, f"FlightMD schema {declared} detected (legacy layout)."
     if _version_key(declared)[0] > 1:
         return declared, f"FlightMD schema {declared} is newer than this reader (1.x); fields it added are not read."

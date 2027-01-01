@@ -19,7 +19,7 @@ UTC. Errors are always `{"error": {"code", "message", "details"}}`.
 | Health and metadata | `GET /health`, `GET /api/meta/` | Version, schema version, installed packs, native backend; analysis kinds with their parameter schemas, presets |
 | Datasets | `POST/GET /api/files/`, `GET/DELETE /api/files/{id}/`, `.../measurements/`, `.../features/`, `.../export/` | Uploads, measurement per feature, features as GeoJSON |
 | Samples | `GET /api/samples/`, `POST /api/samples/{name}/`, `.../download/` | Built-in sample files |
-| Analyses | `POST/GET /api/analyses/`, `GET/DELETE /api/analyses/{id}/`, `.../cancel/`, `.../export/`, `.../export/tables/` | A job: kind, parameters, status, progress, result envelope |
+| Analyses | `POST/GET /api/analyses/`, `GET/DELETE /api/analyses/{id}/`, `.../cancel/`, `.../export/`, `.../export/tables/` | A job: kind, parameters, status, progress, result envelope. The listing leaves out parameters and results (`full=true` for at most 10 with them) |
 | Briefs | `POST /api/briefs/`, `POST /api/briefs/bundle/` | Brief JSON or zip bundle from 1 to 12 analysis ids; stateless |
 | Context | `GET /api/context/`, `GET /api/places/`, `GET /api/datapacks/{name}/basemap/`, `/api/basemap-assets/...` | Pack layers for the map, place search, offline basemap |
 | Parsing and fetch | `POST /api/geometry/parse/`, `POST /api/flightmd/fetch/` | Typed coordinates to geometry; a flight report fetched under the outbound rules |

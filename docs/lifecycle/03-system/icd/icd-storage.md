@@ -9,13 +9,13 @@ reasons: ADR-0003; operation: `RUNBOOK.md`, `DEPLOYMENT.md`.
 SQLAlchemy 2, SQLite by default (`sqlite:///./data/airbrief.db`, every
 connection with `PRAGMA secure_delete=ON`), PostgreSQL through
 `DATABASE_URL`. Schema by Alembic migrations `0001_initial` to
-`0004_analysis_datapack_sha256`, run at start when `AUTO_MIGRATE=true`.
+`0006_fill_analysis_summary`, run at start when `AUTO_MIGRATE=true`.
 
 | Table | Holds |
 |---|---|
 | `datasets` | One upload: file name, type, size, SHA-256, status, error, CRS and its source, counts, bounding box, layers, totals, issues |
 | `features` | One feature: geometry as read and in WGS84, properties, measurement, bounds |
-| `analyses` | One job: kind, status, progress, stage, parameters, result, error, data pack name, synthetic flag and content hash, heartbeat |
+| `analyses` | One job: kind, status, progress, stage, parameters, result, error, data pack name, synthetic flag and content hash, heartbeat, and `summary`: a versioned copy of the few values listings show, rebuilt from parameters and result |
 
 ## 2. Files
 

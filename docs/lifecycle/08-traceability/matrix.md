@@ -9,16 +9,16 @@ edit the `.sdoc` files, the tests or the code tags and run `python tools/trace.p
 | SAF | `safety-requirements.sdoc` | 14 | 0 | 0 |
 | SYS | `system-requirements.sdoc` | 30 | 0 | 0 |
 | HLR | `hlr.sdoc` | 70 | 0 | 0 |
-| LLR | `llr-air.sdoc, llr-api.sdoc, llr-aud.sdoc, llr-bat.sdoc, llr-bld.sdoc, llr-brf.sdoc, llr-dpk.sdoc, llr-env.sdoc, llr-evt.sdoc, llr-geo.sdoc, llr-grk.sdoc, llr-hgt.sdoc, llr-io.sdoc, llr-los.sdoc, llr-mcp.sdoc, llr-mod.sdoc, llr-nat.sdoc, llr-ras.sdoc, llr-shw.sdoc, llr-srv.sdoc, llr-web.sdoc, llr-zon.sdoc` | 315 | 0 | 0 |
+| LLR | `llr-air.sdoc, llr-api.sdoc, llr-aud.sdoc, llr-bat.sdoc, llr-bld.sdoc, llr-brf.sdoc, llr-dpk.sdoc, llr-env.sdoc, llr-evt.sdoc, llr-geo.sdoc, llr-grk.sdoc, llr-hgt.sdoc, llr-io.sdoc, llr-los.sdoc, llr-mcp.sdoc, llr-mod.sdoc, llr-nat.sdoc, llr-ras.sdoc, llr-shw.sdoc, llr-srv.sdoc, llr-web.sdoc, llr-zon.sdoc` | 317 | 0 | 0 |
 
 Active HLR named by a test: 69 of 70. Problems found by the check: 0.
 
-Active LLR: 315; named by a test: 314; verified without a test: 1; tagged in code: 315. Active HLR verified at HLR level only: 4.
+Active LLR: 317; named by a test: 316; verified without a test: 1; tagged in code: 317. Active HLR verified at HLR level only: 4.
 
 | LLR document | Active | Proposed | Deleted |
 |---|---|---|---|
 | `llr-air.sdoc` | 22 | 0 | 0 |
-| `llr-api.sdoc` | 28 | 0 | 0 |
+| `llr-api.sdoc` | 29 | 0 | 0 |
 | `llr-aud.sdoc` | 23 | 0 | 0 |
 | `llr-bat.sdoc` | 4 | 0 | 0 |
 | `llr-bld.sdoc` | 6 | 0 | 0 |
@@ -37,7 +37,7 @@ Active LLR: 315; named by a test: 314; verified without a test: 1; tagged in cod
 | `llr-ras.sdoc` | 20 | 0 | 0 |
 | `llr-shw.sdoc` | 12 | 0 | 0 |
 | `llr-srv.sdoc` | 16 | 0 | 0 |
-| `llr-web.sdoc` | 6 | 0 | 0 |
+| `llr-web.sdoc` | 7 | 0 | 0 |
 | `llr-zon.sdoc` | 18 | 0 | 0 |
 
 ## Open
@@ -173,8 +173,8 @@ Nothing open.
 | REQ-DPK-004 | Active | SYS-020 | LLR-BLD-001, LLR-BLD-002, LLR-BLD-003, LLR-BLD-004, LLR-BLD-005, LLR-DPK-011, LLR-DPK-015, LLR-DPK-016 | tests/core/test_datapack.py:3 |
 | REQ-DPK-005 | Active | SYS-020 | LLR-IO-013 | tests/core/test_zone_packs.py:4 |
 | REQ-DPK-006 | Active | SYS-021 | LLR-DPK-017, LLR-DPK-018, LLR-DPK-019 | tests/core/test_problem_reports.py:70 |
-| REQ-DPK-007 | Active | SYS-023 | HLR level | inspection |
-| REQ-API-001 | Active | SYS-024 | LLR-AIR-003, LLR-API-016 | tests/api/test_error_messages.py:3 |
+| REQ-DPK-007 | Active | SYS-023 | HLR level | analysis |
+| REQ-API-001 | Active | SYS-024 | LLR-AIR-003, LLR-API-016, LLR-API-029 | tests/api/test_error_messages.py:3 |
 | REQ-API-002 | Active | SYS-024 | LLR-AIR-001, LLR-AIR-006, LLR-AIR-008, LLR-API-017, LLR-API-018, LLR-API-019, LLR-API-020, LLR-API-025, LLR-API-026 | tests/api/test_jobs_and_exports.py:3 |
 | REQ-API-003 | Active | SYS-024 | HLR level | tests/api/test_rule_profiles_api.py:3 |
 | REQ-API-004 | Active | SYS-024 | LLR-API-027, LLR-API-028, LLR-RAS-021, LLR-RAS-022, LLR-RAS-023, LLR-RAS-024 | tests/api/test_context.py:6 |
@@ -184,7 +184,7 @@ Nothing open.
 | REQ-SEC-004 | Active | SYS-026 | LLR-AIR-004, LLR-GEO-027, LLR-IO-004, LLR-MCP-006 | tests/api/test_abuse_limits.py:4<br>tests/core/test_input_validation.py:3 |
 | REQ-MCP-001 | Active | SYS-025 | LLR-MCP-001, LLR-MCP-002, LLR-MCP-003, LLR-MCP-005, LLR-MCP-006, LLR-MCP-008, LLR-MCP-009, LLR-MCP-011, LLR-MCP-012, LLR-MCP-013 | tests/core/test_mcp_server.py:4 |
 | REQ-MCP-002 | Active | SYS-025 | LLR-MCP-004, LLR-MCP-010, LLR-MCP-014 | tests/core/test_mcp_server.py:4 |
-| REQ-WEB-001 | Active | SYS-030 | LLR-WEB-002, LLR-WEB-003, LLR-WEB-004, LLR-WEB-005 | frontend/e2e/brief.spec.ts:1<br>frontend/e2e/groundrisk.spec.ts:1 |
+| REQ-WEB-001 | Active | SYS-030 | LLR-WEB-002, LLR-WEB-003, LLR-WEB-004, LLR-WEB-005, LLR-WEB-007 | frontend/e2e/brief.spec.ts:1<br>frontend/e2e/groundrisk.spec.ts:1 |
 | REQ-NAT-001 | Active | SYS-029 | LLR-NAT-001, LLR-NAT-002, LLR-NAT-003, LLR-NAT-004, LLR-NAT-005, LLR-NAT-007, LLR-NAT-008 | tests/core/test_native_fallback.py:3 |
 
 ## LLR to code and tests
@@ -226,25 +226,26 @@ Nothing open.
 | LLR-API-011 | Active | REQ-SEC-001 | api/ratelimit.py:195<br>api/storage.py:132<br>api/storage.py:169 | tests/api/test_abuse_limits.py:80<br>tests/api/test_abuse_limits.py:109<br>tests/api/test_abuse_limits.py:122 |
 | LLR-API-012 | Active | REQ-SEC-001 | api/clients.py:51<br>api/clients.py:133 | tests/api/test_abuse_limits.py:371<br>tests/api/test_abuse_limits.py:410<br>tests/api/test_abuse_limits.py:444<br>tests/api/test_ratelimit.py:73 |
 | LLR-API-013 | Active | REQ-SEC-002 | api/ownership.py:14 | tests/api/test_security_controls.py:24<br>tests/api/test_security_controls.py:35<br>tests/api/test_security_controls.py:54<br>tests/api/test_security_controls.py:69 |
-| LLR-API-014 | Active | REQ-SEC-002 | api/routers/__init__.py:39<br>api/routers/__init__.py:58<br>api/services/analyses.py:532 | tests/api/test_dataset_owner.py:73<br>tests/api/test_listing_scope.py:17<br>tests/api/test_listing_scope.py:39 |
+| LLR-API-014 | Active | REQ-SEC-002 | api/routers/__init__.py:39<br>api/routers/__init__.py:58<br>api/services/analyses.py:573 | tests/api/test_dataset_owner.py:73<br>tests/api/test_listing_scope.py:17<br>tests/api/test_listing_scope.py:39 |
 | LLR-API-015 | Active | REQ-SEC-001 | api/config.py:61 | tests/api/test_abuse_limits.py:45<br>tests/api/test_security_controls.py:69<br>tests/api/test_security_controls.py:134<br>tests/api/test_security_controls.py:156<br>tests/api/test_security_controls.py:306 |
 | LLR-API-016 | Active | REQ-API-001 | api/errors.py:65<br>api/errors.py:177 | tests/api/test_abuse_limits.py:410<br>tests/api/test_analyses.py:160<br>tests/api/test_analyses.py:167<br>tests/api/test_analyses.py:227 |
-| LLR-API-017 | Active | REQ-API-002 | api/jobs.py:125<br>api/jobs.py:140 | tests/api/test_jobs_and_exports.py:116 |
-| LLR-API-018 | Active | REQ-API-002 | api/jobs.py:244 | tests/api/test_abuse_limits.py:170<br>tests/api/test_jobs_and_exports.py:93<br>tests/api/test_security_controls.py:110 |
-| LLR-API-019 | Active | REQ-API-002 | api/jobs.py:67<br>api/jobs.py:542 | tests/api/test_jobs_and_exports.py:46<br>tests/api/test_jobs_and_exports.py:63 |
-| LLR-API-020 | Active | REQ-API-002 | api/services/analyses.py:380 | tests/api/test_analyses.py:160<br>tests/api/test_analyses.py:186<br>tests/api/test_analyses.py:271<br>tests/api/test_dataset_owner.py:39<br>tests/api/test_zones_api.py:103 |
-| LLR-API-021 | Active | REQ-BRF-007 | api/services/analyses.py:682 | tests/api/test_analyses.py:239<br>tests/api/test_briefs.py:358<br>tests/api/test_briefs.py:374<br>tests/api/test_briefs.py:480 |
+| LLR-API-017 | Active | REQ-API-002 | api/jobs.py:126<br>api/jobs.py:141 | tests/api/test_jobs_and_exports.py:116 |
+| LLR-API-018 | Active | REQ-API-002 | api/jobs.py:245 | tests/api/test_abuse_limits.py:170<br>tests/api/test_jobs_and_exports.py:93<br>tests/api/test_security_controls.py:110 |
+| LLR-API-019 | Active | REQ-API-002 | api/jobs.py:68<br>api/jobs.py:546 | tests/api/test_jobs_and_exports.py:46<br>tests/api/test_jobs_and_exports.py:63 |
+| LLR-API-020 | Active | REQ-API-002 | api/services/analyses.py:382 | tests/api/test_analyses.py:160<br>tests/api/test_analyses.py:186<br>tests/api/test_analyses.py:271<br>tests/api/test_dataset_owner.py:39<br>tests/api/test_zones_api.py:103 |
+| LLR-API-021 | Active | REQ-BRF-007 | api/services/analyses.py:724 | tests/api/test_analyses.py:239<br>tests/api/test_briefs.py:358<br>tests/api/test_briefs.py:374<br>tests/api/test_briefs.py:480 |
 | LLR-API-022 | Active | REQ-BRF-007 | api/services/exports.py:668 | tests/api/test_briefs.py:325 |
 | LLR-API-023 | Active | REQ-BRF-006 | api/services/briefs.py:225 | tests/api/test_briefs.py:194<br>tests/api/test_briefs.py:310 |
 | LLR-API-024 | Active | REQ-SEC-001 | api/headers.py:42 | tests/api/test_security_controls.py:99<br>tests/api/test_security_controls.py:287 |
 | LLR-API-025 | Active | REQ-API-002 | api/services/datasets.py:120 | tests/api/test_abuse_limits.py:304<br>tests/api/test_abuse_limits.py:314 |
-| LLR-API-026 | Active | REQ-API-002 | api/services/analyses.py:556 | tests/api/test_analyses.py:239 |
+| LLR-API-026 | Active | REQ-API-002 | api/services/analyses.py:598 | tests/api/test_analyses.py:239 |
 | LLR-API-027 | Active | REQ-API-004 | airbrief_core/data/context.py:171<br>airbrief_core/data/context.py:355 | tests/api/test_context.py:7 |
 | LLR-API-028 | Active | REQ-API-004 | airbrief_core/data/context.py:129 | tests/api/test_context.py:7 |
-| LLR-AUD-001 | Active | REQ-AUD-001 | airbrief_core/integrations/flightmd.py:137<br>airbrief_core/integrations/flightmd.py:287 | tests/core/test_flight_audit.py:95<br>tests/core/test_flightmd.py:26<br>tests/core/test_flightmd.py:55<br>tests/core/test_flightmd.py:66<br>tests/core/test_flightmd.py:135<br>tests/core/test_flightmd.py:143 |
-| LLR-AUD-002 | Active | REQ-AUD-001, REQ-ING-004 | airbrief_core/integrations/flightmd.py:224<br>airbrief_core/integrations/flightmd.py:240<br>airbrief_core/integrations/flightmd.py:287 | tests/core/test_flight_audit.py:228<br>tests/core/test_flightmd.py:26<br>tests/core/test_flightmd.py:89<br>tests/core/test_flightmd.py:101<br>tests/core/test_flightmd.py:135 |
-| LLR-AUD-003 | Active | REQ-AUD-001 | airbrief_core/integrations/flightmd.py:179 | tests/core/test_flight_audit.py:88<br>tests/core/test_flightmd.py:26<br>tests/core/test_flightmd.py:80<br>tests/core/test_flightmd.py:89<br>tests/core/test_flightmd_schema17.py:62<br>tests/core/test_flightmd_schema17.py:101<br>tests/core/test_flightmd_schema17.py:111<br>tests/core/test_flightmd_schema17.py:116 |
-| LLR-AUD-004 | Active | REQ-AUD-001 | airbrief_core/integrations/flightmd.py:287<br>airbrief_core/integrations/flightmd.py:358<br>airbrief_core/integrations/flightmd.py:371<br>airbrief_core/integrations/flightmd.py:389<br>airbrief_core/integrations/flightmd.py:411<br>airbrief_core/integrations/flightmd.py:425 | tests/core/test_flightmd_schema17.py:62<br>tests/core/test_flightmd_schema17.py:123<br>tests/core/test_flightmd_schema17.py:141<br>tests/core/test_flightmd_schema17.py:158 |
+| LLR-API-029 | Active | REQ-API-001 | api/services/analyses.py:531<br>api/services/analyses.py:573<br>api/services/summaries.py:88<br>api/services/summaries.py:140 | tests/api/test_analysis_list.py:72<br>tests/api/test_analysis_list.py:96<br>tests/api/test_analysis_list.py:108<br>tests/api/test_analysis_list.py:121<br>tests/api/test_analysis_list.py:139<br>tests/api/test_analysis_list.py:164<br>tests/api/test_analysis_list.py:180<br>tests/api/test_analysis_list.py:207 |
+| LLR-AUD-001 | Active | REQ-AUD-001 | airbrief_core/integrations/flightmd.py:137<br>airbrief_core/integrations/flightmd.py:288 | tests/core/test_flight_audit.py:95<br>tests/core/test_flightmd.py:26<br>tests/core/test_flightmd.py:55<br>tests/core/test_flightmd.py:66<br>tests/core/test_flightmd.py:135<br>tests/core/test_flightmd.py:143<br>tests/core/test_flightmd_versions.py:67 |
+| LLR-AUD-002 | Active | REQ-AUD-001, REQ-ING-004 | airbrief_core/integrations/flightmd.py:225<br>airbrief_core/integrations/flightmd.py:241<br>airbrief_core/integrations/flightmd.py:288 | tests/core/test_flight_audit.py:228<br>tests/core/test_flightmd.py:26<br>tests/core/test_flightmd.py:89<br>tests/core/test_flightmd.py:101<br>tests/core/test_flightmd.py:135<br>tests/core/test_flightmd_versions.py:67 |
+| LLR-AUD-003 | Active | REQ-AUD-001 | airbrief_core/integrations/flightmd.py:179 | tests/core/test_flight_audit.py:88<br>tests/core/test_flightmd.py:26<br>tests/core/test_flightmd.py:80<br>tests/core/test_flightmd.py:89<br>tests/core/test_flightmd_schema17.py:62<br>tests/core/test_flightmd_schema17.py:101<br>tests/core/test_flightmd_schema17.py:111<br>tests/core/test_flightmd_schema17.py:116<br>tests/core/test_flightmd_versions.py:67<br>tests/core/test_flightmd_versions.py:100<br>tests/core/test_flightmd_versions.py:112<br>tests/core/test_flightmd_versions.py:120 |
+| LLR-AUD-004 | Active | REQ-AUD-001 | airbrief_core/integrations/flightmd.py:288<br>airbrief_core/integrations/flightmd.py:359<br>airbrief_core/integrations/flightmd.py:372<br>airbrief_core/integrations/flightmd.py:390<br>airbrief_core/integrations/flightmd.py:412<br>airbrief_core/integrations/flightmd.py:426 | tests/core/test_flightmd_schema17.py:62<br>tests/core/test_flightmd_schema17.py:123<br>tests/core/test_flightmd_schema17.py:141<br>tests/core/test_flightmd_schema17.py:158<br>tests/core/test_flightmd_versions.py:67 |
 | LLR-AUD-005 | Active | REQ-AUD-001 | airbrief_core/integrations/position_track.py:24 | tests/core/test_flight_audit.py:270<br>tests/core/test_flight_audit.py:443<br>tests/core/test_flight_audit.py:465<br>tests/core/test_flight_audit.py:472<br>tests/core/test_flight_audit.py:519 |
 | LLR-AUD-006 | Active | REQ-AUD-001, REQ-HGT-001 | airbrief_core/analyses/flight_audit.py:404 | tests/core/test_flight_audit.py:411<br>tests/core/test_flight_audit.py:424<br>tests/core/test_flight_audit.py:434 |
 | LLR-AUD-007 | Active | REQ-HGT-001 | airbrief_core/analyses/flight_audit.py:438 | tests/core/test_geoid.py:138<br>tests/core/test_geoid.py:152 |
@@ -434,12 +435,12 @@ Nothing open.
 | LLR-NAT-006 | Active | REQ-PLN-002 | airbrief_core/_native.py:197<br>airbrief_core/_native.py:202<br>airbrief_core/_native.py:215<br>airbrief_core/_native.py:311 | tests/core/test_review_regressions.py:26 |
 | LLR-NAT-007 | Active | REQ-NAT-001 | airbrief_core/_native.py:124<br>airbrief_core/_native.py:251<br>airbrief_core/_native.py:325<br>native/src/airbrief_native.cpp:262 | tests/core/test_native_fallback.py:200<br>tests/core/test_native_fallback.py:215<br>tests/core/test_native_fallback.py:225 |
 | LLR-NAT-008 | Active | REQ-NAT-001 | native/src/airbrief_native.cpp:92<br>native/src/airbrief_native.cpp:172<br>native/src/airbrief_native.cpp:262 | tests/native/test_parity.py:52<br>tests/native/test_parity.py:63<br>tests/native/test_parity.py:75<br>tests/native/test_parity.py:86<br>tests/native/test_parity.py:100<br>tests/native/test_parity.py:111<br>tests/native/test_parity.py:132 |
-| LLR-RAS-001 | Active | REQ-DPK-001 | airbrief_core/data/raster.py:212 | tests/core/test_input_validation.py:88<br>tests/core/test_raster.py:90<br>tests/core/test_raster.py:109<br>tests/core/test_raster.py:187 |
-| LLR-RAS-002 | Active | REQ-HGT-004 | airbrief_core/data/raster.py:303 | tests/core/test_raster.py:49<br>tests/core/test_raster.py:56<br>tests/core/test_raster.py:66<br>tests/core/test_raster.py:73<br>tests/core/test_raster.py:83<br>tests/core/test_raster.py:90<br>tests/core/test_raster.py:103 |
-| LLR-RAS-003 | Active | REQ-GRK-001 | airbrief_core/data/raster.py:54 | tests/core/test_raster.py:117 |
-| LLR-RAS-004 | Active | REQ-GRK-001 | airbrief_core/data/raster.py:308<br>airbrief_core/data/raster.py:313 | tests/core/test_raster.py:129<br>tests/core/test_raster.py:143 |
-| LLR-RAS-005 | Active | REQ-GRK-005 | airbrief_core/data/raster.py:405 | tests/core/test_raster.py:151 |
-| LLR-RAS-006 | Active | REQ-HGT-004 | airbrief_core/data/raster.py:377<br>airbrief_core/data/raster.py:447 | tests/core/test_raster.py:172<br>tests/core/test_raster.py:203 |
+| LLR-RAS-001 | Active | REQ-DPK-001 | airbrief_core/data/raster.py:212 | tests/core/test_input_validation.py:88<br>tests/core/test_raster.py:91<br>tests/core/test_raster.py:110<br>tests/core/test_raster.py:188 |
+| LLR-RAS-002 | Active | REQ-HGT-004 | airbrief_core/data/raster.py:303 | tests/core/test_raster.py:50<br>tests/core/test_raster.py:57<br>tests/core/test_raster.py:67<br>tests/core/test_raster.py:74<br>tests/core/test_raster.py:84<br>tests/core/test_raster.py:91<br>tests/core/test_raster.py:104 |
+| LLR-RAS-003 | Active | REQ-GRK-001 | airbrief_core/data/raster.py:54 | tests/core/test_raster.py:118 |
+| LLR-RAS-004 | Active | REQ-GRK-001 | airbrief_core/data/raster.py:308<br>airbrief_core/data/raster.py:313 | tests/core/test_raster.py:130<br>tests/core/test_raster.py:144 |
+| LLR-RAS-005 | Active | REQ-GRK-005 | airbrief_core/data/raster.py:405 | tests/core/test_raster.py:152 |
+| LLR-RAS-006 | Active | REQ-HGT-004 | airbrief_core/data/raster.py:377<br>airbrief_core/data/raster.py:447 | tests/core/test_raster.py:173<br>tests/core/test_raster.py:204 |
 | LLR-RAS-007 | Active | REQ-DPK-001 | airbrief_core/data/vectors.py:80 | tests/core/test_input_validation.py:104 |
 | LLR-RAS-008 | Active | REQ-ZON-011 | airbrief_core/data/vectors.py:135<br>airbrief_core/data/vectors.py:163 | tests/core/test_datapack.py:87 |
 | LLR-RAS-009 | Active | REQ-PLN-003 | airbrief_core/data/vectors.py:135<br>airbrief_core/data/vectors.py:267<br>airbrief_core/data/vectors.py:275 | tests/core/test_datapack.py:107 |
@@ -488,6 +489,7 @@ Nothing open.
 | LLR-WEB-004 | Active | REQ-WEB-001 | frontend/lib/plan.ts:62<br>frontend/lib/plan.ts:85<br>frontend/lib/plan.ts:99 | frontend/lib/plan.test.ts:1 |
 | LLR-WEB-005 | Active | REQ-WEB-001 | frontend/lib/url-state.ts:97 | frontend/lib/url-state.test.ts:1 |
 | LLR-WEB-006 | Active | REQ-SEC-003 | frontend/lib/urls.ts:11<br>frontend/lib/urls.ts:29<br>frontend/lib/urls.ts:43 | frontend/lib/urls.test.ts:1 |
+| LLR-WEB-007 | Active | REQ-WEB-001 | frontend/lib/queries.ts:267 | frontend/lib/modules.test.ts:1<br>frontend/lib/queries.test.ts:1 |
 | LLR-ZON-001 | Active | REQ-ZON-004 | airbrief_core/analyses/zones.py:163 | tests/core/test_zones.py:3 |
 | LLR-ZON-002 | Active | REQ-ZON-004 | airbrief_core/analyses/zones.py:169 | tests/core/test_zones.py:3 |
 | LLR-ZON-003 | Active | REQ-ZON-008 | airbrief_core/analyses/zones.py:183 | tests/core/test_zones.py:3 |

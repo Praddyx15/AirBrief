@@ -37,6 +37,7 @@ import {
   analysisResult,
   type AglBand,
   type AnalysisInfo,
+  type AnalysisListItem,
   type AnalysisRequest,
   type AuditExceedance,
   type AuditFinding,
@@ -48,6 +49,7 @@ import {
   type Geometry,
   type SampleInfo,
   type TrackHeights,
+  type Verdict,
   type ZoneHit,
   type ZoneKind,
   type ZoneRules,
@@ -296,7 +298,7 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
   const loadSampleDataset = useLoadSample();
   const { setAnalysis, update: updateWorkspace, datasetId: openDatasetId } = useWorkspaceParams();
   // An audit of a dataset track opens with its dataset (as History does), so its track is there.
-  const openAudit = (a: AnalysisInfo) =>
+  const openAudit = (a: AnalysisListItem) =>
     a.dataset_id && a.dataset_id !== openDatasetId
       ? updateWorkspace({ datasetId: a.dataset_id, featureIndices: null, analysisId: a.id, time: null })
       : setAnalysis(a.id);
@@ -674,8 +676,9 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
         <ModuleSection title={DEMO_MODE ? t("panel.preRun") : t("panel.recent")}>
           <ul className="space-y-1.5">
             {previous.map((a) => {
-              const r = analysisResult(a, "flight_audit");
-              const name = r?.flight.file_name ?? r?.flight.report_id ?? r?.flight.track_name ?? (r?.flight.source === "track" ? t("flightTrack") : t("flightReport"));
+              const s = a.summary;
+              const verdict = s?.verdict as Verdict | null | undefined;
+              const name = s?.flight_name ?? s?.report_id ?? (s?.flight_source === "track" ? t("flightTrack") : t("flightReport"));
               const when = formatDate(a.created_at);
               return (
                 <li key={a.id}>
@@ -685,13 +688,13 @@ function FlightAuditPanel({ analysis, file, features, selectedFeatures }: Module
                     size="sm"
                     className="h-auto min-h-8 w-full justify-start py-1.5 text-left"
                     onClick={() => openAudit(a)}
-                    aria-label={r ? t("panel.openAudit", { name, verdict: VERDICT_LABEL[r.verdict], when }) : t("panel.openAuditNoResult", { name, when })}
+                    aria-label={verdict ? t("panel.openAudit", { name, verdict: VERDICT_LABEL[verdict], when }) : t("panel.openAuditNoResult", { name, when })}
                   >
                     <Route aria-hidden />
                     <span className="min-w-0 flex-1 truncate" title={name}>
                       {name}
                     </span>
-                    {r ? <ToneBadge tone={toneForVerdict(r.verdict)} label={VERDICT_LABEL[r.verdict]} /> : null}
+                    {verdict ? <ToneBadge tone={toneForVerdict(verdict)} label={VERDICT_LABEL[verdict]} /> : null}
                     <span className="shrink-0 text-xs font-normal text-fg-muted">{when}</span>
                   </Button>
                 </li>

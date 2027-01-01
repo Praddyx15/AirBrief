@@ -13,7 +13,7 @@ import { formatDate, formatHeight, formatLength, formatNumber, formatSpeed, form
 import { DAYLIGHT_PROFILE_SHORT } from "./labels";
 import { tr } from "./messages";
 import type { Units } from "./store";
-import type { AnalysisInfo, AnalysisKind, DatasetFeatureCollection, FeatureCollection, FileInfo, ZoneKind } from "./types";
+import type { AnalysisInfo, AnalysisKind, AnalysisListItem, AnalysisSummary, DatasetFeatureCollection, FeatureCollection, FileInfo, ZoneKind } from "./types";
 
 export type ModuleId = "measure" | "airspace" | "ground-risk" | "evtol" | "shows" | "survey" | "flight-audit" | "environment" | "line-of-sight";
 
@@ -142,47 +142,29 @@ export const RESULT_FOCUS_LAYERS: Readonly<Record<AnalysisKind, readonly string[
   line_of_sight: ["input", "observers", "radio_paths"],
 };
 
-function numberParam(params: Record<string, unknown>, key: string): number | null {
-  const v = params[key];
-  return typeof v === "number" && Number.isFinite(v) ? v : null;
-}
-
-function stringParam(params: Record<string, unknown>, key: string): string | null {
-  const v = params[key];
-  return typeof v === "string" && v.trim() ? v.trim() : null;
-}
-
-function zoneRulesPart(p: Readonly<Record<string, unknown>>): string | null {
-  if (p.zone_profile === "custom" || p.zone_rules) return tr("app.summary.customRules");
+function zoneRulesPart(s: Partial<AnalysisSummary>): string | null {
+  if (s.zone_profile === "custom" || s.custom_zone_rules) return tr("app.summary.customRules");
   // no zone_profile: stored before profiles, with the conservative rules
-  return p.zone_profile === "dgca_2021" ? null : tr("app.summary.conservativeRules");
-}
-
-function resultField(analysis: AnalysisInfo, key: string): unknown {
-  const r = analysis.result as Record<string, unknown> | null;
-  return r ? r[key] : undefined;
+  return s.zone_profile === "dgca_2021" ? null : tr("app.summary.conservativeRules");
 }
 
 /**
  * A one-line summary of the parameters that tell runs of the same kind apart, for the
- * History table, e.g. "60 m AGL · grid" or "P4 RTK · 100 m AGL · 80/70% overlap". Values the request
- * left out fall back to the result (which echoes the value used); unknown parts are skipped.
+ * History table, e.g. "60 m AGL · grid" or "P4 RTK · 100 m AGL · 80/70% overlap", from the
+ * `summary` the API keeps of each run; unknown parts are skipped.
  * `cameras` maps survey camera preset ids to their specs (`Meta.cameras`).
  */
 export function analysisParamsSummary(
-  analysis: AnalysisInfo,
+  analysis: Pick<AnalysisListItem, "kind" | "summary">,
   units: Units,
   cameras?: Readonly<Record<string, { name: string }>>,
 ): string {
-  const p = analysis.params ?? {};
-  const resultNumber = (key: string): number | null => {
-    const v = resultField(analysis, key);
-    return typeof v === "number" && Number.isFinite(v) ? v : null;
-  };
-  const agl = (m: number | null) => (m === null ? null : tr("app.summary.agl", { height: formatHeight(m, units) }));
+  const s: Partial<AnalysisSummary> = analysis.summary ?? {};
+  const agl = (m: number | null | undefined) => (m == null ? null : tr("app.summary.agl", { height: formatHeight(m, units) }));
+  const metres = (key: Parameters<typeof tr>[0], m: number | null | undefined) => (m == null ? null : tr(key, { length: formatLength(m, units) }));
   // A planned height in its reference (airbrief_core heights): "120 m above take-off", "1,050 m AMSL".
-  const planned = (m: number | null, reference: unknown) =>
-    m === null
+  const planned = (m: number | null | undefined, reference: string | null | undefined) =>
+    m == null
       ? null
       : reference === "takeoff"
         ? tr("app.summary.aboveTakeoff", { height: formatHeight(m, units) })
@@ -194,130 +176,89 @@ export function analysisParamsSummary(
   const parts: (string | null)[] = [];
   switch (analysis.kind) {
     case "airspace":
-      parts.push(planned(numberParam(p, "altitude_agl_m") ?? resultNumber("altitude_agl_m"), p.height_reference));
-      if (p.grid !== false) parts.push(tr("app.summary.grid"));
-      parts.push(zoneRulesPart(p));
-      if (Array.isArray(p.zone_dataset_ids) && p.zone_dataset_ids.length > 0) {
-        parts.push(tr("app.summary.zoneLayers", { count: p.zone_dataset_ids.length }));
+      parts.push(planned(s.altitude_agl_m, s.height_reference));
+      if (s.grid !== false) parts.push(tr("app.summary.grid"));
+      parts.push(zoneRulesPart(s));
+      if (s.zone_layer_count) parts.push(tr("app.summary.zoneLayers", { count: s.zone_layer_count }));
+      break;
+    case "ground_risk":
+      parts.push(metres("app.summary.span", s.max_dimension_m));
+      parts.push(s.max_speed_ms == null ? null : formatSpeed(s.max_speed_ms, units));
+      parts.push(agl(s.altitude_agl_m));
+      if (s.buffer_rule === "ballistic") parts.push(tr("app.summary.ballisticBuffer"));
+      if (s.sora_volume) parts.push(tr("app.summary.soraVolume"));
+      if (s.assembly_count) parts.push(tr("app.summary.events", { count: s.assembly_count }));
+      break;
+    case "evtol_siting":
+      parts.push(s.top_n == null ? null : tr("app.summary.top", { count: formatNumber(s.top_n) }));
+      parts.push(s.min_separation_km == null ? null : metres("app.summary.apart", s.min_separation_km * 1000));
+      parts.push(zoneRulesPart(s));
+      if (s.unverified_band === "exclude") parts.push(tr("app.summary.airportBandsOut"));
+      break;
+    case "evtol_corridor":
+      parts.push(s.origin_name && s.destination_name ? `${s.origin_name} → ${s.destination_name}` : null);
+      parts.push(metres("app.summary.wide", s.corridor_width_m));
+      parts.push(s.cruise_reference === "amsl" ? planned(s.cruise_altitude_amsl_m, "amsl") : agl(s.cruise_altitude_agl_m));
+      parts.push(zoneRulesPart(s));
+      if (s.unverified_band === "exclude") parts.push(tr("app.summary.airportBandsOut"));
+      break;
+    case "show":
+      parts.push(s.drone_count == null ? null : tr("app.summary.drones", { count: s.drone_count }));
+      parts.push(metres("app.summary.separation", s.min_separation_m));
+      if (s.audience_buffer_rule === "ballistic" || s.audience_buffer_rule === "one_to_one") {
+        parts.push(s.audience_buffer_rule === "ballistic" ? tr("app.summary.ballisticAudience") : tr("app.summary.oneToOneAudience"));
       }
       break;
-    case "ground_risk": {
-      const dim = numberParam(p, "max_dimension_m");
-      const speed = numberParam(p, "max_speed_ms");
-      parts.push(dim === null ? null : tr("app.summary.span", { length: formatLength(dim, units) }));
-      parts.push(speed === null ? null : formatSpeed(speed, units));
-      parts.push(agl(numberParam(p, "altitude_agl_m")));
-      if (p.buffer_rule === "ballistic") parts.push(tr("app.summary.ballisticBuffer"));
-      if (p.volume && typeof p.volume === "object") parts.push(tr("app.summary.soraVolume"));
-      if (Array.isArray(p.assemblies) && p.assemblies.length > 0) parts.push(tr("app.summary.events", { count: p.assemblies.length }));
-      break;
-    }
-    case "evtol_siting": {
-      const top = numberParam(p, "top_n");
-      const sep = numberParam(p, "min_separation_km");
-      parts.push(top === null ? null : tr("app.summary.top", { count: formatNumber(top) }));
-      parts.push(sep === null ? null : tr("app.summary.apart", { length: formatLength(sep * 1000, units) }));
-      parts.push(zoneRulesPart(p));
-      if (p.unverified_band === "exclude") parts.push(tr("app.summary.airportBandsOut"));
-      break;
-    }
-    case "evtol_corridor": {
-      const from = stringParam(p, "origin_name");
-      const to = stringParam(p, "destination_name");
-      const width = numberParam(p, "corridor_width_m");
-      parts.push(from && to ? `${from} → ${to}` : null);
-      parts.push(width === null ? null : tr("app.summary.wide", { length: formatLength(width, units) }));
-      parts.push(
-        p.cruise_reference === "amsl"
-          ? planned(numberParam(p, "cruise_altitude_amsl_m"), "amsl")
-          : agl(numberParam(p, "cruise_altitude_agl_m") ?? resultNumber("cruise_altitude_agl_m")),
-      );
-      parts.push(zoneRulesPart(p));
-      if (p.unverified_band === "exclude") parts.push(tr("app.summary.airportBandsOut"));
-      break;
-    }
-    case "show": {
-      const drones = Array.isArray(p.tracks) ? p.tracks.length : resultNumber("drone_count");
-      const sep = numberParam(p, "min_separation_m");
-      parts.push(drones === null ? null : tr("app.summary.drones", { count: drones }));
-      parts.push(sep === null ? null : tr("app.summary.separation", { length: formatLength(sep, units) }));
-      if (p.audience_buffer_rule === "ballistic" || p.audience_buffer_rule === "one_to_one") {
-        parts.push(p.audience_buffer_rule === "ballistic" ? tr("app.summary.ballisticAudience") : tr("app.summary.oneToOneAudience"));
-      }
-      break;
-    }
     case "survey": {
-      const coverage = p.coverage === "corridor" ? numberParam(p, "corridor_width_m") : null;
-      if (p.mode === "spraying") {
+      const corridor = s.coverage === "corridor" ? metres("app.summary.corridor", s.corridor_width_m) : null;
+      if (s.mode === "spraying") {
         // e.g. "Spraying · 20 L/ha · 5 m swath · corridor 30 m wide"
-        const spray = p.spray && typeof p.spray === "object" ? (p.spray as Record<string, unknown>) : {};
-        const rate = numberParam(spray, "rate_l_per_ha") ?? 20;
-        const swath = numberParam(spray, "swath_m") ?? 5;
         parts.push(
           tr("app.summary.spraying"),
-          tr("app.summary.rate", { rate: formatNumber(rate) }),
-          tr("app.summary.swath", { length: formatLength(swath, units) }),
+          tr("app.summary.rate", { rate: formatNumber(s.spray_rate_l_per_ha ?? 20) }),
+          metres("app.summary.swath", s.spray_swath_m ?? 5),
+          corridor,
         );
-        parts.push(coverage === null ? null : tr("app.summary.corridor", { length: formatLength(coverage, units) }));
         break;
       }
-      const camera = p.camera;
-      const resultCamera = resultField(analysis, "camera") as { name?: unknown } | undefined;
+      parts.push(s.camera ? (cameras?.[s.camera]?.name ?? s.camera) : null);
       parts.push(
-        typeof camera === "string"
-          ? (cameras?.[camera]?.name ?? camera)
-          : camera && typeof camera === "object" && typeof (camera as { name?: unknown }).name === "string"
-            ? (camera as { name: string }).name
-            : typeof resultCamera?.name === "string"
-              ? resultCamera.name
-              : null,
+        s.target_gsd_cm == null ? planned(s.altitude_agl_m, s.height_reference) : tr("app.summary.gsd", { gsd: formatNumber(s.target_gsd_cm) }),
       );
-      const gsd = numberParam(p, "target_gsd_cm");
       parts.push(
-        gsd !== null ? tr("app.summary.gsd", { gsd: formatNumber(gsd) }) : planned(numberParam(p, "altitude_agl_m") ?? resultNumber("altitude_agl_m"), p.height_reference),
+        s.front_overlap_pct == null || s.side_overlap_pct == null
+          ? null
+          : tr("app.summary.overlap", { front: formatNumber(s.front_overlap_pct), side: formatNumber(s.side_overlap_pct) }),
       );
-      const front = numberParam(p, "front_overlap_pct");
-      const side = numberParam(p, "side_overlap_pct");
-      parts.push(front !== null && side !== null ? tr("app.summary.overlap", { front: formatNumber(front), side: formatNumber(side) }) : null);
-      parts.push(coverage === null ? null : tr("app.summary.corridor", { length: formatLength(coverage, units) }));
-      if (p.transit_legs === true) parts.push(tr("app.summary.transitLegs"));
+      parts.push(corridor);
+      if (s.transit_legs) parts.push(tr("app.summary.transitLegs"));
       break;
     }
-    case "flight_audit": {
-      const ceiling = numberParam(p, "ceiling_agl_m") ?? resultNumber("ceiling_agl_m");
-      parts.push(ceiling === null ? null : tr("app.summary.ceiling", { height: formatHeight(ceiling, units) }));
-      const flight = resultField(analysis, "flight") as { file_name?: unknown; track_name?: unknown } | undefined;
-      const track = p.track && typeof p.track === "object" ? (p.track as { name?: unknown }) : null;
-      const flightName = [flight?.file_name, flight?.track_name, track?.name].find((v): v is string => typeof v === "string" && v.length > 0);
-      parts.push(flightName ?? null);
-      const farLimit = numberParam(p, "max_distance_from_home_m");
-      parts.push(farLimit === null ? null : tr("app.summary.fromTakeoff", { length: formatLength(farLimit, units) }));
-      parts.push(zoneRulesPart(p));
-      if (p.band_ceiling === "permission") parts.push(tr("app.summary.bandCeilingsPermission"));
+    case "flight_audit":
+      parts.push(s.ceiling_agl_m == null ? null : tr("app.summary.ceiling", { height: formatHeight(s.ceiling_agl_m, units) }));
+      parts.push(s.flight_name ?? null);
+      parts.push(metres("app.summary.fromTakeoff", s.max_distance_from_home_m));
+      parts.push(zoneRulesPart(s));
+      if (s.band_ceiling === "permission") parts.push(tr("app.summary.bandCeilingsPermission"));
       break;
-    }
     case "environment": {
       // e.g. "21 Jun 2026 · 17:30–19:30 UTC+05:30 · FAA Part 107 · 120 m AGL"
-      const day = stringParam(p, "date");
-      parts.push(day ? formatDate(day, { withTime: false, utc: true }) : null);
-      const start = stringParam(p, "window_start");
-      const end = stringParam(p, "window_end");
-      const offset = numberParam(p, "utc_offset_min");
-      parts.push(start && end ? `${start}–${end}${offset === null ? "" : ` ${formatUtcOffset(offset)}`}` : null);
-      const profile = typeof p.daylight_profile === "string" && p.daylight_profile in DAYLIGHT_PROFILE_SHORT
-        ? (p.daylight_profile as keyof typeof DAYLIGHT_PROFILE_SHORT)
+      parts.push(s.date ? formatDate(s.date, { withTime: false, utc: true }) : null);
+      const offset = s.utc_offset_min == null ? "" : ` ${formatUtcOffset(s.utc_offset_min)}`;
+      parts.push(s.window_start && s.window_end ? `${s.window_start}–${s.window_end}${offset}` : null);
+      const profile = s.daylight_profile && s.daylight_profile in DAYLIGHT_PROFILE_SHORT
+        ? (s.daylight_profile as keyof typeof DAYLIGHT_PROFILE_SHORT)
         : "india_daylight";
-      const minSun = numberParam(p, "min_sun_elevation_deg") ?? 0;
+      const minSun = s.min_sun_elevation_deg ?? 0;
       parts.push(profile === "custom" ? tr("app.summary.sun", { degrees: formatNumber(minSun) }) : DAYLIGHT_PROFILE_SHORT[profile]);
-      parts.push(agl(numberParam(p, "height_agl_m") ?? resultNumber("height_agl_m")));
+      parts.push(agl(s.height_agl_m));
       break;
     }
     case "line_of_sight": {
       // e.g. "120 m AGL · 2 observers · 2.4 GHz"
-      parts.push(agl(numberParam(p, "target_height_agl_m") ?? resultNumber("target_height_agl_m") ?? 120));
-      const observers = Array.isArray(p.observers) ? p.observers.length : null;
-      parts.push(observers === null || observers === 0 ? null : tr("app.summary.observers", { count: observers }));
-      const mhz = p.radio_check === false ? null : (numberParam(p, "frequency_mhz") ?? 2400);
+      parts.push(agl(s.target_height_agl_m ?? 120));
+      parts.push(s.observer_count ? tr("app.summary.observers", { count: s.observer_count }) : null);
+      const mhz = s.radio_check === false ? null : (s.frequency_mhz ?? 2400);
       parts.push(
         mhz === null
           ? null
@@ -330,11 +271,8 @@ export function analysisParamsSummary(
     default:
       break;
   }
-  const batch = p.batch && typeof p.batch === "object" ? (p.batch as { feature_count?: unknown; features?: { features?: unknown } }) : null;
-  if (batch) {
-    // the API lists feature_count; older static demo dumps still have the features
-    const n = typeof batch.feature_count === "number" ? batch.feature_count : Array.isArray(batch.features?.features) ? batch.features.features.length : null;
-    parts.push(n === null ? tr("app.summary.perFeature") : tr("app.summary.perFeatureCount", { count: formatNumber(n) }));
+  if (s.per_feature) {
+    parts.push(s.batch_feature_count == null ? tr("app.summary.perFeature") : tr("app.summary.perFeatureCount", { count: formatNumber(s.batch_feature_count) }));
   }
   return parts.filter((s): s is string => Boolean(s)).join(" · ");
 }

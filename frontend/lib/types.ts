@@ -2003,7 +2003,71 @@ export interface AnalysisRequest<K extends AnalysisKind = AnalysisKind> {
   params: Partial<AnalysisParamsByKind[K]> & { report_url?: string };
 }
 
-export interface AnalysisInfo<K extends AnalysisKind = AnalysisKind> {
+/**
+ * What tells runs of one kind apart: the main settings, with the value the result used where the
+ * request left one out, and an audited flight's verdict. Only the fields a run has are set.
+ */
+export interface AnalysisSummary {
+  version: number;
+  altitude_agl_m?: number | null;
+  height_reference?: string | null;
+  grid?: boolean | null;
+  zone_profile?: string | null;
+  custom_zone_rules?: boolean | null;
+  zone_layer_count?: number | null;
+  unverified_band?: string | null;
+  max_dimension_m?: number | null;
+  max_speed_ms?: number | null;
+  buffer_rule?: string | null;
+  sora_volume?: boolean | null;
+  assembly_count?: number | null;
+  top_n?: number | null;
+  min_separation_km?: number | null;
+  origin_name?: string | null;
+  destination_name?: string | null;
+  corridor_width_m?: number | null;
+  cruise_reference?: string | null;
+  cruise_altitude_agl_m?: number | null;
+  cruise_altitude_amsl_m?: number | null;
+  drone_count?: number | null;
+  min_separation_m?: number | null;
+  audience_buffer_rule?: string | null;
+  mode?: string | null;
+  coverage?: string | null;
+  /** a preset's id, or the name of a camera given in full */
+  camera?: string | null;
+  target_gsd_cm?: number | null;
+  front_overlap_pct?: number | null;
+  side_overlap_pct?: number | null;
+  transit_legs?: boolean | null;
+  spray_rate_l_per_ha?: number | null;
+  spray_swath_m?: number | null;
+  ceiling_agl_m?: number | null;
+  max_distance_from_home_m?: number | null;
+  band_ceiling?: string | null;
+  flight_name?: string | null;
+  flight_source?: string | null;
+  report_id?: string | null;
+  verdict?: string | null;
+  date?: string | null;
+  window_start?: string | null;
+  window_end?: string | null;
+  utc_offset_min?: number | null;
+  daylight_profile?: string | null;
+  min_sun_elevation_deg?: number | null;
+  height_agl_m?: number | null;
+  target_height_agl_m?: number | null;
+  observer_count?: number | null;
+  radio_check?: boolean | null;
+  frequency_mhz?: number | null;
+  per_feature?: boolean | null;
+  batch_feature_count?: number | null;
+  /** features the run was limited to; missing = the whole dataset */
+  feature_count?: number | null;
+}
+
+/** An analysis as `GET /api/analyses/` lists it: no params and no result. */
+export interface AnalysisListItem<K extends AnalysisKind = AnalysisKind> {
   id: string;
   kind: K;
   status: AnalysisStatus;
@@ -2016,9 +2080,8 @@ export interface AnalysisInfo<K extends AnalysisKind = AnalysisKind> {
    * exported before the flag existed: treat that as the owner's.
    */
   by_dataset_owner?: boolean;
-  feature_indices: number[] | null;
-  params: Record<string, unknown>;
-  result: AnalysisResultByKind[K] | null;
+  /** missing in demo files exported before it existed */
+  summary?: AnalysisSummary | null;
   error: ApiErrorInfo | null;
   datapack: string | null;
   datapack_synthetic: boolean;
@@ -2027,11 +2090,18 @@ export interface AnalysisInfo<K extends AnalysisKind = AnalysisKind> {
   started_at: string | null;
   finished_at: string | null;
   duration_ms: number | null;
+}
+
+/** One analysis with its params and result (`GET /api/analyses/{id}/`). */
+export interface AnalysisInfo<K extends AnalysisKind = AnalysisKind> extends AnalysisListItem<K> {
+  feature_indices: number[] | null;
+  params: Record<string, unknown>;
+  result: AnalysisResultByKind[K] | null;
   /** only in the creation response: keep it to delete/cancel later */
   owner_token?: string | null;
 }
 
-export type AnalysesPage = Page<AnalysisInfo>;
+export type AnalysesPage = Page<AnalysisListItem>;
 
 export type JsonSchema = Record<string, unknown>;
 

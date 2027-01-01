@@ -78,7 +78,7 @@ def test_demo_export_writes_the_demo_files(tmp_path: Path, synthetic_pack_dir: P
         assert detail["owner_token"] is None
         brief = _read(out / "briefs" / f"{item['id']}.json")  # merged in the browser by lib/brief-demo.ts
         assert [a["analysis_id"] for a in brief["provenance"]["analyses"]] == [item["id"]]
-    (batch,) = [_read(out / "analyses" / f"{i['id']}.json") for i in analyses["items"] if "batch" in i["params"]]
+    (batch,) = [_read(out / "analyses" / f"{i['id']}.json") for i in analyses["items"] if i["summary"].get("per_feature")]
     assert batch["params"]["batch"]["feature_count"] == 3
     assert [it["key"] for it in batch["result"]["items"]] == ["Plot A", "Plot B", "Plot C"]
 

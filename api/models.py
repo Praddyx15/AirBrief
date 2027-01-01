@@ -126,9 +126,6 @@ class Analysis(Base):
     dataset_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("datasets.id", ondelete="CASCADE"), nullable=True
     )
-    feature_indices: Mapped[list[int] | None] = mapped_column(JSONType, nullable=True)
-    params: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
-    result: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     datapack: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -148,6 +145,12 @@ class Analysis(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # What listings show of the params and the result (api/services/summaries.py).
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    # Keep the big columns last: SQLite reads through them to reach any column behind.
+    feature_indices: Mapped[list[int] | None] = mapped_column(JSONType, nullable=True)
+    params: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
 
     __table_args__ = (
         Index("ix_analyses_status", "status"),

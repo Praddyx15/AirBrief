@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Path, Query, Response
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_session
 from ..deps import AppContext, get_ctx
+from ..errors import ApiError
 from ..ownership import OWNER_TOKEN_HEADER, check_owner
-from ..schemas import AnalysesPage, AnalysisInfo, AnalysisRequest, ErrorResponse
+from ..schemas import AnalysesPage, AnalysisInfo, AnalysisRequest, ErrorResponse, FullAnalysesPage
 from ..services import analyses as service
 from . import download_response, parse_ids, require_scope, route
 
@@ -19,6 +20,7 @@ router = APIRouter(tags=["analyses"])
 
 _ERRORS = {404: {"model": ErrorResponse, "description": "Not found"}}
 MAX_LIST_LIMIT = 100
+MAX_FULL_LIST_LIMIT = 10
 
 
 @route(
@@ -55,7 +57,14 @@ def create_analysis(
     return service.create_analysis(ctx, body, dataset_token=owner_token)
 
 
-@route(router, "GET", "/api/analyses/", response_model=AnalysesPage, summary="List analyses")
+@route(
+    router,
+    "GET",
+    "/api/analyses/",
+    response_model=AnalysesPage | FullAnalysesPage,
+    response_model_exclude_unset=True,  # a summary only has the fields its kind uses
+    summary="List analyses",
+)
 def list_analyses(
     dataset_id: str | None = Query(None, max_length=64),
     ids: str | None = Query(None, max_length=7000, description="Comma-separated analysis ids to list"),
@@ -63,22 +72,35 @@ def list_analyses(
         100,
         ge=1,
         le=MAX_LIST_LIMIT,
-        description=f"At most {MAX_LIST_LIMIT}: every item carries its full result, which can be megabytes.",
+        description=f"At most {MAX_LIST_LIMIT}, or {MAX_FULL_LIST_LIMIT} with full=true.",
     ),
     offset: int = Query(0, ge=0),
+    full: bool = Query(
+        False, description=f"Items with params and full result, which can be megabytes each: limit at most {MAX_FULL_LIST_LIMIT}."
+    ),
     session: Session = Depends(get_session),
     ctx: AppContext = Depends(get_ctx),
-) -> AnalysesPage:
+) -> AnalysesPage | FullAnalysesPage:
     """Newest first: one dataset's analyses, the given ``ids``, or (where allowed) everything.
+
+    Items carry status, times, error and a ``summary`` of the run, not its ``params`` or
+    ``result``: read those with ``GET /api/analyses/{id}/``, or ask for ``full=true`` and a
+    ``limit`` of at most 10. To follow running jobs, poll with their ``ids``.
 
     Where owner tokens are enforced (``REQUIRE_OWNER_TOKEN``, on in production), ``dataset_id``
     lists only the analyses run with the dataset's owner token; add ``ids`` to also get your own
     analyses on that dataset. Elsewhere ``dataset_id`` lists every analysis on the dataset.
     """
+    if full and limit > MAX_FULL_LIST_LIMIT:
+        raise ApiError(
+            "invalid_params",
+            f"full=true needs a limit of at most {MAX_FULL_LIST_LIMIT}.",
+            details={"limit": limit, "maximum": MAX_FULL_LIST_LIMIT},
+        )
     id_list = parse_ids(ids)
     require_scope(bool(dataset_id) or id_list is not None, ctx.settings.global_listing_enabled, "analysis")
     return service.list_analyses(
-        session, dataset_id or None, limit, offset, ids=id_list, owner_only=ctx.settings.owner_token_required
+        session, dataset_id or None, limit, offset, ids=id_list, owner_only=ctx.settings.owner_token_required, full=full
     )
 
 
@@ -87,13 +109,21 @@ def list_analyses(
     "GET",
     "/api/analyses/{analysis_id}/",
     response_model=AnalysisInfo,
-    responses=_ERRORS,
+    responses={**_ERRORS, 304: {"description": "Unchanged since the ETag in If-None-Match"}},
     summary="Analysis status and result",
 )
 def get_analysis(
+    request: Request,
+    response: Response,
     analysis_id: str = Path(..., max_length=64),
     session: Session = Depends(get_session),
-) -> AnalysisInfo:
+) -> AnalysisInfo | Response:
+    """With an ETag: a request that has the current one in ``If-None-Match`` gets 304, and the
+    stored result isn't read for it. A finished analysis never changes."""
+    tag = service.analysis_etag(session, analysis_id)
+    if tag in {t.strip() for t in request.headers.get("if-none-match", "").split(",")}:
+        return Response(status_code=304, headers={"ETag": tag})
+    response.headers["ETag"] = tag
     return service.to_analysis_info(service.get_analysis(session, analysis_id))
 
 
@@ -121,8 +151,7 @@ def cancel_analysis(
 
 
 def _require_owner(session: Session, ctx: AppContext, analysis_id: str, owner_token: str | None) -> None:
-    row = service.get_analysis(session, analysis_id)
-    check_owner(row.owner_token_hash, owner_token, required=ctx.settings.owner_token_required, what="analysis")
+    check_owner(service.owner_hash(session, analysis_id), owner_token, required=ctx.settings.owner_token_required, what="analysis")
 
 
 @route(
