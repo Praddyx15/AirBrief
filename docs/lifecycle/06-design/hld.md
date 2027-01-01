@@ -94,8 +94,25 @@ pack, and no brief is stored.
 | Requests and storage | Body size, `RATE_LIMIT_PER_HOUR`, `STORAGE_QUOTA_MB`, `UPLOAD_TTL_HOURS` |
 | Outbound fetch | 5 MB, 3 redirects, timeout per request |
 
-Memory and time for the largest allowed inputs have not been measured in this
-phase (planned: a measurements record).
+Memory and time on the largest data pack allowed, measured on 2027-01-01 with
+`tools/measure_limits.py` (a Windows 11 laptop; one run each, in a process of its
+own):
+
+| Analysis of the whole pack | Cells asked for | Time | Peak resident memory |
+|---|---|---|---|
+| `ground_risk` with a contingency volume | 200,000 | 27 s | 1.14 GB |
+| `evtol_siting` | 200,000 | 15 s | 0.73 GB |
+| `airspace` | 200,000 | 10 s | 0.65 GB |
+| `evtol_corridor` | 300,000 | 12 s | 0.65 GB |
+
+The pack is generated: 2 by 2 degrees, terrain at 1 arc-second (7,200 by 7,200
+pixels), population at 30 arc-seconds, 120,000 land-cover polygons, 10,000 water
+polygons and 50,000 obstacles; it has no zones, aerodromes, power lines or
+places. 0.11 GB is there before the run. A raster is read whole: the terrain
+takes 0.21 GB once loaded and about twice that while it loads. It stays loaded
+with its pack, so runs in one process share it, and a process that has read
+several such packs holds the terrain of each. Shows, flight audits and line of
+sight at their own limits have not been measured.
 
 ## 6. Low-level design
 
