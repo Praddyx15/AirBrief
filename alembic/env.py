@@ -55,6 +55,8 @@ def run_migrations_online() -> None:
             target_metadata=target_metadata,
             render_as_batch=connection.dialect.name == "sqlite",
             compare_type=True,
+            # a long backfill must not keep the table lock of the migration before it
+            transaction_per_migration=True,
         )
         with context.begin_transaction():
             context.run_migrations()

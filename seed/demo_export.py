@@ -16,7 +16,7 @@ deterministic synthetic data pack) and writes the endpoint JSON the frontend rea
     demo/files/{id}/measurements.json       MeasurementsPage with every item
     demo/files/{id}/features.json           GeoJSON FeatureCollection (WGS84)
     demo/files/{id}/features/{index}.json   FeatureRecord (first 500 per dataset)
-    demo/analyses/index.json                {items: AnalysisInfo[], total}
+    demo/analyses/index.json                {items: AnalysisListItem[], total}
     demo/analyses/{id}.json                 AnalysisInfo
     demo/briefs/{id}.json                   POST /api/briefs/ for that one analysis (the demo merges
                                             these into a brief in the browser: lib/brief-demo.ts)

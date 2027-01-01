@@ -349,3 +349,15 @@ ALLOCATION: core, api
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-API-004
+
+[REQUIREMENT]
+UID: LLR-API-029
+STATUS: Active
+STATEMENT: >>>
+`list_analyses` returns each analysis without its parameters, result and feature indices, and does not read those columns; each item has the stored `summary` that `summarize` builds from them when the run is created and when it completes, and that `fill_summaries` rebuilds for rows without one or with an older version. Whole items are returned only with `full=true`, at most 10 per page. `GET /api/analyses/{id}/` carries an `ETag`, and a request with the current one in `If-None-Match` is answered 304 without reading the result.
+<<<
+VERIFICATION: Test
+ALLOCATION: api
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-001

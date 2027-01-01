@@ -3,7 +3,8 @@
 /**
  * TanStack Query hooks for the API. Keys come from `queryKeys` so callers can invalidate
  * precisely, and mutations update or invalidate what they touch. One file or analysis polls every
- * second while it is active; lists poll every 2 s while anything they list is.
+ * second while it is active; lists poll every 2 s while anything they list is. Polling analyses
+ * asks for the status of the running ones only: their params and results are read once.
  */
 
 import {
@@ -15,6 +16,7 @@ import {
   type QueryClient,
   type QueryClientConfig,
   type UseMutationResult,
+  type UseQueryOptions,
   type UseQueryResult,
 } from "@tanstack/react-query";
 import {
@@ -46,6 +48,7 @@ import {
   type AnalysesPage,
   type AnalysisInfo,
   type AnalysisKind,
+  type AnalysisListItem,
   type AnalysisRequest,
   type DatasetFeatureCollection,
   type FeatureRecord,
@@ -94,6 +97,7 @@ export const queryKeys = {
   analysesByIds: (ids: readonly string[]) => ["analyses", "list", "ids", ids.join(",")] as const,
   analysesGlobal: () => ["analyses", "list", "global"] as const,
   analysesAll: () => ["analyses", "list"] as const,
+  analysesActive: (ids: readonly string[]) => ["analyses", "active", ids.join(",")] as const,
   analysis: (id: string) => ["analyses", "detail", id] as const,
   packBuild: () => ["datapacks", "build"] as const,
 };
@@ -249,8 +253,42 @@ export function useSamples(): UseQueryResult<SampleInfo[], ApiError> {
   });
 }
 
-const listRefetch = (query: { state: { data?: AnalysesPage } }) =>
-  query.state.data?.items.some((a) => isAnalysisActive(a.status)) ? 2 * POLL_INTERVAL_MS : false;
+/** `page` with the new state of its running analyses. A finished one never goes back to running. */
+export function mergeStatuses(page: AnalysesPage | undefined, now: readonly AnalysisListItem[]): AnalysesPage | undefined {
+  if (!page) return page;
+  const byId = new Map(now.map((a) => [a.id, a]));
+  return { ...page, items: page.items.map((a) => (isAnalysisActive(a.status) ? (byId.get(a.id) ?? a) : a)) };
+}
+
+/**
+ * Ask how the analyses `active` are doing and write the answer into the lists on screen. When one
+ * has finished (or is gone) the lists are fetched again once, for runs others added meanwhile.
+ */
+// @relation(LLR-WEB-007, scope=function)
+export async function pollActiveAnalyses(client: QueryClient, active: readonly string[], signal?: AbortSignal): Promise<AnalysisListItem[]> {
+  const { items } = await listAnalyses({ ids: active }, signal);
+  const lists = { queryKey: queryKeys.analysesAll() };
+  client.setQueriesData<AnalysesPage>({ ...lists, type: "active" }, (page) => mergeStatuses(page, items));
+  const running = items.filter((a) => isAnalysisActive(a.status)).length;
+  if (running < active.length) void client.invalidateQueries(lists);
+  return items;
+}
+
+/** A list of analyses that follows its running ones every 2 s. */
+function useAnalysesList(
+  options: Pick<UseQueryOptions<AnalysesPage, ApiError>, "queryKey" | "queryFn" | "enabled" | "placeholderData">,
+): UseQueryResult<AnalysesPage, ApiError> {
+  const client = useQueryClient();
+  const list = useQuery<AnalysesPage, ApiError>(options);
+  const active = (list.data?.items ?? []).filter((a) => isAnalysisActive(a.status)).map((a) => a.id);
+  useQuery<AnalysisListItem[], ApiError>({
+    queryKey: queryKeys.analysesActive(active),
+    queryFn: ({ signal }) => pollActiveAnalyses(client, active, signal),
+    enabled: options.enabled !== false && active.length > 0,
+    refetchInterval: 2 * POLL_INTERVAL_MS,
+  });
+  return list;
+}
 
 /**
  * Analyses of one dataset. Disabled when `datasetId` is null (that would list the whole server).
@@ -262,13 +300,12 @@ export function useAnalyses(
   options: { enabled?: boolean; ids?: readonly string[] } = {},
 ): UseQueryResult<AnalysesPage, ApiError> {
   const ids = options.ids ?? [];
-  return useQuery<AnalysesPage, ApiError>({
+  return useAnalysesList({
     queryKey: queryKeys.analyses(datasetId, ids),
     queryFn: ({ signal }) => listAnalyses({ dataset_id: datasetId, ids }, signal),
     enabled: Boolean(datasetId) && (options.enabled ?? true),
     // A new run changes `ids` (a new key): keep the dataset's list on screen until it is refetched.
     placeholderData: (previous, query) => (query?.queryKey[2] === (datasetId ?? null) ? previous : undefined),
-    refetchInterval: listRefetch,
   });
 }
 
@@ -283,19 +320,18 @@ export function useMyDatasetAnalysisIds(datasetId: string | null | undefined): s
  * Whether another visitor added the analysis to its dataset: run without the dataset's owner
  * token, and not from this browser. Such runs are labelled and never pre-selected as evidence.
  */
-export function useAddedByVisitor(): (analysis: AnalysisInfo) => boolean {
+export function useAddedByVisitor(): (analysis: AnalysisListItem) => boolean {
   const mine = useHistory((s) => s.analysisIds);
-  return useCallback((a: AnalysisInfo) => a.dataset_id !== null && a.by_dataset_owner === false && !mine.includes(a.id), [mine]);
+  return useCallback((a: AnalysisListItem) => a.dataset_id !== null && a.by_dataset_owner === false && !mine.includes(a.id), [mine]);
 }
 
 /** The analyses this browser created (ids remembered in `useHistory`), e.g. dataset-less flight audits. */
 export function useMyAnalyses(options: { enabled?: boolean } = {}): UseQueryResult<AnalysesPage, ApiError> {
   const ids = useHistory((s) => s.analysisIds);
-  return useQuery<AnalysesPage, ApiError>({
+  return useAnalysesList({
     queryKey: queryKeys.analysesByIds(ids),
     queryFn: ({ signal }) => listAnalyses({ ids }, signal),
     enabled: options.enabled ?? true,
-    refetchInterval: listRefetch,
   });
 }
 
@@ -304,23 +340,37 @@ export function useMyAnalyses(options: { enabled?: boolean } = {}): UseQueryResu
  * instance with global listing on (`meta.global_listing`); public instances answer 403.
  */
 export function useAllAnalyses(options: { enabled: boolean }): UseQueryResult<AnalysesPage, ApiError> {
-  return useQuery<AnalysesPage, ApiError>({
+  return useAnalysesList({
     queryKey: queryKeys.analysesGlobal(),
     queryFn: ({ signal }) => listAnalyses({}, signal),
     enabled: options.enabled,
-    refetchInterval: listRefetch,
   });
 }
 
 /**
- * Query options for one analysis (polls every second while PENDING/RUNNING). Shared by
- * `useAnalysis` and the workspace's watcher of running jobs, so both read one cache entry.
+ * One analysis, given the copy we already have: while that is running only its status is asked
+ * for, and the whole analysis again once it has finished.
+ */
+export async function refreshAnalysis(id: string, known: AnalysisInfo | undefined, signal?: AbortSignal): Promise<AnalysisInfo> {
+  if (!known || !isAnalysisActive(known.status)) return getAnalysis(id, signal);
+  const now = (await listAnalyses({ ids: [id] }, signal)).items[0];
+  // finished, or deleted: then this is the 404 the caller expects
+  if (!now || !isAnalysisActive(now.status)) return getAnalysis(id, signal);
+  return { ...known, ...now };
+}
+
+/**
+ * Query options for one analysis (polls every second while PENDING/RUNNING; a finished one is
+ * never fetched again). Shared by `useAnalysis` and the workspace's watcher of running jobs, so
+ * both read one cache entry.
  */
 export function analysisQueryOptions(id: string | null | undefined) {
   return queryOptions<AnalysisInfo, ApiError>({
     queryKey: queryKeys.analysis(id ?? ""),
-    queryFn: ({ signal }) => getAnalysis(id as string, signal),
+    queryFn: ({ client, signal }) =>
+      refreshAnalysis(id as string, client.getQueryData<AnalysisInfo>(queryKeys.analysis(id as string)), signal),
     enabled: Boolean(id),
+    staleTime: (query) => (query.state.data && !isAnalysisActive(query.state.data.status) ? Infinity : 0),
     refetchInterval: (query) => (isAnalysisActive(query.state.data?.status) ? POLL_INTERVAL_MS : false),
   });
 }
@@ -328,6 +378,13 @@ export function analysisQueryOptions(id: string | null | undefined) {
 /** One analysis. Polls every second while PENDING/RUNNING. Disabled when `id` is falsy. */
 export function useAnalysis(id: string | null | undefined): UseQueryResult<AnalysisInfo, ApiError> {
   return useQuery<AnalysisInfo, ApiError>(analysisQueryOptions(id));
+}
+
+const loaded = (results: ContextQueryResult<AnalysisInfo, ApiError>[]) => results.flatMap((r) => (r.data ? [r.data] : []));
+
+/** Several analyses with their results, in the order of `ids`; the ones still loading are left out. */
+export function useAnalysesInFull(ids: readonly string[]): AnalysisInfo[] {
+  return useQueries({ queries: ids.map((id) => analysisQueryOptions(id)), combine: loaded });
 }
 
 export interface UploadVariables {

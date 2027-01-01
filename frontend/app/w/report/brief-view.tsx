@@ -45,6 +45,7 @@ import { analysisParamsSummary } from "@/lib/modules";
 import {
   useAddedByVisitor,
   useAnalyses,
+  useAnalysesInFull,
   useAnalysis,
   useCreateBrief,
   useMeta,
@@ -52,7 +53,7 @@ import {
   useMyDatasetAnalysisIds,
 } from "@/lib/queries";
 import { useUnits } from "@/lib/store";
-import { ANALYSIS_KINDS, type AnalysisInfo, type Brief, type BriefRequest, type OperationMeta, type UasPreset } from "@/lib/types";
+import { ANALYSIS_KINDS, type AnalysisInfo, type AnalysisListItem, type Brief, type BriefRequest, type OperationMeta, type UasPreset } from "@/lib/types";
 import { downloadBlob } from "@/lib/utils";
 
 /** Analyses one brief may hold (`airbrief_core.models.brief.MAX_BRIEF_ANALYSES`). */
@@ -207,7 +208,7 @@ function positionCandidates(analyses: readonly AnalysisInfo[]): { label: string;
  * `preferred` and the latest completed analysis of each other kind in `items` (newest first),
  * at most the brief's cap.
  */
-function defaultSelection(items: readonly AnalysisInfo[], preferred: AnalysisInfo | null): string[] {
+function defaultSelection(items: readonly AnalysisListItem[], preferred: AnalysisListItem | null): string[] {
   const picked: string[] = preferred ? [preferred.id] : [];
   const kinds = new Set(preferred ? [preferred.kind] : []);
   for (const a of items) {
@@ -219,7 +220,7 @@ function defaultSelection(items: readonly AnalysisInfo[], preferred: AnalysisInf
   return picked;
 }
 
-function byNewest(a: AnalysisInfo, b: AnalysisInfo): number {
+function byNewest(a: AnalysisListItem, b: AnalysisListItem): number {
   return (b.finished_at ?? b.created_at).localeCompare(a.finished_at ?? a.created_at);
 }
 
@@ -230,7 +231,7 @@ function AnalysisChoice({
   visitor,
   onToggle,
 }: {
-  analysis: AnalysisInfo;
+  analysis: AnalysisListItem;
   checked: boolean;
   disabled: boolean;
   /** run on this dataset by someone else, without its owner token */
@@ -366,10 +367,10 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
 
   // Completed analyses: the dataset's first, then the rest of this browser's history.
   const { onDataset, fromHistory, all } = React.useMemo(() => {
-    const done = (a: AnalysisInfo) => a.status === "COMPLETED" && a.result !== null;
+    const done = (a: AnalysisListItem) => a.status === "COMPLETED";
     const own = (datasetAnalyses.data?.items ?? []).filter(done).sort(byNewest);
     const ownIds = new Set(own.map((a) => a.id));
-    const others = new Map<string, AnalysisInfo>();
+    const others = new Map<string, AnalysisListItem>();
     for (const a of [...(myAnalyses.data?.items ?? []), ...(urlAnalysis.data ? [urlAnalysis.data] : [])]) {
       if (done(a) && !ownIds.has(a.id)) others.set(a.id, a);
     }
@@ -394,6 +395,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
       .filter((a) => ids.has(a.id))
       .sort((a, b) => ANALYSIS_KINDS.indexOf(a.kind) - ANALYSIS_KINDS.indexOf(b.kind) || -byNewest(a, b));
   }, [all, selected]);
+  const chosenInFull = useAnalysesInFull(chosen.map((a) => a.id));
   const toggle = (id: string, on: boolean) =>
     setSelected((prev) => {
       const current = prev ?? [];
@@ -419,12 +421,11 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
   );
   const requestKey = JSON.stringify(request);
   const create = useCreateBrief();
-  // The last brief created, with the request and analyses it was built from. It stays on screen
+  // The last brief created, with the request it was built from. It stays on screen
   // (marked out of date) while an update runs or after one fails: a new mutation clears `data`.
   const [submitted, setSubmitted] = React.useState<{
     key: string;
     request: BriefRequest;
-    analyses: AnalysisInfo[];
     brief: Brief;
   } | null>(null);
   const brief = submitted?.brief ?? null;
@@ -432,7 +433,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
 
   const onCreate = form.guard(() => {
     if (chosen.length === 0) return;
-    const snapshot = { key: requestKey, request, analyses: chosen };
+    const snapshot = { key: requestKey, request };
     create.mutate(request, {
       onSuccess: (data) => {
         setSubmitted({ ...snapshot, brief: data });
@@ -451,7 +452,7 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
   });
 
   const pilotHalf = (draft.pilotLon === null) !== (draft.pilotLat === null);
-  const candidates = positionCandidates(chosen);
+  const candidates = positionCandidates(chosenInFull);
   const zoneName = browserZoneName();
   const browserOffset = browserOffsetMinutes(draft.date, draft.windowOn ? draft.start : null);
 
@@ -496,9 +497,10 @@ export function BriefView({ datasetId, analysisId }: { datasetId: string | null;
     // `submitted` mounts the preview (and so the hidden copy) right after the brief arrives.
   }, [brief, submitted, units]);
 
+  const submittedInFull = useAnalysesInFull(submitted?.request.analysis_ids ?? []);
   const layers = React.useMemo(
-    () => briefMapLayers(submitted?.analyses ?? [], brief?.operation.pilot_position ?? null),
-    [submitted, brief],
+    () => briefMapLayers(submittedInFull, brief?.operation.pilot_position ?? null),
+    [submittedInFull, brief],
   );
 
   const [bundling, setBundling] = React.useState(false);

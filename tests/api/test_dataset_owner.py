@@ -117,7 +117,7 @@ def test_list_limit_is_capped_at_100(api_client: Any) -> None:
     params = api_client.app.openapi()["paths"]["/api/analyses/"]["get"]["parameters"]
     limit = next(p for p in params if p["name"] == "limit")
     assert limit["schema"]["maximum"] == 100
-    assert "full result" in limit["description"]
+    assert "10 with full=true" in limit["description"]
 
 
 def _alembic(url: str, out: io.StringIO | None = None) -> Config:

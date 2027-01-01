@@ -150,6 +150,8 @@ The database needs migration `0002_job_heartbeat` (job heartbeats); it runs on t
 
 The security fixes of 2026-10-19 add two more, `0003_analysis_dataset_owner` and `0004_analysis_datapack_sha256`, applied the same way. Packs built before them carry no file hashes: Settings shows them as "No hashes to check" and every analysis that reads one gets the `datapack_unverified` warning until you rebuild it with the command above.
 
+`0005_analysis_summary` and `0006_fill_analysis_summary` (next release) are applied the same way. On SQLite the first copies the `analyses` table, so have as much free disk space as the database takes, and expect some seconds per 100 MB. The file stays larger afterwards; the space is used again by later analyses, or given back by `VACUUM` while the API is stopped.
+
 Zone engine v2 (2026-10-23) adds the layers `aerodrome_perimeters.geojson` and `runways.geojson` and the `scheduled_service` column of `aerodromes.csv`. On an older pack the DGCA bands are measured from the reference point, with the warning `perimeter_approximated`, and the demo's pre-run audits and eVTOL runs show "conservative rules" in History. Rebuild both as above. No new migration.
 
 ### 2.2 A data pack for another area, and sealing an edited pack **[M15]**

@@ -37,8 +37,9 @@ before, and `ids` adds nothing. The flag and the label still work.
 ## List size
 
 `GET /api/analyses/` returns at most **100** analyses per page (`limit` ≤ 100, default 100; was
-500). Each item carries its full result, which can run to megabytes, so one request stays bounded.
-Page with `offset`. `seed/demo_export.py` pages at 100.
+500). Page with `offset`. An item has the status, times, error and a short `summary` of the run;
+its `params` and `result`, which can run to megabytes, come from `GET /api/analyses/{id}/`. A
+client that needs them in the list can ask for `full=true`, at most **10** items per page. `seed/demo_export.py` pages at 100.
 
 ## Acceptance check
 

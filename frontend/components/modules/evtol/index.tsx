@@ -22,7 +22,7 @@ import {
   type ModuleResultsProps,
 } from "@/lib/modules";
 import { tr } from "@/lib/messages";
-import { useAnalyses, useMyDatasetAnalysisIds } from "@/lib/queries";
+import { useAnalyses, useAnalysis, useMyDatasetAnalysisIds } from "@/lib/queries";
 import { OBSTACLE_HEIGHT_SOURCE_LABEL, UNVERIFIED_BANDS, UNVERIFIED_BAND_HINT, UNVERIFIED_BAND_LABEL, ZONE_PROFILE_LABEL } from "@/lib/labels";
 import { useSettings, useUi, useUnits } from "@/lib/store";
 import {
@@ -281,11 +281,12 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
   // Latest completed siting analysis of this dataset: its candidates are corridor endpoints.
   const myRuns = useMyDatasetAnalysisIds(datasetId);
   const analyses = useAnalyses(datasetId, { ids: myRuns });
-  const siting = React.useMemo(() => {
-    if (analysis?.kind === "evtol_siting" && analysis.status === "COMPLETED") return analysis;
-    return (analyses.data?.items ?? []).find((a) => a.kind === "evtol_siting" && a.status === "COMPLETED") ?? null;
-  }, [analysis, analyses.data]);
-  const sitingResult = analysisResult(siting, "evtol_siting");
+  const shownSiting = analysis?.kind === "evtol_siting" && analysis.status === "COMPLETED" ? analysis : null;
+  const latestSiting = (analyses.data?.items ?? []).find((a) => a.kind === "evtol_siting" && a.status === "COMPLETED");
+  const sitingQ = useAnalysis(shownSiting?.id ?? latestSiting?.id);
+  const sitingResult = analysisResult(shownSiting ?? sitingQ.data, "evtol_siting");
+  // isLoading, not isPending: that is also true when there is no siting to fetch
+  const sitingLoading = shownSiting === null && sitingQ.isLoading;
 
   const choices = React.useMemo<PointChoice[]>(() => {
     const out: PointChoice[] = [];
@@ -311,11 +312,13 @@ function EvtolPanel({ datasetId, file, features, selectedFeatures, analysis }: M
   }, [sitingResult, features, openedEndpoints, t]);
 
   React.useEffect(() => {
+    // its sites come first in the list, so don't settle on two features meanwhile
+    if (sitingLoading) return;
     if (choices.length >= 2) {
       if (!choices.some((c) => c.key === originKey)) setOriginKey((choices[0] as PointChoice).key);
       if (!choices.some((c) => c.key === destinationKey)) setDestinationKey((choices[1] as PointChoice).key);
     }
-  }, [choices, originKey, destinationKey]);
+  }, [choices, originKey, destinationKey, sitingLoading]);
 
   // A run started from this form already matches it when it first opens; any other siting or
   // corridor opened here (deep link, history, or an earlier run reopened later) puts its own

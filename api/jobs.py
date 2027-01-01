@@ -34,6 +34,7 @@ from .config import Settings
 from .db import Database
 from .models import Analysis, Dataset, as_utc, utcnow
 from .services.datasets import process_dataset
+from .services.summaries import summarize
 from .storage import Storage
 
 log = logging.getLogger("airbrief.api.jobs")
@@ -251,6 +252,7 @@ def run_analysis_job(
             return
         kind = row.kind
         params = dict(row.params or {})
+        feature_indices = row.feature_indices
         pack_name = row.datapack
         started_at = as_utc(row.started_at) or utcnow()
 
@@ -387,6 +389,7 @@ def run_analysis_job(
             timer.cancel()
 
     finished = utcnow()
+    result = json_safe(envelope.result)
     duration = int(envelope.duration_ms) if envelope.duration_ms else elapsed_ms()
     _finish_analysis(
         db,
@@ -395,7 +398,8 @@ def run_analysis_job(
             "status": "COMPLETED",
             "progress": 1.0,
             "stage": "done",
-            "result": json_safe(envelope.result),
+            "result": result,
+            "summary": summarize(params, result, feature_indices),
             # The pack the run actually used: None when the chosen pack disappeared before it ran.
             "datapack": envelope.datapack,
             "datapack_synthetic": bool(envelope.datapack_synthetic),

@@ -105,7 +105,70 @@ class AnalysisRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
-class AnalysisInfo(ApiModel):
+class AnalysisSummary(ApiModel):
+    """What tells runs of one kind apart (``api/services/summaries.py``): the main settings, with
+    the value the result used where the request left one out, and an audited flight's verdict.
+    Only the fields a run has are set."""
+
+    version: int = 1
+    altitude_agl_m: float | None = None
+    height_reference: str | None = None
+    grid: bool | None = None
+    zone_profile: str | None = None
+    custom_zone_rules: bool | None = None
+    zone_layer_count: int | None = None
+    unverified_band: str | None = None
+    max_dimension_m: float | None = None
+    max_speed_ms: float | None = None
+    buffer_rule: str | None = None
+    sora_volume: bool | None = None
+    assembly_count: int | None = None
+    top_n: int | None = None
+    min_separation_km: float | None = None
+    origin_name: str | None = None
+    destination_name: str | None = None
+    corridor_width_m: float | None = None
+    cruise_reference: str | None = None
+    cruise_altitude_agl_m: float | None = None
+    cruise_altitude_amsl_m: float | None = None
+    drone_count: int | None = None
+    min_separation_m: float | None = None
+    audience_buffer_rule: str | None = None
+    mode: str | None = None
+    coverage: str | None = None
+    camera: str | None = Field(default=None, description="A camera preset's id, or the name of a camera given in full")
+    target_gsd_cm: float | None = None
+    front_overlap_pct: float | None = None
+    side_overlap_pct: float | None = None
+    transit_legs: bool | None = None
+    spray_rate_l_per_ha: float | None = None
+    spray_swath_m: float | None = None
+    ceiling_agl_m: float | None = None
+    max_distance_from_home_m: float | None = None
+    band_ceiling: str | None = None
+    flight_name: str | None = None
+    flight_source: str | None = None
+    report_id: str | None = None
+    verdict: str | None = None
+    date: str | None = None
+    window_start: str | None = None
+    window_end: str | None = None
+    utc_offset_min: float | None = None
+    daylight_profile: str | None = None
+    min_sun_elevation_deg: float | None = None
+    height_agl_m: float | None = None
+    target_height_agl_m: float | None = None
+    observer_count: int | None = None
+    radio_check: bool | None = None
+    frequency_mhz: float | None = None
+    per_feature: bool | None = None
+    batch_feature_count: int | None = None
+    feature_count: int | None = Field(default=None, description="Features the run was limited to; null = the whole dataset")
+
+
+class AnalysisListItem(ApiModel):
+    """An analysis without its parameters and result, as listings return it."""
+
     id: str
     kind: str
     status: AnalysisStatus
@@ -117,9 +180,7 @@ class AnalysisInfo(ApiModel):
         description="Created with the dataset's owner token (always false without a dataset). "
         "Where owner tokens are enforced, a dataset's listing holds only these and the ids the caller names.",
     )
-    feature_indices: list[int] | None = None
-    params: dict[str, Any] = Field(default_factory=dict)
-    result: dict[str, Any] | None = None
+    summary: AnalysisSummary | None = None
     error: ErrorInfo | None = None
     datapack: str | None = None
     datapack_synthetic: bool = False
@@ -128,11 +189,26 @@ class AnalysisInfo(ApiModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     duration_ms: int | None = None
+
+
+class AnalysisInfo(AnalysisListItem):
+    """One analysis with its parameters and result."""
+
+    feature_indices: list[int] | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] | None = None
     # Only in the creation response: keep it to delete/cancel later (see api/ownership.py).
     owner_token: str | None = None
 
 
 class AnalysesPage(ApiModel):
+    items: list[AnalysisListItem]
+    total: int
+
+
+class FullAnalysesPage(ApiModel):
+    """``GET /api/analyses/?full=true``."""
+
     items: list[AnalysisInfo]
     total: int
 
@@ -321,6 +397,9 @@ class GeometryParseResponse(ApiModel):
 __all__ = [
     "AnalysesPage",
     "AnalysisInfo",
+    "AnalysisListItem",
+    "AnalysisSummary",
+    "FullAnalysesPage",
     "AnalysisRequest",
     "ApiModel",
     "ContextResponse",
